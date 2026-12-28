@@ -24,14 +24,19 @@ svg { display: block; width: 100%; margin: 32px 0; border-radius: 20px }
 h2, small { font: bold 12px ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase }
 small { color: #b6abc9; font-size: 10px }
 section { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); gap: 14px; margin-top: 16px }
-article, a {
+a {
   display: grid; place-content: center; text-align: center; min-height: 180px;
-  padding: 22px; border: 1px dashed #504663; border-radius: 18px; background: #191625;
+  padding: 22px; border: 1px solid #504663; border-radius: 18px; background: #191625;
 }
-a { touch-action: manipulation; text-decoration: none; color: inherit; border-style: solid; font-weight: bold }
+a { touch-action: manipulation; text-decoration: none; color: inherit; font-weight: bold }
 a:active, a:focus-visible, a:hover { background: #302445; outline: 2px solid #91ffdf }
-p { font-size: 15px; line-height: 1.55; color: #bab5cf; max-width: 28ch; margin: 8px auto 0 }
-code { color: #91ffdf }
+a[href="./games/solar-drift/"] {
+  background: radial-gradient(ellipse at 50% 120%, #307bab, transparent 65%),
+              linear-gradient(130deg, #20154b, #100d29 65%, #361558);
+  font: italic 900 24px system-ui, sans-serif; text-transform: uppercase;
+}
+a[href="./games/solar-drift/"]::before { content: "✦"; color: #ffda71; font: 36px system-ui; text-shadow: 0 0 18px #ffb330 }
+a::after { content: "▶  Tap to play"; margin-top: 12px; color: #91ffdf; font: bold 12px ui-monospace, monospace }
 </style>
 </head>
 <body>
@@ -55,13 +60,11 @@ code { color: #91ffdf }
     <path stroke="#9655ff" fill="none" d="M0 127H360M0 133H360M0 143H360M0 159H360M0 184H360M154 127L0 160M164 127L25 188M173 127L112 188M180 127V188M187 127L248 188M196 127L335 188M206 127L360 160"/>
   </svg>
   <h2 id="library">Game library <small id="count">0 games</small></h2>
-  <section aria-labelledby="library">
-    <article><strong>No games yet</strong><p>Games added under <code>games/</code> will appear here.</p></article>
-  </section>
+  <section aria-labelledby="library"></section>
 </main>
 <script>
   // Register each games/[slug]/index.html here as { slug: 'orbit', title: 'Orbit' }.
-  const games = [];
+  const games = [{ slug: 'solar-drift', title: 'Solar Drift' }];
   if (games.length) {
     document.getElementById('count').textContent = games.length === 1 ? '1 game' : games.length + ' games';
     document.querySelector('section').replaceChildren(...games.map(({slug, title}) => {
