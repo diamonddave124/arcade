@@ -10,7 +10,7 @@ Every game must ship one standalone, zero-dependency file at `games/[slug]/index
 
 ## Modular games
 
-The Hollow Eye (`games/hollow-eye/`) is a **landscape** 3D WebGL game. Review changed JS, CSS and HTML in `games/hollow-eye/src/` and `games/hollow-eye/build.mjs`. The build compiles these sources into `games/hollow-eye/index.html`, which is intentionally omitted from the audit. Preserve the `hollow-eye-1` localStorage key and follow `games/hollow-eye/HANDOFF.md`. Keep difficulty unchanged and verify with `node bt/base.mjs` and `node bt/marks.mjs` from the game directory.
+The Hollow Eye (`games/hollow-eye/`) is a **landscape** 3D WebGL game. Review changed JS, CSS and HTML in `games/hollow-eye/src/` and `games/hollow-eye/build.mjs`. The build compiles these sources into `games/hollow-eye/index.html`. The audit omits that page and the generated `assets.gen.js` and `worker.gen.js` intermediates. Preserve the `hollow-eye-1` localStorage key and follow `games/hollow-eye/HANDOFF.md`. Keep difficulty unchanged and verify with `node bt/base.mjs` and `node bt/marks.mjs` from the game directory.
 
 ## Review format
 

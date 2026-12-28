@@ -59,8 +59,11 @@ jobs:
             let failure = 'Unable to read audit rules or PR changes. Check commit availability and the 2 MB diff limit.'
             try {
               const range = BASE + '...' + HEAD_SHA
-              // Exclude the generated bundle from both the patch and the full-file review.
-              const scope = [range, '--', ':(exclude)games/hollow-eye/index.html']
+              // Keep the built page, embedded images and bundled audio worker out of both inputs.
+              const scope = [range, '--',
+                ':(exclude)games/hollow-eye/index.html',
+                ':(exclude)games/hollow-eye/src/assets.gen.js',
+                ':(exclude)games/hollow-eye/src/worker.gen.js']
               const diff = git('diff', '--no-ext-diff', '--no-textconv', ...scope)
               const paths = git('diff', '--no-renames', '--diff-filter=AMT', '--name-only', '-z', ...scope)
                 .split('\0').filter(path => /\.html$/i.test(path) ||
