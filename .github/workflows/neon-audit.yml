@@ -59,12 +59,19 @@ jobs:
             let failure = 'Unable to read audit rules or PR changes. Check commit availability and the 2 MB diff limit.'
             try {
               const range = BASE + '...' + HEAD_SHA
-              const diff = git('diff', '--no-ext-diff', '--no-textconv', range, '--')
-              const paths = git('diff', '--no-renames', '--diff-filter=AMT', '--name-only', '-z', range, '--')
-                .split('\0').filter(path => /\.html$/i.test(path))
+              // Keep the built page, embedded images and bundled audio worker out of both inputs.
+              const scope = [range, '--',
+                ':(exclude)games/hollow-eye/index.html',
+                ':(exclude)games/hollow-eye/src/assets.gen.js',
+                ':(exclude)games/hollow-eye/src/worker.gen.js']
+              const diff = git('diff', '--no-ext-diff', '--no-textconv', ...scope)
+              const paths = git('diff', '--no-renames', '--diff-filter=AMT', '--name-only', '-z', ...scope)
+                .split('\0').filter(path => /\.html$/i.test(path) ||
+                  /^games\/hollow-eye\/src\/.*\.(js|css)$/i.test(path) ||
+                  path === 'games/hollow-eye/build.mjs')
               const files = []
               let total = 0
-              failure = 'HTML exceeds the 512 KiB per-file or 2 MB combined audit limit. Split the PR.'
+              failure = 'Review files exceed the 512 KiB per-file or 2 MB combined audit limit. Split the PR.'
               for (const path of paths) {
                 const blob = HEAD_SHA + ':' + path
                 const size = Number(git('cat-file', '-s', blob))

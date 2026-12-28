@@ -1,0 +1,7 @@
+// renders the bank, checks and times it, writes WAVs: node tools/listen.mjs [outdir] [name,name]
+import { BANK, RATE, render } from '../src/synth.js'; import fs from 'fs';
+const dir = process.argv[2], only = process.argv[3]?.split(','); if (dir) fs.mkdirSync(dir, { recursive: true });
+let total = 0, sec = 0, bad = 0; const slow = [];
+for (const n of Object.keys(BANK)) { if (only && !only.includes(n)) continue; for (let v = 0; v < BANK[n][2]; v++) { const t = performance.now(), b = render(n, v), ms = performance.now() - t; total += ms; sec += b.length / RATE; slow.push([ms, n]); let pk = 0; for (const x of b) { if (!isFinite(x)) { bad++; break; } pk = Math.max(pk, Math.abs(x)); }
+  if (dir) { const w = Buffer.alloc(44 + b.length * 2); w.write('RIFF', 0); w.writeUInt32LE(36 + b.length * 2, 4); w.write('WAVEfmt ', 8); w.writeUInt32LE(16, 16); w.writeUInt16LE(1, 20); w.writeUInt16LE(1, 22); w.writeUInt32LE(RATE, 24); w.writeUInt32LE(RATE * 2, 28); w.writeUInt16LE(2, 32); w.writeUInt16LE(16, 34); w.write('data', 36); w.writeUInt32LE(b.length * 2, 40); for (let i = 0; i < b.length; i++) w.writeInt16LE(Math.max(-1, Math.min(1, b[i])) * 32767 | 0, 44 + i * 2); fs.writeFileSync(`${dir}/${n}_${v}.wav`, w); } } }
+slow.sort((a, b) => b[0] - a[0]); console.log(Object.keys(BANK).length, 'sounds', slow.length, 'takes', sec.toFixed(0) + ' s of audio', total.toFixed(0) + ' ms to draw', 'broken', bad, 'slowest', slow.slice(0, 4).map(x => x[1] + ' ' + x[0].toFixed(0)).join(', '));

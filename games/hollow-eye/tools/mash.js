@@ -1,0 +1,7 @@
+//---_mash
+let q=31;const R=()=>(q=q*16807%2147483647)/2147483647;Math.random=R;__g.ui.screen('');__g.sv.tries=1;__g.sv.arm=1;__g.sv.tierMax=2;const out=[],K=['light','light','light','light','s1','s2','s3','s4','heavy','dodge','guard','exec','heal'];
+for(const w of ['sword','blades','hammer'])for(const t of [0,2]){__g.sv.weapon=w;__g.sv.tier=t;__g.fight();const L={};const u=__g.ui.link;__g.ui.link=function(id){L[id]=(L[id]||0)+1;u.call(this,id)};let n=0;__g.sim.god=true;while(__g.mode!=='results'&&n<60*150){n++;if(R()<.16){const k=K[R()*K.length|0];__g.press(k);if(k!=='heavy'||R()<.3)__g.release(k)}if(R()<.02)__g.release('heavy');if(n%60===0)__g.sim.p.surge=Math.min(5,__g.sim.p.surge+.7);__g.tick(1/60);if(n%240===0)__g.draw();const P=__g.P.root.position;if(!isFinite(P.x+P.y+P.z+__g.C.pos.x+__g.sim.b.hp+__g.BA.head.y+__g.show.live.length*0))return 'NaN '+w+t+' '+n+' '+__g.sim.p.state}__g.ui.link=u;out.push([w,t,__g.mode,Math.round(n/60)+'s',L])}return out
+//---p3
+__g.sv.weapon='sword';__g.sv.tier=0;__g.fight();window.L=n=>{for(let i=0;i<n;i++)__g.tick(1/60);__g.draw()};L(75);__g.sim.b.phase=1;__g.sim.b.hp=__g.sim.b.maxHp*.301;__g.sim.god=true;__g.sim.p.z=.6;L(8);__g.press('light');L(330);__g.sim.clearActs();__g.sim.b.gap=99;__g.sim.p.surge=5;__g.sim.p.str=3;__g.sim.p.strT=2;__g.sim.p.x=__g.sim.b.x;__g.sim.p.z=__g.sim.b.z+3;L(2);__g.press('s1');L(66)
+//---p4
+L(40);__g.press('s2');L(30)

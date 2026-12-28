@@ -1,0 +1,413 @@
+import { ARENA, PLAYER as P, ATTACKS as A, BOSS as B, LEVEL, WEAPONS, TIERS, STYLE, MARKS } from './data.js';
+const TAU = Math.PI * 2;
+export const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+export class Sim {
+  constructor(emit, rng = Math.random) { this.emit = emit; this.rng = rng; this.stats = { str: 0, vit: 0, foc: 0 }; this.practice = null; this.god = false; this.reset(); }
+
+  reset(firstTime = false) {
+    this.W = WEAPONS[this.stats.weapon] || WEAPONS.sword; this.tier = TIERS[this.stats.tier || 0]; this.style = 0; this.styleT = 0; this.styleL = 0; this.clash = null; this.lastClash = -99; this.pr = { streak: 0, hit: false };
+    const maxHp = Math.round(P.hp * (1 + this.stats.vit * LEVEL.vit));
+    this.time = 0; this.hitstop = 0; this.slowT = 0; this.over = null; this.running = false;
+    this.p = { x: 0, z: 6.2, vx: 0, vz: 0, yaw: Math.PI, hp: maxHp, maxHp, st: P.stamina, stDelay: 0, surge: 1, flasks: P.flasks,
+      state: 'free', t: 0, combo: 0, comboT: 0, inv: 0, guardT: 9, lastGuard: -9, od: 0, move: 0, did: false, charge: 0, dir: [0, 1], buf: null, bufT: 0, stepT: 0, armCd: 0, y: 0, rip: 0, hold: 0, str: 0, strT: 0, riftT: 0, undone: false, pv: null, pvT: 0, lk: null, seen: [], chainT: 0, gold: 0, lock: 0, hitAt: -9, prT: -9, clean: null }; this.wave = null; this.used = {}; this.sinceStar = 99; this.finCd = 0;
+    this.b = { x: 0, z: -2.2, yaw: 0, hp: B.hp * this.tier.hp, maxHp: B.hp * this.tier.hp, y: 0, air: false, pull: 0, stag: 0, stagDelay: 0, phase: 0, state: 'idle', t: 0, gap: 0.9, queue: [], act: null, move: 0, headDown: false, headX: 0, headZ: 0, lastS: -1, n: 0, flinch: 0, delay: 0, m: {} };
+    this.hand = { state: 'rest', t: 0 };
+    this.handQ = []; this.zones = []; this.rings = []; this.waves = []; this.delayed = [];
+    this.s = { dealt: 0, parries: 0, perfects: 0, hits: 0, handParries: 0, eyeHits: 0, execs: 0, clashes: 0, top: 0, flasksUsed: 0, killer: null };
+    this.bt = 0; this.rad = B.body;
+  }
+  get tempo() { return this.practice ? this.practice.speed : B.phases[this.b.phase].tempo * this.tier.tempo; }
+  get rate() { return this.p.od > 0 ? P.overdrive.rate : 1; }
+  dist() { return Math.hypot(this.p.x - this.b.x, this.p.z - this.b.z); }
+  toBoss() { return Math.atan2(this.b.x - this.p.x, this.b.z - this.p.z); }
+
+  step(dt, inp) {
+    const p = this.p;
+    for (const a of ['dodge', 'guard', 'light', 'heavy', 's1', 's2', 's3', 's4', 'heal', 'exec']) if (inp.press[a]) { if (a !== 'heal' && a !== 'exec') { p.clean = this.time - p.prT > P.web.clean ? { a, t: this.time } : null; p.prT = this.time; } p.buf = a; p.bufT = a === 'dodge' || a === 'guard' ? P.defBuffer : P.buffer; if (this.clash && a !== 'heal') { this.clash.v += P.clash.tap; this.emit('clashTap', { v: this.clash.v }); } }
+    if (!this.running) return;
+    if (this.hitstop > 0) { this.hitstop -= dt; return; }
+    this.time += dt; this.stepStyle(dt);
+    let bdt = dt;
+    if (this.slowT > 0) { this.slowT -= dt; bdt = dt * 0.28; }
+    this.stepPlayer(dt, inp);
+    this.stepBoss(bdt);
+    this.stepHazards(bdt); this.stepMarks(dt);
+    for (let i = this.delayed.length - 1; i >= 0; i--) { const d = this.delayed[i]; d.t -= dt; if (d.t <= 0) { this.delayed.splice(i, 1); d.f(); } }
+    // walls and body collision
+    const r = Math.hypot(p.x, p.z), R = ARENA.radius - 0.6; if (r > R) { p.x *= R / r; p.z *= R / r; }
+    const low = this.b.state === 'stagger' || this.b.state === 'finish'; this.rad += ((low ? 2.95 : B.body) - this.rad) * Math.min(1, dt * 9);
+    if (this.b.headDown && p.state !== 'rift' && p.state !== 'dodge' && p.state !== 'exec' && p.state !== 'star') { const hx = p.x - this.b.headX, hz = p.z - this.b.headZ, hd = Math.hypot(hx, hz) || .01; if (hd < 1.65) { const m = Math.min(1.65 - hd, dt * 9); p.x += hx / hd * m; p.z += hz / hd * m; } }
+    const d = this.dist(); if (d < this.rad && p.state !== 'rift' && p.state !== 'star' && !this.b.air && this.b.state !== 'dead') { const k = this.rad / (d || 1); p.x = this.b.x + (p.x - this.b.x) * k; p.z = this.b.z + (p.z - this.b.z) * k; }
+  }
+
+  // ---------- PLAYER ----------
+  keep(t) { const p = this.p, last = this.W.combo.length - 1; if (p.state === 'atk') { p.undone = !p.did; if (p.did && p.combo === last) { p.hold = 0; return; } p.hold = t; p.strT = Math.max(p.strT, t); } else if (p.comboT > 0 && p.combo !== last) { p.undone = false; p.hold = t; } else if (p.hold > 0) p.hold = t; if (p.str) p.strT = Math.max(p.strT, t); }
+  // ---------- the combo web ----------
+  mark(id) { const p = this.p; p.pv = id; p.pvT = P.web.window; }
+  // called when a move starts. Two different buttons in a row make a link
+  link(next) {
+    const p = this.p, w = P.web, a = p.pvT > 0 ? p.pv : null; p.lk = null;
+    if (a && a !== next) {
+      const id = a + '>' + next, q = p.gold > 0 ? 2 : p.clean && p.clean.a === { light: 'light', heavy: 'heavy', rift: 's1', crescent: 's2', grasp: 's4' }[next] && p.clean.t - p.hitAt > w.timed[0] && p.clean.t - p.hitAt < w.timed[1] ? 1 : 0;
+      const tier = this.grow(id), v = this.used[id] = ((this.used[id] ?? -1) + 1) % 3; this.sinceStar++;
+      if (tier === 3) { p.seen = []; this.finCd = w.finEvery; } p.gold = 0; p.lk = { id, from: a, to: next, tier, q, v }; this.s.links = (this.s.links || 0) + 1; this.emit('combo', p.lk);
+    }
+    this.mark(next); return p.lk;
+  }
+  grow(id) { const p = this.p; if (p.chainT <= 0) p.seen = []; if (!p.seen.includes(id)) p.seen.push(id); p.chainT = P.web.chain; return Math.min(this.finCd > 0 ? 2 : 3, p.seen.length); }
+  // the linked move connected: returns the extra [damage, stagger] and lets the effect go off
+  connect(lk, eye) {
+    this.p.hitAt = this.time; if (!lk || this.b.state === 'trans' || this.b.state === 'dead' || this.over) return [0, 0]; const w = P.web, k = this.W.link || 1; this.emit('comboHit', { ...lk, eye }); this.soft = true;
+    if (lk.tier === 3) { const p = this.p; p.lock = w.lock; this.s.fins = (this.s.fins || 0) + 1; this.emit('finStart', lk); this.delayed.push({ t: w.finDelay, f: () => { if (this.over || this.b.state === 'dead') return; this.emit('finHit', lk); this.hitBoss(w.fin * w.finQ[lk.q], w.finStag, 'fin', w.stop[2], this.b.headDown); } }); }
+    this.brand(lk.to, Math.min(2, lk.q + (lk.tier === 3 ? 1 : 0)));
+    return [w.dmg[lk.tier] * w.q[lk.q] * k, w.stag[lk.tier] * w.q[lk.q] * k];
+  }
+  // ---------- what a combo leaves on him ----------
+  brand(to, lv) {
+    const M = MARKS[to], b = this.b, old = b.m[M.id]; if (b.state === 'finish') return;
+    if (M.id === 'drag') { if (b.state !== 'idle' || b.act || b.air) return; b.headDown = true; b.headX = b.x + Math.sin(b.yaw) * 3; b.headZ = b.z + Math.cos(b.yaw) * 3; b.queue = []; this.handQ = []; b.gap = Math.max(b.gap, M.t[lv] + 0.35); }
+    this.brandNew(M, lv, old); if (M.id === 'echo') b.m.echo.at = this.time;
+  }
+  // a weaker one never replaces a stronger one that is still going
+  brandNew(M, lv, old) { const b = this.b, l = old ? Math.max(old.lv, lv) : lv; b.m[M.id] = { lv: l, t: old ? Math.max(old.t, M.t[lv]) : M.t[lv], max: M.t[l], k: M.k ? M.k[l] : 0, dps: M.dps ? M.dps[l] : 0, n: M.n ? Math.max(old ? old.n : 0, M.n[lv]) : 0, tick: old ? old.tick : 0.5 }; this.emit('mark', { id: M.id, lv: l, fresh: !old, up: !!old && l > old.lv }); }
+  unbrand(id) { const m = this.b.m; if (!m[id]) return; delete m[id]; if (id === 'drag' && !this.b.act) this.b.headDown = false; this.emit('markEnd', { id }); }
+  clearMarks() { for (const id in this.b.m) this.unbrand(id); }
+  stepMarks(dt) {
+    const b = this.b, m = b.m; if (b.state === 'trans' || b.state === 'dead' || this.over) return;
+    if (m.drag && (b.state !== 'idle' || b.act)) { delete m.drag; this.emit('markEnd', { id: 'drag' }); }
+    if (m.burn && (m.burn.tick -= dt) <= 0) { m.burn.tick += 0.5; this.bleed(m.burn.dps * 0.5, 'burn'); if (!b.m.burn) return; }
+    for (const id in m) if ((m[id].t -= dt) <= 0) this.unbrand(id);
+  }
+  // damage from a mark. It never staggers him or feeds your Surge
+  bleed(dmg, kind) { const b = this.b; if (b.state === 'dead' || b.state === 'trans' || b.state === 'finish' || this.over) return; const floor = this.floor(), hp0 = b.hp; b.hp = Math.max(b.hp - dmg, floor * b.maxHp); if (this.practice) b.hp = Math.max(b.hp, b.maxHp * .7); this.s.dealt += hp0 - b.hp; this.s[kind] = (this.s[kind] || 0) + hp0 - b.hp; this.emit('bleed', { kind, dmg }); this.turnPoint(floor); }
+  floor() { const b = this.b; return b.phase < 2 ? B.phases[b.phase].until : B.finisherAt; }
+  turnPoint(floor) { const b = this.b; if (!this.practice && b.hp <= floor * b.maxHp + 0.01) { if (b.phase < 2) this.phaseShift(); else if (b.state !== 'finish') this.finishReady(); } }
+  dropCombo() { const p = this.p; p.pv = p.lk = null; p.seen = []; p.gold = 0; p.hold = 0; p.comboT = 0; p.str = 0; p.strT = 0; p.riftT = 0; }
+  odCost(c) { const p = this.p; if (p.od > 0) p.od = Math.max(0.01, p.od - c * P.overdrive.pipTime); else p.surge -= c; }
+  get starReady() { return this.p.str >= P.links.hits && this.p.strT > 0 && this.sinceStar >= P.web.starEvery; }
+  set(s) { this.p.state = s; this.p.t = 0; this.p.did = false; }
+  spend(n, atk) { if (this.p.od > 0) return true; if (this.p.st <= (atk ? P.reserve : 0)) return false; this.p.st = atk ? Math.max(P.reserve - 1, this.p.st - n) : Math.max(0, this.p.st - n); this.p.stDelay = P.regenDelay; return true; }
+  addSurge(n) { const p = this.p, was = Math.floor(p.surge); if (p.od > 0) return; p.surge = Math.min(5, p.surge + n * (1 + this.stats.foc * LEVEL.foc)); if (Math.floor(p.surge) > was) this.emit('pip', { full: p.surge >= 5 }); }
+  stepStyle(dt) { if (this.styleT > 0) this.styleT -= dt; else this.style = Math.max(0, this.style - STYLE.decay * dt); let l = 0; while (l < 4 && this.style >= STYLE.step[l]) l++; if (l !== this.styleL) { const up = l > this.styleL; this.styleL = l; this.s.top = Math.max(this.s.top, l); this.emit('style', { l, up }); } }
+  addStyle(n) { this.style = Math.min(138, this.style + n); this.styleT = STYLE.hold; }
+  canCancel(def) {
+    const p = this.p, s = p.state; if (p.lock > (def ? P.web.lock - P.web.lockDef : 0)) return false;
+    if (s === 'free' || s === 'charge') return true;
+    if (s === 'guard') return p.guardT > 5 || p.t > 0.16;
+    if (s === 'atk') return p.combo < this.W.combo.length - 1 ? !this.W.commit || p.t < this.W.combo[p.combo].hit * .5 || p.did : p.did;
+    if (s === 'heavy') return p.did; if (s === 'ignite') return p.t > .25;
+    if (s === 'dodge') return p.t > P.dodge.dur * 0.8;
+    if (s === 'cres') return p.t > P.crescent.at + 0.1; if (s === 'star') return p.t > P.star.end + 0.06;
+    if (s === 'grasp') return p.t > P.grasp.at + 0.12;
+    if (s === 'heal') return p.t < 0.3 || p.t > P.heal.at + 0.05;
+    return false;
+  }
+  canAttack() {
+    const p = this.p, s = p.state; if (p.lock > 0) return false;
+    if (s === 'free') return true; if (s === 'guard') return p.guardT > 5 || p.t >= P.guard.minHold;
+    if (s === 'atk') return p.t >= this.W.combo[p.combo].next; if (s === 'heavy') return p.t >= this.W.heavy.next; if (s === 'grasp') return p.t > 0.45;
+    if (s === 'dodge') return p.t >= P.dodge.dur * 0.62; if (s === 'cres') return p.t > 0.42; if (s === 'star') return p.t > P.star.end + 0.06; if (s === 'rift') return p.t > 0.3;
+    return false;
+  }
+  stepPlayer(dt, inp) {
+    const p = this.p;
+    if (p.lock > 0) p.lock -= dt; if (this.finCd > 0) this.finCd -= dt; p.inv = Math.max(0, p.inv - dt); p.guardT += dt; p.comboT -= dt; if (p.state !== 'dodge' && p.state !== 'guard') { p.hold -= dt; p.gold -= dt; if (p.state !== 'charge' && p.state !== 'star') { p.chainT -= dt; if (p.state !== 'rift' && p.state !== 'cres' && p.state !== 'ignite') p.pvT -= dt; if ((p.strT -= dt) <= 0) p.str = 0; if (p.state !== 'rift' && p.state !== 'star') p.riftT -= dt; } if (this.wave && !(p.state === 'charge' || p.state === 'heavy') && (this.wave.t -= dt) <= 0) { this.wave = null; this.emit('waveGone'); } } if (p.rip > 0) p.rip -= dt; if (p.armCd > 0) { p.armCd -= dt; if (p.armCd <= 0) this.emit('armReady'); }
+    if (p.od > 0) { p.od -= dt; p.surge = 5 * p.od / P.overdrive.time; if (p.od <= 0) { p.od = 0; p.surge = 0; this.emit('odEnd'); } }
+    if (p.stDelay > 0 || p.state === 'charge') p.stDelay -= dt; else if (p.state !== 'guard' || p.guardT > 0.5) p.st = Math.min(P.stamina, p.st + P.regen * dt * (p.state === 'guard' ? 0.4 : 1));
+    if (p.state === 'dead') { p.t += dt; return; }
+    const at = p.state === 'atk' || p.state === 'heavy' || p.state === 'cres' ? dt * this.rate : dt;
+    p.t += at;
+    if (p.bufT > 0) p.bufT -= dt; else p.buf = null;
+    const mag = Math.min(1, Math.hypot(inp.mx, inp.mz));
+
+    if (p.buf && p.state !== 'clash' && p.state !== 'exec') this.tryAction(p.buf, inp, mag);
+
+    p.move = 0;
+    switch (p.state) {
+      case 'free': this.locomote(dt, inp, mag, 1); break;
+      case 'guard':
+        this.locomote(dt, inp, mag, 0.42); p.yaw = this.toBoss();
+        if (p.t > P.guard.minHold && !inp.hold.guard) this.set('free'); break;
+      case 'charge':
+        this.locomote(dt, inp, mag, 0.35); p.yaw = this.toBoss(); p.charge = p.t;
+        if (p.t >= this.W.heavy.charge && !p.did) { p.did = true; this.emit('charged'); }
+        if ((!inp.hold.heavy && p.t > 0.1) || p.t > this.W.heavy.charge + 1) { const full = p.t >= this.W.heavy.charge; if (this.spend(this.W.heavy.cost, true)) { this.set('heavy'); p.full = full; this.emit('swing', { kind: full ? 'full' : 'heavy' }); } else this.set('free'); }
+        break;
+      case 'atk': this.stepAttack(dt, this.W.combo[p.combo], false); break;
+      case 'heavy': this.stepAttack(dt, this.W.heavy, true); break;
+      case 'dodge': {
+        const k = p.t / P.dodge.dur, v = P.dodge.dist / P.dodge.dur * 1.75 * Math.max(0.1, 1 - k * k * 0.95) * (k < 1 ? 0.82 : 0);
+        p.x += p.dir[0] * v * dt; p.z += p.dir[1] * v * dt;
+        if (p.t >= P.dodge.dur) this.set('free'); break;
+      }
+      case 'hurt':
+        p.x += p.vx * dt; p.z += p.vz * dt; p.vx *= 0.88; p.vz *= 0.88;
+        if (p.t > p.hurtDur) this.set('free'); break;
+      case 'heal':
+        this.locomote(dt, inp, mag, 0.3);
+        if (!p.did && p.t >= P.heal.at) { p.did = true; p.flasks--; this.s.flasksUsed++; p.hp = Math.min(p.maxHp, p.hp + P.flaskHeal); this.emit('heal'); }
+        if (p.t >= P.heal.dur) this.set('free'); break;
+      case 'rift': {
+        const k = clamp(p.t / 0.2, 0, 1), e = k * k * (3 - 2 * k);
+        p.x = p.rx0 + (p.rx1 - p.rx0) * e; p.z = p.rz0 + (p.rz1 - p.rz0) * e;
+        if (p.t > 0.22) p.yaw = this.toBoss();
+        if (p.t >= P.rift.dur) this.set('free'); break;
+      }
+      case 'star': {
+        const X = P.star, b = this.b, k = (p.t - X.first) / X.gap, i = Math.floor(k);
+        if (k < 0) { const e = p.t / X.first; p.x = p.rx0 + (p.star[0][0] - p.rx0) * e; p.z = p.rz0 + (p.star[0][1] - p.rz0) * e; p.yaw = this.toBoss(); }
+        else if (i < X.cuts) { const [ax, az] = p.star[i], [bx, bz] = p.star[i + 1], e = Math.min(1, (k - i) / .72); p.x = ax + (bx - ax) * e; p.z = az + (bz - az) * e; p.yaw = Math.atan2(bx - ax, bz - az); if (p.cut === i && k - i > .36) { p.cut++; this.emit('starCut', { i, a: p.star[i], b: p.star[i + 1] }); this.hitBoss(X.dmg, X.stag, 'star', 0.02); } }
+        else { p.x = p.star[X.cuts][0]; p.z = p.star[X.cuts][1]; p.yaw = this.toBoss(); }
+        if (p.state !== 'star') break;
+        if (p.cut === X.cuts && p.t >= X.rise) { p.cut++; this.emit('starRise'); } if (p.cut === X.cuts + 1 && p.t >= X.dive) { p.cut++; this.emit('starDive'); }
+        if (!p.did && p.t >= X.end) { p.did = true; this.emit('starEnd'); this.hitBoss(X.endDmg, X.endStag, 'starEnd', 0.12); }
+        if (p.state === 'star' && p.t >= X.dur) this.set('free'); break;
+      }
+      case 'cres':
+        p.yaw = this.toBoss();
+        if (!p.did && p.t >= P.crescent.at) { p.did = true; const y = p.yaw, d = Math.max(0.05, (this.dist() - 1) / P.crescent.speed); const cr = p.cross, lk = p.lk; this.emit('crescent', { x: p.x, z: p.z, yaw: y, d, cross: cr, lk });
+          this.delayed.push({ t: d, f: () => { if (this.b.air) return; const c = cr ? P.cross : P.crescent, e = this.connect(lk); this.hitBoss(c.dmg + e[0], c.stag + e[1], cr ? 'cross' : 'crescent', cr ? 0.13 : 0.1); if (!this.over && this.b.state !== 'trans') { this.wave = { t: P.links.wave, cross: cr }; this.emit('waveStick', { cross: cr }); } } }); }
+        if (p.t >= P.crescent.dur) this.set('free'); break;
+      case 'grasp':
+        p.yaw = this.toBoss();
+        if (!p.did && p.t >= P.grasp.at) { p.did = true; const b = this.b; if (this.dist() < P.grasp.range && !b.air) { const c = b.act; if (b.state === 'idle' && c && c.stage < 2 && c.id !== 'erupt' && c.id !== 'lightning') { this.emit('interrupt'); this.endAct(); b.queue = []; b.gap = 1.3; } else if (b.state === 'idle' && !c) b.gap = Math.max(b.gap, 1); if (b.state === 'idle') b.pull = 0.24; const e = this.connect(p.lk); this.hitBoss(P.grasp.dmg + e[0], P.grasp.stag + e[1], 'grasp', 0.1); } }
+        if (p.t >= P.grasp.dur) this.set('free'); break;
+      case 'clash': { const y = this.toBoss(); p.yaw = y; const w = (this.clash ? this.clash.v - .5 : 0) * 1.2, d = 3.1 - w; p.x += (this.b.x - Math.sin(y) * d - p.x) * Math.min(1, dt * 9); p.z += (this.b.z - Math.cos(y) * d - p.z) * Math.min(1, dt * 9); break; }
+      case 'exec': {
+        const X = P.exec, b = this.b, by = b.yaw, fx = b.x + Math.sin(by) * 3.35, fz = b.z + Math.cos(by) * 3.35, t = p.t; p.inv = 0.6;
+        if (t < X.land) { const k = Math.min(1, dt * 15); p.x += (fx - p.x) * k; p.z += (fz - p.z) * k; p.yaw += angDiff(by + Math.PI, p.yaw) * k; } else { const y = by; const v = 7 * (1 - (t - X.land) / (X.dur - X.land)); p.x += Math.sin(y) * v * dt; p.z += Math.cos(y) * v * dt; }
+        const up = clamp((t - 0.68) / (X.land - 0.68), 0, 1); p.y = t < 0.24 ? Math.sin(t / 0.24 * Math.PI) * 0.6 : t < 0.68 ? 0.5 : t < X.land ? 0.5 + Math.sin(up * 2.2) * 2.9 : 0;
+        while (p.cut < 3 && t >= X.cuts[p.cut]) { this.emit('execCut', { n: p.cut }); this.hitstop = 0.035; p.cut++; }
+        if (!p.did && t >= X.land) { p.did = true; this.s.execs++; this.addStyle(16); this.emit('execEnd'); this.hitBoss(X.dmg, 0, 'exec', 0.16, true, 0.5); }
+        if (t >= X.dur) { p.y = 0; this.set('free'); } break;
+      }
+      case 'ignite': if (p.t > 0.55) this.set('free'); break;
+    }
+  }
+  locomote(dt, inp, mag, k) {
+    const p = this.p;
+    if (mag > 0.12) {
+      const n = Math.hypot(inp.mx, inp.mz), v = P.speed * k * Math.min(1, mag * 1.15) * (p.od > 0 ? 1.15 : 1);
+      const dx = inp.mx / n, dz = inp.mz / n; p.x += dx * v * dt; p.z += dz * v * dt; p.move = mag * k;
+      if (p.state === 'free') p.yaw += angDiff(Math.atan2(dx, dz), p.yaw) * Math.min(1, dt * 16);
+      p.mvx = dx * v; p.mvz = dz * v; p.stepT -= dt * v; if (p.stepT <= 0) { p.stepT = 1.9; this.emit('step'); }
+    } else { p.mvx = p.mvz = 0; if (p.state === 'free') p.yaw += angDiff(this.toBoss(), p.yaw) * Math.min(1, dt * 10); }
+  }
+  tryAction(a, inp, mag) {
+    const p = this.p, used = () => { p.buf = null; p.bufT = 0; };
+    if (this.b.state === 'finish' && (a === 'light' || a === 'heavy') && this.dist() < 9 && p.state !== 'hurt') { used(); this.over = 'finisher'; this.running = false; this.emit('finisher'); return; }
+    if (a === 'dodge') {
+      if (!this.canCancel(1) || !this.spend(P.dodge.cost)) { if (p.st <= 0) this.emit('noStamina'); return; }
+      used(); this.keep(P.hold.time); p.lk = null; this.mark('dodge'); const y = this.toBoss();
+      if (mag > 0.2) { const n = Math.hypot(inp.mx, inp.mz); p.dir = [inp.mx / n, inp.mz / n]; } else p.dir = [-Math.sin(y), -Math.cos(y)];
+      this.set('dodge'); p.pd = false; p.back = mag <= 0.2; if (!p.back) p.yaw = Math.atan2(p.dir[0], p.dir[1]); else p.yaw = y; this.emit('dodge');
+    } else if (a === 'guard') {
+      if (!this.canCancel(1)) return; used(); this.keep(P.hold.time);
+      p.win = this.time - p.lastGuard < P.guard.spamGap ? P.guard.spamParry : P.guard.parry; p.lastGuard = this.time; p.guardT = 0; this.set('guard'); this.emit('guard');
+    } else if (a === 'light') {
+      if (!this.canAttack()) return; const kept = p.hold > 0 && p.state !== 'atk', chain = p.state === 'atk' || p.comboT > 0 || kept, redo = kept && p.undone; if (p.st <= P.reserve && p.od <= 0) { used(); this.emit('noStamina'); return; }
+      p.combo = redo ? p.combo : chain ? (p.combo + 1) % this.W.combo.length : 0; if (kept) this.emit('resume', { n: p.combo }); p.hold = 0; p.undone = false; this.spend(this.W.combo[p.combo].cost, true); used(); this.set('atk'); this.link('light'); p.yaw = this.toBoss(); this.emit('swing', { kind: 'light', n: p.combo, last: p.combo === this.W.combo.length - 1 });
+    } else if (a === 'heavy') {
+      if (!this.canAttack()) return; if (p.st <= P.reserve && p.od <= 0) { used(); this.emit('noStamina'); return; } used(); this.set('charge'); this.link('heavy'); this.emit('charge');
+    } else if (a === 's1') {
+      if (!this.canCancel()) return; if (p.surge < 1 && p.od <= 0) { used(); this.emit('noSurge'); return; } used(); this.odCost(P.rift.cost); this.keep(P.hold.time);
+      if (this.starReady && this.dist() < 7 && !this.b.air) { const b = this.b, a0 = Math.atan2(p.x - b.x, p.z - b.z); p.star = []; for (let i = 0; i <= P.star.cuts; i++) { const a = a0 + i * Math.PI * .8; let x = b.x + Math.sin(a) * P.star.radius, z = b.z + Math.cos(a) * P.star.radius; const r = Math.hypot(x, z), R = ARENA.radius - .8; if (r > R) { x *= R / r; z *= R / r; } p.star.push([x, z]); } p.rx0 = p.x; p.rz0 = p.z; p.cut = 0; p.str = 0; p.strT = 0; p.inv = Math.max(p.inv, P.star.end + .18); this.set('star'); this.grow('star'); this.sinceStar = 0; p.lk = null; this.mark('rift'); p.riftT = P.links.afterRift; this.emit('link', { id: 'star' }); this.emit('star'); return; }
+      p.riftT = P.links.afterRift;
+      const y = this.toBoss(), d = this.dist(), through = d < 11; p.rx0 = p.x; p.rz0 = p.z; const L = through ? d + 3.0 : 9;
+      p.rx1 = p.x + Math.sin(y) * L; p.rz1 = p.z + Math.cos(y) * L; const r = Math.hypot(p.rx1, p.rz1); if (r > ARENA.radius - 0.8) { const k = (ARENA.radius - 0.8) / r; p.rx1 *= k; p.rz1 *= k; }
+      p.yaw = y; p.inv = Math.max(p.inv, 0.45); this.set('rift'); const lk = this.link('rift'); if (lk && lk.from === 'parry') this.slowT = Math.max(this.slowT, 0.45); this.emit('rift', { hit: through, lk });
+      if (through) this.delayed.push({ t: 0.36, f: () => { this.emit('riftCut', { lk }); const e = this.connect(lk); this.hitBoss(P.rift.dmg + e[0], P.rift.stag + e[1], 'rift', 0.09); } });
+    } else if (a === 's2') {
+      if (!this.canCancel()) return; if (p.surge < 2 && p.od <= 0) { used(); this.emit('noSurge'); return; } used(); this.odCost(P.crescent.cost); this.keep(P.hold.time); p.cross = p.riftT > 0; p.riftT = 0; if (p.cross) p.pv = 'rift', p.pvT = 1; this.link('crescent');
+      this.set('cres'); this.emit('swing', { kind: 'crescent' });
+    } else if (a === 's3') {
+      if (!this.canCancel()) return; if (p.od > 0) { used(); return; } if (p.surge < 5) { used(); this.emit('noSurge'); return; } used(); p.od = P.overdrive.time; p.st = P.stamina; p.inv = Math.max(p.inv, 0.6); this.set('ignite'); this.mark('overdrive'); this.emit('overdrive');
+    } else if (a === 's4') {
+      if (!this.stats.arm || !this.canCancel()) return; if (p.armCd > 0 || (p.surge < P.grasp.cost && p.od <= 0)) { used(); this.emit('noSurge'); return; } used(); this.odCost(P.grasp.cost); this.keep(P.hold.time); p.armCd = P.grasp.cd; this.set('grasp'); this.emit('grasp', { lk: this.link('grasp') });
+    } else if (a === 'exec') {
+      if (this.b.state !== 'stagger' || this.b.execd || this.dist() > P.exec.range || p.state === 'hurt') return; used(); this.b.execd = true; p.cut = 0; this.set('exec'); this.emit('exec');
+    } else if (a === 'heal') {
+      if (p.state !== 'free' && p.state !== 'guard') return; used(); if (p.flasks <= 0) { this.emit('noFlask'); return; } this.set('heal'); this.emit('drink');
+    }
+  }
+  stepAttack(dt, m, heavy) {
+    const p = this.p, y = this.toBoss(), d = this.dist();
+    if (p.t < m.hit) { p.yaw += angDiff(y, p.yaw) * Math.min(1, dt * 25); const gap = d - Math.max(2.1, this.rad + .15); if (gap > 0 && d < 8.5) { const v = Math.min(m.lunge / m.hit * this.rate, gap / Math.max(dt, m.hit - p.t + dt)); p.x += Math.sin(y) * v * dt; p.z += Math.cos(y) * v * dt; } }
+    if (!p.did && p.t >= m.hit) {
+      p.did = true; const full = heavy && p.full;
+      const eyeD = this.b.headDown ? Math.hypot(p.x - this.b.headX, p.z - this.b.headZ) : 99;
+      if (!this.b.air && d < this.W.reach + (this.rad > 2 ? .6 : 0) + (heavy ? 0.5 : 0) || eyeD < 3.1) { if (full && this.wave) p.lk = null; const e = this.connect(p.lk); p.lk = null; this.hitBoss((full ? m.fullDmg : m.dmg) + e[0], (full ? m.fullStag : m.stag) + e[1], heavy ? (full ? 'full' : 'heavy') : (p.combo === this.W.combo.length - 1 ? 'finish' : 'light'), full ? m.fullStop : m.stop, eyeD < 3.1, full ? m.fullSurge : m.surge); this.landed(heavy, full); }
+      else this.emit('whiff');
+    }
+    if (p.t >= m.dur) { p.comboT = heavy ? 0 : 0.22; this.set('free'); if (p.combo === this.W.combo.length - 1) p.comboT = 0; }
+  }
+  landed(heavy, full) {
+    const p = this.p; if (!heavy) { p.str++; p.strT = P.links.strTime; return; }
+    if (full && this.wave) { const w = this.wave, S = P.shatter; this.wave = null; this.sinceStar++; this.grow('shatter'); this.emit('link', { id: 'shatter' }); this.emit('shatter', { cross: w.cross }); this.hitBoss(w.cross ? S.crossDmg : S.dmg, S.stag, 'shatter', 0.17); }
+  }
+  // Returns what happened when something strikes the player.
+  strike(id, dmg, sx, sz, parry) {
+    const p = this.p; dmg *= this.tier.dmg * (p.od > 0 ? P.overdrive.taken : 1);
+    if (p.state === 'dead' || !this.running) return 'none';
+    if (p.state === 'dodge' && p.t < P.dodge.inv) {
+      if (p.t < P.dodge.perfect && !p.pd) { p.pd = true; p.gold = P.web.gold; this.s.perfects++; this.slowT = P.perfect.slow; this.addSurge(P.perfect.surge); this.addStyle(20); this.addStag(P.perfect.stag); p.st = Math.min(P.stamina, p.st + 18); this.emit('perfect'); }
+      return 'dodged';
+    }
+    if (p.inv > 0) return 'none';
+    if (p.state === 'guard' && parry) {
+      if (p.guardT <= p.win) { this.s.parries++; this.hitstop = P.parry.stop; this.addSurge(P.parry.surge); this.addStyle(22); this.addStag(P.parry.stag); p.st = Math.min(P.stamina, p.st + 25); p.inv = 0.25; p.guardT = 9; p.lastGuard = -9; this.set('guard'); p.t = 0.1; if (this.b.act && id !== 'hand') this.b.act.reel = P.parry.reel; p.rip = P.parry.ripTime; p.gold = P.web.gold; this.mark('parry'); if (p.hold > 0) p.hold = P.hold.parry; p.hp = Math.min(p.maxHp, p.hp + P.parry.heal); this.emit('parry', { id, x: sx, z: sz }); return 'parried'; }
+      p.st -= dmg * P.guard.staminaPerDmg; p.stDelay = 0.6; p.hp -= dmg * P.guard.chip; this.s.killer = id;
+      if (p.st <= 0) { p.st = 0; this.hurt(sx, sz, 0.85, 5); this.emit('guardBreak'); } else { this.hitstop = 0.05; this.emit('block', { x: sx, z: sz }); }
+      this.checkDeath(id); return 'blocked';
+    }
+    const armor = this.W.armor && (p.state === 'atk' || p.state === 'heavy' || p.state === 'charge') ? this.W.armor : 0; if (armor) dmg *= 1 - armor; if (!this.god) p.hp -= dmg; this.style = Math.max(0, this.style - STYLE.hurt); this.pr.hit = true; if (this.practice) p.hp = Math.max(p.hp, 1); this.s.hits++; this.s.killer = id; this.hitstop = 0.09; if (!armor) this.hurt(sx, sz, 0.42, 9); p.inv = 0.85; this.emit('hurt', { id, dmg, x: sx, z: sz, armor }); this.checkDeath(id); return 'hit';
+  }
+  hurt(sx, sz, dur, v) { const p = this.p; let dx = p.x - sx, dz = p.z - sz, n = Math.hypot(dx, dz) || 1; p.vx = dx / n * v; p.vz = dz / n * v; p.hurtDur = dur; this.dropCombo(); this.set('hurt'); p.y = 0; }
+  checkDeath(id) { const p = this.p; if (this.practice) p.hp = Math.max(1, p.hp); if (p.hp <= 0) { p.hp = 0; this.set('dead'); this.over = 'death'; this.emit('death', { id }); } }
+
+  // ---------- BOSS ----------
+  addStag(n) { const b = this.b; if (b.state === 'stagger' || b.state === 'finish' || b.state === 'trans' || b.state === 'dead') return; b.stag = Math.min(B.stagger, b.stag + n); b.stagDelay = 5; if (b.stag >= B.stagger) this.pendingStagger = true; }
+  hitBoss(dmg, stag, kind, stop, eye = false, surge = 0) {
+    const b = this.b, p = this.p; if (b.state === 'dead' || this.over) { this.soft = false; return; }
+    if (b.state === 'trans') { this.emit('immune'); return; }
+    dmg *= (1 + this.stats.str * LEVEL.str) * (p.od > 0 ? P.overdrive.dmg : 1) * STYLE.dmg[this.styleL]; if (kind !== 'hand') this.addStyle(kind === 'light' ? .8 * 13 / this.W.combo[0].dmg + .5 : 2);
+    let rip = false; if (p.rip > 0 && ['light', 'finish', 'heavy', 'full'].includes(kind)) { rip = true; p.rip = 0; dmg *= P.parry.riposte; stop = Math.max(stop || 0, 0.09); }
+    if (b.state === 'stagger') dmg *= B.staggerMul; else if (eye) dmg *= B.eyeMul;
+    if (eye || b.state === 'stagger') { this.s.eyeHits++; eye = true; }
+    if (b.m.crack) dmg *= 1 + b.m.crack.k;
+    const floor = this.floor(), hp0 = b.hp;
+    b.hp = Math.max(b.hp - dmg, floor * b.maxHp); if (this.practice) b.hp = Math.max(b.hp, b.maxHp * .7); this.s.dealt += hp0 - b.hp;
+    if (stop) this.hitstop = stop; if (surge) this.addSurge(surge); this.addStag(stag); b.flinch = 1;
+    this.emit('hit', { kind, eye, dmg, rip, soft: this.soft || (kind === 'full' && !!this.wave) }); this.soft = false;
+    { const e = b.m.echo; if (e && kind !== 'star' && kind !== 'fin' && e.at !== this.time) { e.n--; const d = dmg * e.k; this.delayed.push({ t: MARKS.rift.wait, f: () => this.bleed(d, 'echo') }); if (e.n <= 0) this.unbrand('echo'); } }
+    this.turnPoint(floor);
+  }
+  clearActs() { const b = this.b; b.act = null; b.y = 0; b.air = false; this.beam = null; this.lateRing = 0; b.queue = []; this.handQ = []; b.headDown = false; this.waves = []; this.zones = []; this.rings = []; if (this.hand.state !== 'rest' && this.hand.state !== 'return') { this.hand.state = 'return'; this.hand.t = 0; this.emit('handReturn'); } this.emit('clear'); }
+  phaseShift() {
+    const b = this.b, p = this.p; this.clearActs(); this.clearMarks(); this.wave = null; this.emit('waveGone'); this.pendingStagger = false; b.phase++; b.state = 'trans'; b.t = 0; b.dur = b.phase === 2 ? 3.4 : 2.3; b.stag = 0;
+    const y = this.toBoss(); if (this.dist() < 6 && p.state !== 'dodge') { p.vx = -Math.sin(y) * 13; p.vz = -Math.cos(y) * 13; p.hurtDur = 0.45; this.set('hurt'); } p.inv = b.dur;
+    p.flasks = Math.min(P.flasks, p.flasks + P.phaseFlask); this.emit('phase', { n: b.phase });
+  }
+  finishReady() { const b = this.b; this.clearActs(); this.clearMarks(); b.state = 'finish'; b.t = 0; b.stag = B.stagger; this.emit('finishReady'); }
+  stepBoss(dt) {
+    const b = this.b, p = this.p; if (!(b.state === 'stagger' && p.state === 'exec')) b.t += dt; this.bt += dt;
+    if (b.pull > 0) { b.pull -= dt; const d = this.dist(), y = Math.atan2(p.x - b.x, p.z - b.z); if (d > 3.4) { const v = Math.min((d - 3.3) / .12, 34); b.x += Math.sin(y) * v * dt; b.z += Math.cos(y) * v * dt; } } b.flinch = Math.max(0, b.flinch - dt * 5); b.move = 0;
+    if (b.stagDelay > 0) b.stagDelay -= dt; else if (b.state !== 'stagger' && b.state !== 'finish') b.stag = Math.max(0, b.stag - dt * 3);
+    if (b.state === 'dead' || b.state === 'finish') return;
+    if (b.state === 'clash') { this.stepClash(dt); return; }
+    if (this.pendingStagger) { this.pendingStagger = false; this.clearActs(); b.state = 'stagger'; b.t = 0; b.execd = false; this.emit('stagger'); }
+    if (b.state === 'stagger') { b.stag = B.stagger * Math.max(0, 1 - b.t / B.staggerTime); if (b.t >= B.staggerTime) { b.state = 'idle'; b.t = 0; b.gap = 0.7; b.stag = 0; this.emit('staggerEnd'); } this.stepHand(dt); return; }
+    if (b.state === 'trans') { if (b.t >= b.dur) { b.state = 'idle'; b.t = 0; b.gap = 0.8; b.fresh = 2; this.emit('phaseGo', { n: b.phase }); } this.stepHand(dt); return; }
+    if (p.state === 'dead') { this.stepHand(dt); return; }
+    if (this.lateRing > 0) { this.lateRing -= dt; if (this.lateRing <= 0) { const r = { x: b.x, z: b.z, r: 1.2, n: 0, id: 'leap' }; this.rings.push(r); this.emit('ring', r); } }
+    this.stepHand(dt);
+    if (b.act) this.stepAct(dt);
+    else if (b.queue.length) this.startAct(b.queue.shift());
+    else {
+      this.turn(dt, 3.2); const d = this.dist();
+      if (d > 5.2) this.walk(dt, B.walk * (d > 10 ? 1.7 : 1) / this.tempo);
+      b.gap -= dt; if (b.gap <= 0 && !this.handQ.length && (this.hand.state === 'rest' || b.phase > 0)) this.pick();
+    }
+  }
+  turn(dt, k) { const y = Math.atan2(this.p.x - this.b.x, this.p.z - this.b.z); this.b.yaw += clamp(angDiff(y, this.b.yaw), -k * dt, k * dt); }
+  walk(dt, v) { const b = this.b, y = Math.atan2(this.p.x - b.x, this.p.z - b.z); b.x += Math.sin(y) * v * dt; b.z += Math.cos(y) * v * dt; const r = Math.hypot(b.x, b.z); if (r > 11) { b.x *= 11 / r; b.z *= 11 / r; } b.move = 1; }
+  pick() {
+    const b = this.b, ph = B.phases[b.phase], pool = this.tier.add ? ph.strings.concat(this.tier.add[b.phase]) : ph.strings; let s;
+    if (this.practice) { if (b.n) { this.pr.streak = this.pr.hit ? 0 : this.pr.streak + 1; this.emit('drill', { streak: this.pr.streak }); } this.pr.hit = false; const id = this.practice.id; s = id === 'hand' ? { b: [], h: [0] } : { b: [id] }; }
+    else if (b.phase === 0 && b.n < B.opening.length) s = B.opening[b.n];
+    else if (b.fresh > 0 && ph.intro) s = ph.intro[2 - b.fresh--];
+    else {
+      const c = pool.map((s, i) => ({ s, i, w: i === b.lastS || (s.cool && this.bt - this.lastClash < s.cool) ? 0 : (s.below && b.hp / b.maxHp > s.below ? 0 : s.w) })); let tot = c.reduce((a, x) => a + x.w, 0), r = this.rng() * tot; let k = c[0]; for (const x of c) { r -= x.w; if (r <= 0) { k = x; break; } } s = k.s; b.lastS = k.i;
+    }
+    b.n++; b.queue = s.b.slice(); b.delay = s.delay || 0; this.handQ = (s.h || []).map(t => this.bt + t); b.gap = this.practice ? 1 : (ph.gap[0] + this.rng() * (ph.gap[1] - ph.gap[0])) * this.tier.gap;
+    if (!b.queue.length) b.gap += 2.4;
+  }
+  tellOf(id) { return Math.max(id === 'erupt' ? 0.35 : 0.55, A[id].tell * this.tempo); }
+  startAct(id) {
+    const b = this.b, a = A[id], last = !b.queue.length; const lag = b.m.slow && A[id].slow ? b.m.slow.k : 1; if (lag > 1) { this.unbrand('slow'); this.emit('late', { id }); } const act = b.act = { id, t: 0, pose: id === 'lie' ? 'sweep' : id, tell: this.tellOf(id) * lag + (id === 'sweep' ? b.delay : 0), last, stage: 0, side: 1, prev: 0 };
+    if (id === 'sweep' || id === 'lie' || id === 'beam') act.side = (b.sw = -(b.sw || -1)); b.delay = 0;
+    act.impact = this.bt + act.tell; this.emit('tell', { id, parry: a.parry || id === 'lie', dur: act.tell }); if (id === 'lie') act.flip = Math.min(act.tell * .5, act.tell - .42); if (id === 'clash') this.lastClash = this.bt;
+  }
+  endAct() { const b = this.b; b.act = null; b.headDown = false; b.y = 0; b.air = false; this.beam = null; this.emit('actEnd'); }
+  stepAct(dt) {
+    const b = this.b, p = this.p, c = b.act, a = A[c.id], ph = B.phases[b.phase]; if (c.reel > 0 && c.stage >= 3) { c.reel -= dt; return; } c.t += dt; const t = c.t;
+    if (c.pose === 'sweep') {
+      if (c.flip && t >= c.flip && !c.lied) { c.lied = true; this.emit('flip', { dur: c.tell - t }); }
+      if (t < c.tell - 0.2) { this.turn(dt, 5); if (this.dist() > a.reach) this.walk(dt, 6.5); }
+      if (c.stage === 0 && t >= c.tell - 0.3) { c.stage = 1; if (!c.flip) this.emit('glint', { x: b.x, z: b.z }); }
+      if (c.stage === 1 && t >= c.tell) { c.stage = 2; c.prev = -c.side * a.arc; this.emit('sweepGo', { side: c.side }); }
+      if (c.stage === 2) {
+        const k = clamp((t - c.tell) / a.active, 0, 1), cur = -c.side * a.arc + c.side * 2 * a.arc * k, rel = angDiff(Math.atan2(p.x - b.x, p.z - b.z), b.yaw);
+        if (!c.done && this.dist() < a.range && (rel - c.prev) * c.side >= -0.02 && (cur - rel) * c.side >= 0) { c.done = true; this.strike(c.id, a.dmg, b.x, b.z, a.parry); }
+        c.prev = cur; if (k >= 1) c.stage = 3;
+      }
+      if (b.act === c && t >= c.tell + a.active + (c.last ? a.rec * this.tempo : a.chain)) this.endAct();
+    } else if (c.id === 'clash') {
+      if (t < c.tell - 0.2) { this.turn(dt, 5); if (this.dist() > a.reach) this.walk(dt, 6.5); }
+      if (c.stage === 0 && t >= c.tell - 0.43) { c.stage = 1; this.emit('glint', { x: b.x, z: b.z }); }
+      if (c.stage === 1 && t >= c.tell) { c.stage = 2; const rel = Math.abs(angDiff(Math.atan2(p.x - b.x, p.z - b.z), b.yaw)); let r = 'none'; if (this.dist() < a.range && rel < 1.1) r = this.strike('clash', a.dmg, b.x, b.z, true); this.emit('clashHit', { r }); if (r === 'parried') { this.beginClash(); return; } }
+      if (b.act === c && t >= c.tell + (c.last ? a.rec * this.tempo : a.chain)) this.endAct();
+    } else if (c.id === 'beam') {
+      if (t < c.tell - 0.25) this.turn(dt, 4);
+      if (c.stage === 0 && t >= c.tell) { c.stage = 2; c.prev = -c.side * a.arc; this.beam = { rel: c.prev }; this.emit('beamGo'); }
+      if (c.stage === 2) { const k = clamp((t - c.tell) / (a.active * (.55 + .45 * this.tempo)), 0, 1), cur = -c.side * a.arc + c.side * 2 * a.arc * k, rel = angDiff(Math.atan2(p.x - b.x, p.z - b.z), b.yaw); this.beam.rel = cur; if (!c.done && (rel - c.prev) * c.side >= -0.02 && (cur - rel) * c.side >= 0) { c.done = true; this.strike('beam', a.dmg, b.x, b.z, false); if (b.act !== c) return; } c.prev = cur; if (k >= 1) { c.stage = 3; c.end = t; this.beam = null; this.emit('beamEnd'); } }
+      if (c.stage === 3) { if (c.last && t > c.end + 0.2 && t < c.end + a.rec - 0.35) { if (!b.headDown) { b.headDown = true; b.headX = b.x + Math.sin(b.yaw) * 3; b.headZ = b.z + Math.cos(b.yaw) * 3; this.emit('daze'); } } else b.headDown = false; if (t >= c.end + (c.last ? a.rec : a.chain)) this.endAct(); }
+    } else if (c.id === 'leap') {
+      const u = c.tell * .32; if (t < u) this.turn(dt, 4); else if (t < c.tell) { b.air = true; const k = (t - u) / (c.tell - u); b.y = 13 * Math.sin(Math.min(1, k * 1.0) * Math.PI) ** .7; if (c.stage === 0) { c.stage = 1; this.emit('leapUp'); c.zone = { x: p.x, z: p.z, r: a.radius }; } if (t < c.tell - a.lock) { c.zone.x = p.x; c.zone.z = p.z; } if (!c.warned && t >= c.tell - 0.85) { c.warned = true; this.emit('zone', { kind: 'slam', z: c.zone, warn: 0.85, follow: true }); } const q = Math.min(1, dt * 7); b.x += (c.zone.x - b.x) * q; b.z += (c.zone.z - b.z) * q; }
+      if (c.stage === 1 && t >= c.tell) { c.stage = 2; b.y = 0; b.air = false; b.x = c.zone.x; b.z = c.zone.z; this.emit('leapLand', { x: b.x, z: b.z }); if (Math.hypot(p.x - b.x, p.z - b.z) < a.radius) this.strike('leap', a.dmg, b.x, b.z, false); if (b.act !== c) return; this.lateRing = 0.3; if (c.last) { b.headDown = true; b.headX = b.x + Math.sin(b.yaw) * 3; b.headZ = b.z + Math.cos(b.yaw) * 3; } }
+      if (c.stage === 2 && t >= c.tell + a.rec - 0.35) b.headDown = false; if (t >= c.tell + (c.last ? a.rec : a.chain)) this.endAct();
+    } else if (c.id === 'hammer') {
+      if (t < c.tell - a.lock) { this.turn(dt, 5); if (this.dist() > a.reach) this.walk(dt, 6); const d = clamp(this.dist(), 2.4, 8.6), y = Math.atan2(p.x - b.x, p.z - b.z); b.headX = b.x + Math.sin(y) * d; b.headZ = b.z + Math.cos(y) * d; }
+      if (c.stage === 0 && t >= c.tell - 0.5) { c.stage = 1; c.zone = { x: b.headX, z: b.headZ, r: a.radius }; this.emit('zone', { kind: 'slam', z: c.zone, warn: 0.5, follow: true }); }
+      if (c.stage === 1) { c.zone.x = b.headX; c.zone.z = b.headZ; if (t >= c.tell) { c.stage = 2; this.emit('slam', { x: b.headX, z: b.headZ }); if (Math.hypot(p.x - b.headX, p.z - b.headZ) < a.radius) this.strike('hammer', a.dmg, b.headX, b.headZ, false); b.headDown = true; } }
+      if (b.act === c && c.stage === 2 && t >= c.tell + (c.last ? a.rec : a.chain) - 0.35) b.headDown = false;
+      if (b.act === c && t >= c.tell + (c.last ? a.rec : a.chain)) this.endAct();
+    } else if (c.id === 'erupt') {
+      if (t < c.tell) this.turn(dt, 4);
+      const warn = Math.max(0.62, a.warn * this.tempo), gap = a.waveGap * this.tempo + 0.12;
+      while (c.stage < ph.waves && t >= c.tell + c.stage * gap) {
+        const n = 3 + b.phase; for (let i = 0; i < n; i++) { let x = p.x, z = p.z; if (i) { const g = this.rng() * TAU, r = 3.6 + this.rng() * 3.5; x += Math.cos(g) * r; z += Math.sin(g) * r; } if (Math.hypot(x, z) < ARENA.radius) { const zn = { id: 'erupt', x, z, r: a.radius, t: 0, warn, dmg: a.dmg }; this.zones.push(zn); this.emit('zone', { kind: 'erupt', z: zn, warn }); } } c.stage++;
+      }
+      if (t >= c.tell + (ph.waves - 1) * gap + warn * (c.last ? 1 : 0.7) + (c.last ? a.rec * this.tempo : a.chain)) this.endAct();
+    } else if (c.id === 'lightning') {
+      if (t < c.tell + 0.5) this.turn(dt, 3); const warn = Math.max(0.5, a.warn * (0.5 + this.tempo * 0.5)), gap = a.gap * (0.4 + this.tempo * 0.6);
+      while (c.stage < ph.bolts && t >= c.tell + c.stage * gap) { const lead = c.stage % 3 === 2 ? 0 : 0.42; const zn = { id: 'lightning', x: p.x + (p.mvx || 0) * lead, z: p.z + (p.mvz || 0) * lead, r: a.radius, t: 0, warn, dmg: a.dmg }; this.zones.push(zn); this.emit('zone', { kind: 'bolt', z: zn, warn }); c.stage++; }
+      if (t >= c.tell + ph.bolts * gap + warn * 0.6 + (c.last ? a.rec * this.tempo : a.chain)) this.endAct();
+    } else if (c.id === 'gaze') {
+      if (t < c.tell) this.turn(dt, 3.5);
+      const gap = a.gap * (0.45 + this.tempo * 0.55);
+      while (c.stage < ph.rings && t >= c.tell + c.stage * gap + (c.stage % 2 ? 0.12 : 0)) { this.rings.push({ x: b.x, z: b.z, r: 1, n: c.stage }); this.emit('ring', this.rings[this.rings.length - 1]); c.stage++; }
+      const end = c.tell + ph.rings * gap; if (c.last && t > end + 0.25 && t < end + a.rec - 0.3) { if (!b.headDown) { b.headDown = true; b.headX = b.x + Math.sin(b.yaw) * 3; b.headZ = b.z + Math.cos(b.yaw) * 3; this.emit('daze'); } } else b.headDown = false;
+      if (t >= end + (c.last ? a.rec : a.chain)) this.endAct();
+    }
+  }
+  beginClash() { const b = this.b, p = this.p; this.clearActs(); this.pendingStagger = false; b.state = 'clash'; b.t = 0; this.set('clash'); this.hitstop = 0.12; this.clash = { v: 0.5, t: 0 }; this.emit('clash'); }
+  stepClash(dt) { const c = this.clash, b = this.b, p = this.p, K = P.clash; c.t += dt; c.v -= (K.drain + K.ramp * c.t + (this.stats.tier || 0) * 0.03) * dt; p.inv = 0.3; if (c.v < 1 && c.v > 0 && c.t < K.max) return; const win = c.v >= 0.5; this.clash = null; b.state = 'idle'; b.t = 0; b.gap = win ? 1.6 : 0.9; this.emit('clashEnd', { win }); const y = this.toBoss();
+    if (win) { this.s.clashes++; this.addStyle(24); this.addSurge(1); this.set('free'); p.inv = 0.6; this.hitBoss(140, K.stag, 'exec', 0.15); } else { p.inv = 0; this.strike('clash', K.dmg, b.x, b.z, false); } }
+  bodyImpacts() { const c = this.b.act; if (!c) return []; if (c.pose === 'sweep' || c.id === 'hammer' || c.id === 'clash') return [c.impact + 0.1]; return []; }
+  stepHand(dt) {
+    const h = this.hand, p = this.p, a = A.hand; h.t += dt;
+    if (this.handQ.length && this.bt >= this.handQ[0] && h.state === 'rest') {
+      this.handQ.shift(); this.handN = (this.handN || 0) + 1; let tell = this.tellOf('hand') + 0.05; for (const i of this.bodyImpacts()) if (Math.abs(this.bt + tell - i) < 0.5) tell = Math.max(tell, i + 0.55 - this.bt);
+      const y = Math.atan2(p.x - this.b.x, p.z - this.b.z), s = this.rng() < 0.5 ? -1 : 1; Object.assign(h, { state: 'aim', t: 0, tell, ang: y + s * (1.0 + this.rng() * 0.9), glint: false, done: false }); this.emit('tell', { id: 'hand', parry: true, dur: tell });
+    }
+    if (h.state === 'aim') {
+      if (h.t < h.tell - a.lock) { h.x = p.x + Math.sin(h.ang) * a.from; h.z = p.z + Math.cos(h.ang) * a.from; const n = a.from; h.dx = (p.x - h.x) / n; h.dz = (p.z - h.z) / n; }
+      if (!h.glint && h.t >= h.tell - 0.3) { h.glint = true; this.emit('glint', { x: h.x, z: h.z, hand: true }); }
+      if (h.t >= h.tell) { h.state = 'stab'; h.t = 0; h.k = 0; this.emit('handGo'); }
+    } else if (h.state === 'stab') {
+      const k = Math.min(1, h.t / a.active), d0 = h.k * a.travel, d1 = k * a.travel; h.k = k;
+      if (!h.done) { const rx = p.x - h.x, rz = p.z - h.z, al = rx * h.dx + rz * h.dz, off = Math.abs(rx * h.dz - rz * h.dx); if (al >= d0 - 0.3 && al <= d1 + 0.5 && off < 1.05) { h.done = true; const r = this.strike('hand', a.dmg, h.x, h.z, true); if (r === 'parried') { h.state = 'thrown'; h.t = 0; h.tx = p.x; h.tz = p.z; this.s.handParries++; this.emit('handThrown'); return; } } }
+      if (k >= 1) { h.state = 'stuck'; h.t = 0; h.x += h.dx * a.travel; h.z += h.dz * a.travel; this.emit('handStuck', { x: h.x, z: h.z }); }
+    } else if (h.state === 'thrown') { if (h.t >= 0.3) { h.state = 'return'; h.t = 0.35; this.emit('handBack'); this.hitBoss(a.backDmg, a.backStag, 'hand', 0.12); } }
+    else if (h.state === 'stuck') { if (h.t > 0.65) { h.state = 'return'; h.t = 0; } }
+    else if (h.state === 'return') { if (h.t > 0.6) { h.state = 'rest'; h.t = 0; } }
+  }
+  stepHazards(dt) {
+    const p = this.p;
+    for (let i = this.zones.length - 1; i >= 0; i--) { const z = this.zones[i]; if (!z) continue; z.t += dt; if (z.t >= z.warn) { this.zones.splice(i, 1); this.emit('burst', { kind: z.id, x: z.x, z: z.z, r: z.r }); if (Math.hypot(p.x - z.x, p.z - z.z) < z.r) this.strike(z.id, z.dmg, z.x, z.z, false); } }
+    for (let i = this.rings.length - 1; i >= 0; i--) { const r = this.rings[i]; if (!r) continue; const d = Math.hypot(p.x - r.x, p.z - r.z), o = r.r; r.r += A.gaze.speed * dt; if (!r.done && p.state === 'dodge' && p.t < P.dodge.inv && r.r > d - 1.5 && r.r < d + .5) { r.done = true; this.strike(r.id || 'gaze', A.gaze.dmg, r.x, r.z, false); } else if (!r.done && o < d + 0.25 && r.r >= d) { r.done = true; this.strike(r.id || 'gaze', A.gaze.dmg, r.x, r.z, false); } if (r.r > 26) { r.dead = true; this.rings.splice(i, 1); } }
+  }
+}
