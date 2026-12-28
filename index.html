@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c0c16">
+<title>Neon Arcade</title>
+<style>
+* { box-sizing: border-box }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh;
+  background: radial-gradient(ellipse at top, #221939, transparent 65%), #0c0c16;
+  color: #faf8ff; font-family: system-ui, sans-serif; color-scheme: dark;
+}
+main {
+  max-width: 960px; margin: auto;
+  padding: calc(32px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right))
+           calc(32px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
+}
+header, h2 { display: flex; align-items: center; justify-content: space-between }
+h1 { margin: 0; font-size: 24px; letter-spacing: -1px; font-weight: 900 }
+em { color: #91ffdf }
+svg { display: block; width: 100%; margin: 32px 0; border-radius: 20px }
+h2, small { font: bold 12px ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase }
+small { color: #b6abc9; font-size: 10px }
+section { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); gap: 14px; margin-top: 16px }
+article, a {
+  display: grid; place-content: center; text-align: center; min-height: 180px;
+  padding: 22px; border: 1px dashed #504663; border-radius: 18px; background: #191625;
+}
+a { touch-action: manipulation; text-decoration: none; color: inherit; border-style: solid; font-weight: bold }
+a:active, a:focus-visible, a:hover { background: #302445; outline: 2px solid #91ffdf }
+p { font-size: 15px; line-height: 1.55; color: #bab5cf; max-width: 28ch; margin: 8px auto 0 }
+code { color: #91ffdf }
+</style>
+</head>
+<body>
+<main>
+  <header><h1><em>NEON</em> ARCADE</h1><small>Vol. 01</small></header>
+  <svg viewBox="0 0 360 188" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1">
+        <stop stop-color="#271455"/><stop offset="1" stop-color="#ad47e1"/>
+      </linearGradient>
+      <linearGradient id="sun" x2="0" y2="1">
+        <stop stop-color="#ffdf81"/><stop offset="1" stop-color="#ff358d"/>
+      </linearGradient>
+      <clipPath id="disc"><circle cx="180" cy="88" r="62"/></clipPath>
+    </defs>
+    <path fill="url(#sky)" d="M0 0H360V130H0Z"/>
+    <path fill="#fff" d="M32 33h2v2h-2zM97 54h3v3h-3zM260 24h2v2h-2zM314 63h2v2h-2zM204 12h2v2h-2zM65 75h2v2h-2zM283 45l1 4 4 1-4 1-1 4-1-4-4-1 4-1z"/>
+    <path clip-path="url(#disc)" fill="url(#sun)" d="M110 25h140v48H110zM110 75h140v10H110zM110 88h140v9H110zM110 101h140v7H110zM110 113h140v5H110zM110 124h140v4H110z"/>
+    <path fill="#472280" d="M0 89l35 13 44-27 67 49h67l62-45 32 20 53-33v75H0Z"/>
+    <path fill="#160f32" d="M0 63l82 49 21-6 36 20h82l53-26 16 5 70-24v107H0Z"/>
+    <path stroke="#9655ff" fill="none" d="M0 127H360M0 133H360M0 143H360M0 159H360M0 184H360M154 127L0 160M164 127L25 188M173 127L112 188M180 127V188M187 127L248 188M196 127L335 188M206 127L360 160"/>
+  </svg>
+  <h2 id="library">Game library <small id="count">0 games</small></h2>
+  <section aria-labelledby="library">
+    <article><strong>No games yet</strong><p>Games added under <code>games/</code> will appear here.</p></article>
+  </section>
+</main>
+<script>
+  // Register each games/[slug]/index.html here as { slug: 'orbit', title: 'Orbit' }.
+  const games = [];
+  if (games.length) {
+    document.getElementById('count').textContent = games.length === 1 ? '1 game' : games.length + ' games';
+    document.querySelector('section').replaceChildren(...games.map(({slug, title}) => {
+      const card = document.createElement('a');
+      card.href = './games/' + slug + '/';
+      card.textContent = title;
+      return card;
+    }));
+  }
+</script>
+</body>
+</html>
