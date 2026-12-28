@@ -147,7 +147,7 @@ const GATE_HALF_WIDTH = 45, GATE_HALF_DEPTH = 11;
 const BASE_SPEED = 108, SPEED_GAIN = 56, BOOST_SPEED = 68;
 const RELATCH_DELAY = .75, ASSIST_ANGLE = 8 * Math.PI / 180;
 const REACH = 528, COMBO_TIME = 5, HALF_WIDTH = 200;
-const STORAGE = 'arcade_solar_drift_v1';
+const STORAGE = 'solar-drift:v1';
 const palettes = [
   ['#c5ffff','#55e5fd','#246cda','#151c69','#080827'],
   ['#fff4ac','#ffa849','#ef476d','#762058','#210d35'],
@@ -165,7 +165,7 @@ let best = 0, muted = false;
 
 // === [SECTION 2: AUDIO & STORAGE] ===
 try {
-  const saved = JSON.parse(localStorage.getItem(STORAGE) ?? localStorage.getItem('solar-drift:v1'));
+  const saved = JSON.parse(localStorage.getItem(STORAGE) ?? localStorage.getItem('arcade_solar_drift_v1'));
   if (Number.isSafeInteger(saved?.best)) best = saved.best;
   muted = saved?.muted === true;
 } catch { /* Storage may be disabled. */ }
@@ -1044,7 +1044,8 @@ document.addEventListener('visibilitychange', () => {
 });
 // Capture canvas and HUD touches before Safari starts selection. Leave native taps intact.
 function preventCallout(e) {
-  if (!e.target.closest('button, a')) e.preventDefault();
+  const el = e.target instanceof Element ? e.target : e.target?.parentElement;
+  if (!el?.closest('button, a')) e.preventDefault();
 }
 for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'contextmenu']) {
   document.addEventListener(type, preventCallout, {capture: true, passive: false});
