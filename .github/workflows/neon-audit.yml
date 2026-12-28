@@ -33,10 +33,10 @@ jobs:
             core.setOutput('base', pr.base.sha)
             core.setOutput('head', pr.head.sha)
 
-      # Keep the working tree on the base. Never execute or follow links in PR files.
+      # Fetch the PR ref for manual fork reviews. Read only Git blobs and never run PR code.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.pr.outputs.base }}
+          ref: refs/pull/${{ github.event.pull_request.number || github.event.issue.number }}/head
           fetch-depth: 0
           persist-credentials: false
 
