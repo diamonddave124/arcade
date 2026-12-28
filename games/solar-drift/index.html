@@ -145,30 +145,34 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const random = (lo, hi) => lo + Math.random() * (hi - lo);
 const GATE_HALF_WIDTH = 45, GATE_HALF_DEPTH = 11;
 const BASE_SPEED = 108, SPEED_GAIN = 56, BOOST_SPEED = 68;
-const RELATCH_DELAY = .75, ASSIST_ANGLE = 8 * Math.PI / 180;
+const SPACING = 1.17, ASSIST_ANGLE = 8 * Math.PI / 180;
 const REACH = 528, COMBO_TIME = 5, HALF_WIDTH = 200;
-const STORAGE = 'solar-drift:v1';
+const STORAGE = 'solar-drift:v1', ARCADE_STORAGE = 'arcade_solar_drift_v1';
+const ICE = 0, VOLCANIC = 1, PULSAR = 4;
 const palettes = [
   ['#c5ffff','#55e5fd','#246cda','#151c69','#080827'],
   ['#fff4ac','#ffa849','#ef476d','#762058','#210d35'],
   ['#ffe9ff','#e5a2ff','#9657ed','#44229d','#140d40'],
   ['#d2fff7','#45ffd2','#00a4b8','#134280','#070e31'],
-  ['#ffe5b9','#ff99bc','#ca57e8','#3927a2','#101043']
+  ['#fffefa','#fff79a','#ffb31c','#ce4809','#521832']
 ];
 let width, height, dpr, unit, viewHeight, time = 0, lastTime;
 let mode = 'menu', pointer = null;
-let releasedPlanet, cooldown, runTime;
+let lastReleasedPlanet, runTime, flare, bank, callouts;
 let ship, orbit, target, planets, items, sparks = [], trail, camera;
 let score, peak, bonus, combo, maxCombo, comboTime, boost;
 let shake = 0, flash = 0;
 let best = 0, muted = false;
 
 // === [SECTION 2: AUDIO & STORAGE] ===
-try {
-  const saved = JSON.parse(localStorage.getItem(STORAGE) ?? localStorage.getItem('arcade_solar_drift_v1'));
-  if (Number.isSafeInteger(saved?.best)) best = saved.best;
-  muted = saved?.muted === true;
-} catch { /* Storage may be disabled. */ }
+// Keep scores from either version. Prefer the current mute setting if both exist.
+for (const key of [ARCADE_STORAGE, STORAGE]) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (Number.isSafeInteger(saved?.best)) best = Math.max(best, saved.best);
+    if (typeof saved?.muted === 'boolean') muted = saved.muted;
+  } catch { /* Storage may be disabled. */ }
+}
 
 function save() {
   try { localStorage.setItem(STORAGE, JSON.stringify({ best, muted })); } catch {}
@@ -247,15 +251,16 @@ function shimmer() {
 function startRun() {
   mode = 'playing';
   pointer = orbit = null;
-  releasedPlanet = null;
-  cooldown = runTime = 0;
+  lastReleasedPlanet = null;
+  flare = bank = runTime = 0;
+  callouts = [];
   ship = {x: 0, y: 0, vx: 0, vy: BASE_SPEED};
   camera = {y: 0, zoom: 1};
   peak = score = bonus = comboTime = boost = shake = flash = 0;
   combo = maxCombo = 1;
   planets = [
-    {x: -84, y: -116, r: 30, skin: 1, tilt: .2, rings: false},
-    {x: 88, y: 108, r: 37, skin: 2, tilt: -.38, rings: true}
+    makePlanet(-84 * SPACING, -116 * SPACING, 30, VOLCANIC, .2, false),
+    makePlanet(88 * SPACING, 108 * SPACING, 37, 2, -.38, true)
   ];
   items = [];
   sparks = [];
@@ -266,21 +271,24 @@ function startRun() {
   updateUI();
 }
 
-// The next center is at most 244 up and 108 off axis. Even at full
-// zoom-out the opposite edge is within reach (hypot(240+108, 244) < REACH).
+function makePlanet(x, y, r, skin, tilt, rings) {
+  return {x, y, r, skin, sprite: planetSprite(skin, tilt, rings), inBand: false, grazed: false};
+}
+
+// At maximum zoom-out the next center is at most 286 up and 127 off axis.
+// Even from the opposite edge hypot(240 + 127, 286) < REACH.
 function generate() {
   while (planets.at(-1).y < peak + viewHeight + REACH) {
     const prev = planets.at(-1);
     const difficulty = Math.min(1, prev.y / 9000);
-    const opening = prev.y < 400;
-    const gap = opening ? 208 : random(184, 212) + 32 * difficulty;
+    const opening = prev.y < 400 * SPACING;
+    const gap = SPACING * (opening ? 208 : random(184, 212) + 32 * difficulty);
     const sign = prev.x > 0 ? -1 : 1;
-    const next = {
-      x: prev.y < 200 ? -88 : opening ? 4 : sign * random(12, 108),
-      y: prev.y + gap, r: random(28, 42),
-      skin: (prev.skin + 1 + Math.floor(random(0, 4))) % palettes.length,
-      tilt: random(-.58, .58), rings: Math.random() < .52
-    };
+    const offset = prev.y < 200 * SPACING ? -88 : opening ? 4 : sign * random(12, 108);
+    const skin = !opening && Math.random() < .2 ? PULSAR :
+      (prev.skin + 1 + Math.floor(random(0, 3))) % PULSAR;
+    const next = makePlanet(offset * SPACING, prev.y + gap, random(28, 42),
+                            skin, random(-.58, .58), Math.random() < .52);
     planets.push(next);
     // Rotate a tangent through the midpoint until both centers are at
     // least 65 units from the line. Shards lead into the gate on that line.
@@ -298,32 +306,33 @@ function generate() {
 }
 
 function selectPlanet() {
-  const speed = Math.hypot(ship.vx, ship.vy);
-  let bestScore = -Infinity, choice = null, rescue = null;
+  // Generation keeps planets in ascent order. Never skip the next reachable
+  // center for a better angle, or target an earlier orbit on the way back down.
+  let rescue = null, otherInRange = false;
   for (const p of planets) {
-    const dx = p.x - ship.x, dy = p.y - ship.y;
-    const distance = Math.hypot(dx, dy);
+    const distance = Math.hypot(p.x - ship.x, p.y - ship.y);
     if (!distance || distance > REACH) continue;
-    if (p === releasedPlanet && cooldown > 0) {
-      if (ship.vy < 0) rescue = p;
+    if (p === lastReleasedPlanet) {
+      rescue = p;
       continue;
     }
-    const alignment = (dx * ship.vx + dy * ship.vy) / (distance * speed);
-    const priority = (dy > 0 ? 260 : 0) + 140 * alignment - distance;
-    if (priority > bestScore) {
-      bestScore = priority;
-      choice = p;
-    }
+    otherInRange = true;
+    if (p.y > ship.y && (!lastReleasedPlanet || p.y > lastReleasedPlanet.y)) return p;
   }
-  return choice ?? rescue;
+  // World altitude increases upwards. Convert to screen velocity for rescue.
+  const vy = -ship.vy;
+  return vy > 60 && !otherInRange ? rescue : null;
 }
 
-function latch() {
+function seek() {
+  if (orbit) return;
+  target = selectPlanet();
+  if (pointer === null || !target) return;
   const p = target;
-  if (!p) return;
   const dx = ship.x - p.x, dy = ship.y - p.y;
   orbit = {p, radius: Math.hypot(dx, dy), angle: Math.atan2(dy, dx),
            direction: Math.sign(dx * ship.vy - dy * ship.vx) || 1};
+  if (p !== lastReleasedPlanet) lastReleasedPlanet = null;
   moveOrbit(0, Math.hypot(ship.vx, ship.vy));
   tone(320, 780, .18, .28);
   hum(true);
@@ -365,18 +374,37 @@ function release() {
   const guide = launchGuide();
   ship.vx = guide.vx;
   ship.vy = guide.vy;
-  releasedPlanet = orbit.p;
-  cooldown = RELATCH_DELAY;
+  lastReleasedPlanet = orbit.p;
+  flare = 1;
+  if (orbit.p.skin === PULSAR) {
+    addCombo();
+    boost = Math.min(1, boost + .42);
+    callout('PULSAR!', '#ffdf63');
+    burst(ship.x, ship.y, '#ffb728', 26, 158);
+    tone(523, 1046, .26, .19);
+  }
   orbit = null;
   target = selectPlanet();
   hum(false);
   whoosh();
 }
 
-function burst(x, y, color, count, speed) {
+function callout(text, color) {
+  if (callouts.length === 4) callouts.shift();
+  const side = callouts[0]?.side ?? (ship.x > 0 ? -1 : 1);
+  callouts.push({text, color, side, life: .72});
+}
+
+function addCombo() {
+  combo = Math.min(combo + 1, 8);
+  maxCombo = Math.max(maxCombo, combo);
+  comboTime = COMBO_TIME;
+}
+
+function burst(x, y, color, count, speed, delay = 0) {
   for (let i = 0; i < count; i++) {
     const a = random(0, TAU), v = random(.15, 1) * speed;
-    sparks.push({x, y, color, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+    sparks.push({x, y, color, delay, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
                  life: random(.22, .68), size: random(.8, 2.8)});
   }
 }
@@ -384,22 +412,49 @@ function burst(x, y, color, count, speed) {
 function collect(item) {
   item.taken = true;
   if (item.gate) {
-    combo = Math.min(combo + 1, 8);
-    maxCombo = Math.max(maxCombo, combo);
-    comboTime = COMBO_TIME;
+    addCombo();
+    callout('GATE x' + combo, '#8bfffa');
+    flare = 1;
     bonus += 100 * combo;
     boost = 1;
     shake = 3;
     flash = .24;
     burst(item.x, item.y, '#53fffa', 32, 190);
-    burst(item.x, item.y, '#ffdd59', 18, 150);
+    burst(item.x, item.y, '#ffdd59', 18, 150, .07);
     shimmer();
   } else {
     bonus += 15 * combo;
-    burst(item.x, item.y, '#ffde69', 9, 92);
+    callout('+' + 15 * combo, '#ffe57a');
+    burst(item.x, item.y, '#ffb722', 10, 110);
+    burst(item.x, item.y, '#fffde1', 6, 64, .06);
     tone(1175, 1568, .21, .17);
     tone(1760, 2093, .29, .08, .045);
   }
+}
+
+function checkPlanets() {
+  for (const p of planets) {
+    const dx = ship.x - p.x, dy = ship.y - p.y;
+    const d = Math.hypot(dx, dy);
+    if (d < p.r * .88) return true;
+    if (d > p.r + 14) {
+      p.inBand = p.grazed = false;
+      continue;
+    }
+    // Only reward a free-flight pass once it turns away from the core.
+    if (orbit) p.grazed = true;
+    if (p.inBand && !p.grazed && dx * ship.vx + dy * ship.vy >= 0) {
+      p.grazed = true;
+      bonus += 50 * combo;
+      callout('GRAZE!', '#a6fcff');
+      burst(ship.x, ship.y, '#39caff', 16, 144);
+      burst(ship.x, ship.y, '#caffff', 8, 82, .05);
+      tone(1568, 2637, .17, .14);
+      tone(2349, 3136, .15, .07, .035);
+    }
+    p.inBand = true;
+  }
+  return false;
 }
 
 function crash() {
@@ -419,7 +474,8 @@ function step(dt) {
   comboTime = Math.max(0, comboTime - dt);
   if (!comboTime) combo = 1;
   boost = Math.max(0, boost - dt * .88);
-  cooldown = Math.max(0, cooldown - dt);
+  flare = Math.max(0, flare - dt * 3);
+  bank += ((orbit ? orbit.direction : 0) - bank) * dt * 9;
   runTime += dt;
   const opening = Math.min(1, runTime / 30);
   const ramp = opening * opening * (3 - 2 * opening);
@@ -440,9 +496,8 @@ function step(dt) {
   camera.y = Math.max(camera.y + dt * 18, camera.y + (peak + look - camera.y) * dt * 6);
   camera.zoom += (1 - .14 * (speed - BASE_SPEED) / (SPEED_GAIN + BOOST_SPEED) - camera.zoom) * dt * 4;
   const bottom = camera.y - viewHeight * .31 / camera.zoom;
-  planets = planets.filter(p => p.y > bottom - REACH);
+  while (planets[0].y <= bottom - REACH) planets.shift();
   generate();
-  target = orbit ? orbit.p : selectPlanet();
 
   for (const item of items) {
     const dx = ship.x - item.x, dy = ship.y - item.y;
@@ -452,10 +507,20 @@ function step(dt) {
           Math.abs(dx * s + dy * c) < GATE_HALF_DEPTH) collect(item);
     } else if (Math.hypot(dx, dy) < 17) collect(item);
   }
-  items = items.filter(i => !i.taken && i.y > bottom - 60);
+  // Compact in place to avoid allocating arrays at physics frequency.
+  let keep = 0;
+  for (const item of items) {
+    if (!item.taken && item.y > bottom - 60) items[keep++] = item;
+  }
+  items.length = keep;
+  const hit = checkPlanets();
   score = Math.floor(peak / 4) + bonus;
-  if (ship.y < bottom - 6 || Math.abs(ship.x) > HALF_WIDTH / camera.zoom + 6 ||
-      planets.some(p => Math.hypot(p.x - ship.x, p.y - ship.y) < p.r * .88)) crash();
+  if (hit || ship.y < bottom - 6 || Math.abs(ship.x) > HALF_WIDTH / camera.zoom + 6) {
+    crash();
+    return;
+  }
+  // A held touch or Space stays armed through every physics substep.
+  seek();
 }
 
 function frame(now) {
@@ -471,12 +536,17 @@ function frame(now) {
     if (trail.length > 44) trail.shift();
     updateHUD();
   }
+  if (mode === 'playing') {
+    for (const label of callouts) label.life -= dt;
+    while (callouts.length && callouts[0].life <= 0) callouts.shift();
+  }
   for (const s of sparks) {
+    if (s.delay > 0) { s.delay -= dt; continue; }
     s.x += s.vx * dt;
     s.y += s.vy * dt;
     s.life -= dt;
   }
-  sparks = sparks.filter(s => s.life > 0);
+  if (sparks.length) sparks = sparks.filter(s => s.life > 0);
   shake = Math.max(0, shake - dt * 16);
   flash = Math.max(0, flash - dt);
   draw();
@@ -484,12 +554,19 @@ function frame(now) {
 }
 
 // === [SECTION 4: CANVAS RENDERER] ===
-const stars = Array.from({length: 540}, (_, i) => ({
+const stars = Array.from({length: 300}, (_, i) => ({
   u: Math.random(), v: Math.random(), layer: i % 3,
   size: random(.25, 1.1), phase: random(0, TAU)
 }));
 const textures = new Map();
-let sky;
+// Base, nebula, hot filaments, secondary cloud, stars.
+const biomes = [
+  [[5,6,27], [59,22,121], [105,22,65], [10,43,118], [183,211,255]], // Midnight Indigo
+  [[24,7,21], [143,43,17], [97,101,29], [104,31,54], [255,210,147]], // Solar Amber
+  [[1,16,27], [4,104,93], [56,99,42], [16,52,118], [139,255,218]], // Emerald Pulsar
+  [[20,3,35], [116,16,108], [125,47,71], [60,28,132], [255,177,240]] // Supernova Magenta
+];
+let skies;
 function surface(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -499,6 +576,7 @@ function surface(w, h) {
 
 function resize() {
   if (!canvas.clientWidth || !canvas.clientHeight) return;
+  const previousAspect = width / height;
   width = canvas.clientWidth;
   height = canvas.clientHeight;
   dpr = Math.min(2, devicePixelRatio || 1);
@@ -507,7 +585,8 @@ function resize() {
   unit = Math.min(width / 400, height / 640);
   viewHeight = height / unit;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  sky = nebula();
+  // Safari can resize repeatedly as browser chrome slides in and out.
+  if (!skies || Math.abs(previousAspect - width / height) > .15) skies = nebula();
 }
 
 function glow(x, y, radius, color, c = ctx) {
@@ -556,10 +635,12 @@ function cloud(x, y) {
 }
 
 function nebula() {
-  const scale = Math.min(1.4, 1150 / Math.max(width, height));
-  const c = surface(Math.ceil(width * scale), Math.ceil(height * scale));
-  const {width: w, height: h} = c.canvas;
-  const img = c.createImageData(w, h);
+  // Compute the turbulent cloud field once per resize, then crossfade
+  // adjacent pre-coloured skies without running any noise in the frame loop.
+  const scale = Math.min(.8, 640 / Math.max(width, height));
+  const w = Math.ceil(width * scale), h = Math.ceil(height * scale);
+  const layers = biomes.map(() => surface(w, h));
+  const images = layers.map(c => c.createImageData(w, h));
   for (let j = 0, k = 0; j < h; j++) {
     for (let i = 0; i < w; i++) {
       const u = i / w, v = j / h, x = i / h;
@@ -571,18 +652,23 @@ function nebula() {
       const light = haze * (.17 + 5 * gas * gas);
       const pink = Math.exp(-Math.abs(d) * 16);
       const blue = Math.exp(-Math.abs(v - .3 - .4 * u) * 7) * dust;
-      img.data[k++] = 5 + 7 * warp + light * (59 + 99 * pink) + 10 * blue;
-      img.data[k++] = 6 + 7 * dust + light * (22 + 16 * pink) + 43 * blue;
-      img.data[k++] = 27 + 22 * warp + light * (121 + 46 * pink) + 118 * blue;
-      img.data[k++] = 255;
+      const speck = Math.random() < .012 ? random(.04, .3) : 0;
+      for (let b = 0; b < biomes.length; b++) {
+        const [base, gasColor, core, mist, star] = biomes[b];
+        const data = images[b].data;
+        for (let ch = 0; ch < 3; ch++) {
+          data[k+ch] = base[ch] * (1 + .7*warp) + light * (gasColor[ch] + core[ch]*pink)
+                     + mist[ch]*blue + star[ch]*speck;
+        }
+        data[k+3] = 255;
+      }
+      k += 4;
     }
   }
-  c.putImageData(img, 0, 0);
-  for (let i = 0; i < w * h / 100; i++) {
-    c.fillStyle = 'rgba(190,194,255,' + random(.05, .47) + ')';
-    c.fillRect(random(0, w), random(0, h), .85, .85);
-  }
-  return c.canvas;
+  return layers.map((c, i) => {
+    c.putImageData(images[i], 0, 0);
+    return c.canvas;
+  });
 }
 
 function glint(x, y, r, color) {
@@ -592,23 +678,51 @@ function glint(x, y, r, color) {
 }
 
 function backdrop() {
-  ctx.drawImage(sky, 0, 0, width, height);
   const menu = mode === 'menu';
+  const altitude = menu ? 0 : peak / 2400;
+  const index = Math.floor(altitude) % biomes.length, next = (index + 1) % biomes.length;
+  const t = Math.max(0, (altitude % 1) * 2 - 1);
+  const blend = t*t*(3-2*t);
+  ctx.drawImage(skies[index], 0, 0, width, height);
+  if (blend > 0) {
+    ctx.globalAlpha = blend;
+    ctx.drawImage(skies[next], 0, 0, width, height);
+    ctx.globalAlpha = 1;
+  }
+  const rgb = biomes[index][4].map((n, i) => Math.round(n + (biomes[next][4][i] - n)*blend));
+  const tint = 'rgb(' + rgb.join(',') + ')';
   const scroll = menu ? time * 15 : camera.y * unit;
   if (!menu) {
     ctx.fillStyle = '#05072565';
     ctx.fillRect(0, 0, width, height);
   }
   const offsets = [scroll * .05, scroll * .19, scroll * .47];
+  const speed = menu ? 0 : Math.hypot(ship.vx, ship.vy);
+  const stretch = mode === 'playing' ? clamp((speed - 145) / 80, 0, 1) : 0;
+  ctx.fillStyle = ctx.strokeStyle = tint;
   for (const s of stars) {
+    if (stretch && s.layer === 2) continue;
     const x = s.u * width, y = (s.v * height + offsets[s.layer]) % height;
     const r = s.size * (.55 + s.layer * .37);
     ctx.globalAlpha = .65 + .3 * Math.sin(time * 1.6 + s.phase);
-    if (r > 1.38) glint(x, y, r * 3.4, '#c8eaff');
-    else {
-      ctx.fillStyle = s.layer ? '#d6ecff' : '#b59bfd';
-      ctx.fillRect(x-r, y-r, r*1.8, r*1.8);
+    if (r > 1.36) {
+      glint(x, y, r * 3.4, '#e9faff');
+      ctx.fillStyle = tint;
+    } else ctx.fillRect(x-r, y-r, r*1.8, r*1.8);
+  }
+  if (stretch) {
+    // Glints build their own paths, so batch streaks after drawing them.
+    ctx.beginPath();
+    for (const s of stars) {
+      if (s.layer !== 2) continue;
+      const x = s.u * width, y = (s.v * height + offsets[s.layer]) % height;
+      const length = (6 + s.size * 24) * stretch / speed;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - ship.vx * length, y + ship.vy * length);
     }
+    ctx.globalAlpha = .35;
+    ctx.lineWidth = .85;
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
   if (!menu) return;
@@ -627,7 +741,7 @@ function backdrop() {
 function sphere(skin, big) {
   const key = skin + (big ? 10 : 0);
   if (textures.has(key)) return textures.get(key);
-  const size = big ? 600 : 200;
+  const size = big ? 420 : 144;
   const c = surface(size, size);
   const colors = palettes[skin].map(hex => hex.slice(1).match(/../g).map(v => parseInt(v, 16)));
   const img = c.createImageData(size, size);
@@ -638,11 +752,25 @@ function sphere(skin, big) {
       const z = Math.sqrt(1 - x*x - y*y);
       const lat = y + .21 * z;
       const swirl = cloud(x * 4 + skin, lat * 6);
-      const bands = noise(x * 2, lat * 26 + 4 * swirl) * .6 +
-                    noise(x * 3, lat * 82 + 6 * swirl) * .4;
-      const light = -.65 * x - .75 * y - .19 * z;
-      const shade = clamp(3.35 - light * 3.15 + (bands - .5) * .86 +
-                          (swirl - .5) * .7 - Math.pow(1 - z, 5) * 1.7, 0, 3.999);
+      let relief;
+      if (skin === ICE) {
+        // Triangular facets, with bright fracture lines along the seams.
+        const u = (x + .26*z + .5*y)*6, v = (y + .24*z)*7;
+        const a = u - Math.floor(u), b = v - Math.floor(v);
+        const facet = noise(Math.floor(u)*3, Math.floor(v)*4 + (a+b > 1 ? 1 : 0));
+        relief = Math.min(a, b, Math.abs(a+b-1)) < .045 ? -1.25 : 2*facet - 1;
+      } else if (skin === VOLCANIC || skin === PULSAR) {
+        const fissure = Math.abs(noise(x*6 + swirl*4, lat*7 + swirl*3) - .5);
+        relief = skin === VOLCANIC
+          ? .6 + (swirl-.5)*2 - 3.7*Math.exp(-fissure*26)
+          : -1.22 + (swirl-.5)*3 - 1.8*Math.exp(-fissure*15);
+      } else {
+        const bands = noise(x*2, lat*23 + 4*swirl)*.65 + noise(x*3, lat*69 + 7*swirl)*.35;
+        relief = (bands-.5)*1.85 + (swirl-.5)*1.1;
+      }
+      const light = -.65*x - .75*y - .1*z;
+      const rim = (1-z)**3 * (1.6 + 2*Math.max(0, light));
+      const shade = clamp(3.05 - light*2.9 + relief - rim, 0, 3.999);
       const n = Math.floor(shade), t = shade - n;
       for (let ch = 0; ch < 3; ch++) {
         img.data[k + ch] = colors[n][ch] * (1-t) + colors[n+1][ch] * t;
@@ -655,38 +783,66 @@ function sphere(skin, big) {
   return c.canvas;
 }
 
-function planet(x, y, r, skin, tilt, rings) {
-  const colors = palettes[skin];
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(tilt);
-  glow(0, 0, r * 1.68, colors[2] + 'c0');
-  glow(-r*.36, -r*.51, r, colors[1] + 'ae');
+// Bake atmosphere, far ring, sphere, sunlit crescent and near ring in
+// depth order. Gameplay only blits the finished sprite, even while orbiting.
+function planetSprite(skin, tilt, rings, big = false) {
+  const r = big ? 200 : 72;
+  const c = surface(r*4, r*4), colors = palettes[skin];
+  c.translate(2*r, 2*r);
+  c.rotate(tilt);
+  glow(0, 0, r*1.8, colors[2] + 'dc', c);
+  glow(-r*.52, -r*.62, r*1.08, colors[1] + 'cf', c);
   function ring(front) {
-    const g = ctx.createLinearGradient(-2*r, 0, 2*r, 0);
-    g.addColorStop(0, colors[1] + '77');
-    g.addColorStop(.26, colors[0]);
-    g.addColorStop(.63, colors[2] + 'ad');
+    const g = c.createLinearGradient(-2*r, 0, 2*r, 0);
+    g.addColorStop(0, colors[1]);
+    g.addColorStop(.28, colors[0]);
+    g.addColorStop(.58, colors[2]);
     g.addColorStop(1, colors[1]);
-    ctx.strokeStyle = g;
-    for (const [size, weight, opacity] of [[1.36,.032,.6],[1.49,.094,.5],[1.67,.17,.82],[1.8,.024,1],[1.94,.012,.75]]) {
-      ctx.lineWidth = Math.max(.52, r * weight);
-      ctx.globalAlpha = opacity;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, r * size, r * size * .21, 0, front ? 0 : Math.PI, front ? Math.PI : TAU);
-      ctx.stroke();
+    c.strokeStyle = g;
+    c.save();
+    c.scale(1, .26);
+    for (const [size, weight, opacity] of [[1.28,.032,.7],[1.42,.16,.52],[1.62,.2,.86],
+                                            [1.76,.038,1],[1.85,.054,.55],[1.93,.019,.85]]) {
+      c.lineWidth = r * weight;
+      c.globalAlpha = opacity;
+      c.beginPath();
+      c.arc(0, 0, r*size, front ? 0 : Math.PI, front ? Math.PI : TAU);
+      c.stroke();
     }
-    ctx.globalAlpha = 1;
+    c.restore();
   }
   if (rings) ring(false);
-  ctx.drawImage(sphere(skin, r > 72), -r, -r, 2*r, 2*r);
-  ctx.beginPath();
-  ctx.arc(0, 0, r, Math.PI * .95, TAU * .93);
-  ctx.lineWidth = Math.max(.8, .015 * r);
-  ctx.strokeStyle = colors[0] + 'ad';
-  ctx.stroke();
+  c.drawImage(sphere(skin, big), -r, -r, 2*r, 2*r);
+  c.save();
+  c.rotate(-.73);
+  c.beginPath();
+  c.arc(0, 0, r, Math.PI, TAU);
+  c.ellipse(0, 0, r, .91*r, 0, TAU, Math.PI, true);
+  c.fillStyle = colors[0] + 'bc';
+  c.fill();
+  c.restore();
   if (rings) ring(true);
-  ctx.restore();
+  return c.canvas;
+}
+
+function planet(x, y, r, sprite, pulsar = false) {
+  if (pulsar) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const pulse = .5 + .5*Math.sin(time*5);
+    glow(x, y, r*(1.8 + .35*pulse), '#ff92009c');
+    ctx.strokeStyle = '#ffde53';
+    for (let i = 0; i < 2; i++) {
+      const phase = (time*.82 + i*.5) % 1;
+      ctx.globalAlpha = .85*(1-phase);
+      ctx.lineWidth = 2.5-phase*2;
+      ctx.beginPath();
+      ctx.arc(x, y, r*(1.04 + .68*phase), 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.drawImage(sprite, x-2*r, y-2*r, 4*r, 4*r);
 }
 
 function shard(x, y, size) {
@@ -721,8 +877,7 @@ function gate(item, aligned) {
   ctx.rotate(item.angle);
   glow(0, 0, 52, '#00fffd40');
   if (aligned) glow(0, 0, 64, '#ffdf6780');
-  ctx.shadowColor = '#21fffd';
-  ctx.shadowBlur = 9 * dpr;
+  ctx.globalCompositeOperation = 'lighter';
   for (const dir of [-1, 1]) {
     ctx.save();
     ctx.scale(dir, 1);
@@ -742,44 +897,58 @@ function gate(item, aligned) {
   ctx.restore();
 }
 
-// Bilateral hull facets, swept wings and three plasma engines.
-function craft(x, y, angle, size) {
+// The nose stays on the true tangent. Foreshorten the inside wing in a turn.
+function craft(x, y, angle, size, roll = 0, thrust = 0) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
   ctx.scale(size, size);
-  for (const dir of [-1, 1]) {
+  ctx.transform(1 - .09*Math.abs(roll), .14*roll, 0, 1, 0, 0);
+  for (const side of [-1, 1]) {
     ctx.save();
-    ctx.scale(dir, 1);
-    polygon([2,-9, 12,8, 14,17, 6,12, 0,11], '#243678');
-    polygon([3,-6, 12,8, 14,17, 10,12, 4,8], '#82caff');
-    polygon([3,-6, 12,8, 5,5], '#f1feff');
-    polygon([8,3, 12,8, 13,12, 8,7], '#ffab32');
-    polygon([6,4, 9,10, 9,14, 5,13], '#0b1645');
-    polygon([5,12, 9,13, 8,15, 5,14], '#84faff');
-    glow(7, 15, 6, '#20dfff');
-    polygon([6,14, 8,14, 7,22+Math.sin(time*32)*2], '#b4ffff');
+    ctx.scale(side * (1 + side*roll*.13), 1);
+    const tail = 26 + 22*thrust + Math.sin(time*43 + side)*2;
+    ctx.globalCompositeOperation = 'lighter';
+    glow(6, 17, 10 + 7*thrust, thrust > .5 ? '#ffa72abf' : '#188fffd4');
+    polygon([2,11, 10,11, 6,tail+6], '#4161ff9c');
+    polygon([3,12, 9,12, 6,tail], thrust > .5 ? '#ff9f32' : '#29dbff');
+    polygon([4,12, 8,12, 6,tail*.8], '#eeffff');
+    ctx.globalCompositeOperation = 'source-over';
+    polygon([1,-13, 16,10, 18,17, 8,12, 0,10], '#10235e');
+    polygon([2,-10, 15,10, 17,15, 9,10, 4,8], '#5995ea');
+    polygon([2,-10, 15,10, 6,6], '#e5faff');
+    polygon([9,1, 15,10, 16,13, 9,6], '#ff9d28');
+    polygon([4,0, 9,7, 9,13, 3,13], '#142a5d');
+    polygon([5,2, 8,7, 8,10, 5,9], '#82c3fe');
+    polygon([3,12, 9,12, 8,14, 4,14], '#acffff');
     ctx.restore();
   }
-  polygon([0,-22, 5,-3, 5,9, 3,13, -3,13, -5,9, -5,-3], '#fbffff');
-  polygon([0,-22, 5,-3, 5,9, 3,12, 0,6], '#739bd9');
-  polygon([-4,1, -2,5, 2,5, 4,1, 3,11, -3,11], '#132953');
-  polygon([0,-13, 2.8,-4, 2,2, 0,4, -2,2, -2.8,-4], '#0a1749');
-  polygon([0,-11, 1.8,-4, .4,1, -1.4,-4], '#2fdcff');
-  polygon([-2,-3, 0,-12, -.6,-4], '#f5ffff');
-  polygon([0,4, 1.6,10, -1.6,10], '#ffb226');
-  glow(0, 14, 11, '#00eaff');
-  polygon([-3,12, 3,12, 0,26+2*Math.sin(time*42)], '#eaffff');
-  glint(0, 13, 5, '#ffffff');
+  polygon([0,-24, 5,-4, 5,8, 0,13, -5,8, -5,-4], '#f8ffff');
+  polygon([0,-24, 5,-4, 5,8, 0,13], '#6395df');
+  polygon([0,-14, 3.6,-3, 2,4, 0,6, -2,4, -3.6,-3], '#08143d');
+  polygon([0,-12, 2.4,-3, .6,2, -1.9,-4], '#1ac6ff');
+  polygon([-2,-3, 0,-12, -.6,-4, 0,1], '#f5ffff');
+  polygon([0,5, 1.6,8, 0,12, -1.6,8], '#fa7b24');
+  ctx.globalCompositeOperation = 'lighter';
+  glint(-1, -6, 2.9, '#92faff');
   ctx.restore();
 }
+
+// Warm all five small surface textures before the first flight so a new
+// planet type never triggers pixel-by-pixel noise generation during play.
+for (let skin = 0; skin < palettes.length; skin++) sphere(skin, false);
+const showcase = [
+  planetSprite(3, -.39, true, true),
+  planetSprite(VOLCANIC, .24, false),
+  planetSprite(ICE, -.24, false)
+];
 
 function splash() {
   const span = Math.min(height, width * 1.02);
   const r = span * .207;
-  planet(width/2 + Math.min(width*.532, height*.54), height*.51, r, 0, -.39, true);
-  planet(width/2 - Math.min(width*.39, height*.48), height*.455, span*.081, 1, .24, false);
-  planet(width/2 + Math.min(width*.31, height*.29), height*.715, span*.037, 2, -.24, false);
+  planet(width/2 + Math.min(width*.532, height*.54), height*.51, r, showcase[0]);
+  planet(width/2 - Math.min(width*.39, height*.48), height*.455, span*.081, showcase[1]);
+  planet(width/2 + Math.min(width*.31, height*.29), height*.715, span*.037, showcase[2]);
 
   ctx.save();
   ctx.translate(width/2, height*.565);
@@ -830,22 +999,34 @@ function ribbon() {
   const fade = ctx.createLinearGradient(prev.x, prev.y, trail[0].x, trail[0].y);
   fade.addColorStop(0, color);
   fade.addColorStop(1, color + '00');
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 11 * dpr;
-  for (const size of [1, .32]) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const size of [2.3, 1, .32]) {
+    ctx.globalAlpha = size > 1 ? .21 : .84;
     ctx.beginPath();
     for (const {p,x,y} of edges) ctx.lineTo(p.x + x*size, p.y + y*size);
     for (let i = edges.length-1; i >= 0; i--) {
       const {p,x,y} = edges[i];
       ctx.lineTo(p.x - x*size, p.y - y*size);
     }
-    ctx.fillStyle = size === 1 ? fade : '#d9ffffbe';
+    ctx.fillStyle = size >= 1 ? fade : '#d9ffffbe';
     ctx.fill();
   }
-  ctx.shadowBlur = 0;
+  ctx.restore();
 }
 
 function targeting(guide) {
+  if (!orbit && pointer !== null) {
+    ctx.save();
+    const pulse = .5 + .5*Math.sin(time*7);
+    ctx.globalAlpha = .3 + .4*pulse;
+    ctx.strokeStyle = '#82faff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(ship.x, ship.y, 25 + pulse*5, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
   if (!target) return;
   if (!orbit) {
     ctx.save();
@@ -861,8 +1042,6 @@ function targeting(guide) {
     ctx.translate(target.x, target.y);
     ctx.rotate(time*.46);
     const r = target.r + 11 + 3 * Math.sin(time*4);
-    ctx.shadowColor = '#36ffff';
-    ctx.shadowBlur = 9 * dpr;
     ctx.strokeStyle = '#74ffff99';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -880,29 +1059,63 @@ function targeting(guide) {
     ctx.restore();
     return;
   }
-  const beam = ctx.createLinearGradient(ship.x, ship.y, target.x, target.y);
-  beam.addColorStop(0, '#5cfeff');
-  beam.addColorStop(1, '#ffdc4b');
-  ctx.shadowBlur = 10 * dpr;
-  ctx.shadowColor = '#33eaff';
-  ctx.beginPath();
-  ctx.moveTo(ship.x, ship.y);
-  ctx.lineTo(target.x, target.y);
-  ctx.strokeStyle = beam;
-  ctx.lineWidth = 3.7 + Math.sin(45*time)*.6;
-  ctx.stroke();
-  ctx.lineWidth = .95;
-  ctx.strokeStyle = '#ffffff';
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  glint(target.x, target.y, 11, '#fff395');
   ctx.save();
   ctx.translate(ship.x, ship.y);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.save();
+  ctx.rotate(orbit.angle + Math.PI);
+  const length = orbit.radius;
+  const beam = ctx.createLinearGradient(0, 0, length, 0);
+  beam.addColorStop(0, '#29daff');
+  beam.addColorStop(1, '#ffb327');
+  ctx.strokeStyle = beam;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(length, 0);
+  for (const w of [13, 6, 2]) {
+    ctx.globalAlpha = w === 2 ? 1 : .13;
+    ctx.lineWidth = w;
+    ctx.stroke();
+  }
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#b8faffbd';
+  const steps = Math.ceil(length / 4);
+  for (const dir of [-1, 1]) {
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps, x = length*t;
+      const ripple = 4*Math.sin(x*.14 - time*18*dir) + 1.7*Math.sin(x*.47 + time*46);
+      ctx.lineTo(x, ripple * Math.sin(t*Math.PI));
+    }
+    ctx.stroke();
+  }
+  glint(length, 0, 11, '#fff395');
+  ctx.restore();
   ctx.rotate(Math.atan2(guide.vy, guide.vx));
-  ctx.shadowBlur = 11 * dpr;
-  ctx.shadowColor = guide.gate ? '#ffc536' : '#38efff';
+  ctx.fillStyle = guide.lock ? '#ffb23344' : '#22dfff38';
+  ctx.fillRect(26, -5, 58, 10);
   polygon([26,-2, 85,-2, 80,-9, 103,0, 80,9, 85,2, 26,2],
-          guide.gate ? '#fff3a6' : '#ecffff');
+          guide.lock ? '#ffda59' : '#ecffff');
+  ctx.restore();
+}
+
+function drawCallouts() {
+  if (!callouts.length) return;
+  ctx.save();
+  ctx.font = 'italic 900 15px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#080f32';
+  const x = clamp(ship.x + callouts[0].side * 48, -154, 154);
+  for (let i = 0; i < callouts.length; i++) {
+    const {life, text, color} = callouts[i];
+    const y = -ship.y - 23 - (callouts.length-i-1)*18 - (.72-life)*24;
+    ctx.globalAlpha = Math.min(1, life*4);
+    ctx.fillStyle = color;
+    ctx.strokeText(text, x, y);
+    ctx.fillText(text, x, y);
+  }
   ctx.restore();
 }
 
@@ -945,27 +1158,49 @@ function draw() {
   ctx.scale(unit * camera.zoom, unit * camera.zoom);
   ctx.translate(0, camera.y);
   // World altitude points up. Reflect positions here so artwork stays upright.
+  const bottom = camera.y - viewHeight*.31/camera.zoom;
+  const top = camera.y + viewHeight*.69/camera.zoom;
   for (const p of planets) {
-    if (Math.abs(p.y - camera.y) < viewHeight) planet(p.x, -p.y, p.r, p.skin, p.tilt, p.rings);
+    if (p.y + p.r*2 < bottom || p.y - p.r*2 > top) continue;
+    planet(p.x, -p.y, p.r, p.sprite, p.skin === PULSAR);
   }
   const guide = orbit ? launchGuide() : null;
   for (const item of items) {
-    if (Math.abs(item.y - camera.y) > viewHeight) continue;
-    if (item.gate) gate(item, linesUp(item, guide));
-    else shard(item.x, -item.y, .87);
+    if (item.y < bottom-60 || item.y > top+60) continue;
+    if (item.gate) {
+      const aligned = linesUp(item, guide);
+      if (aligned && !guide.lock) guide.lock = item;
+      gate(item, aligned);
+    } else shard(item.x, -item.y, .87);
+  }
+  if (orbit) {
+    if (guide.lock && guide.lock !== orbit.lock) tone(1319, 1568, .09, .095);
+    orbit.lock = guide.lock;
   }
   ctx.scale(1, -1);
   if (mode === 'playing') {
     ribbon();
     targeting(guide);
   }
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
   for (const s of sparks) {
+    if (s.delay > 0) continue;
     ctx.globalAlpha = Math.min(1, s.life * 3);
-    disk(ctx, s.x, s.y, s.size, s.color);
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.size;
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x - s.vx*.048, s.y - s.vy*.048);
+    ctx.stroke();
+    disk(ctx, s.x, s.y, s.size*.7, '#fffddb');
   }
-  ctx.globalAlpha = 1;
+  ctx.restore();
   ctx.scale(1, -1);
-  if (mode === 'playing') craft(ship.x, -ship.y, Math.atan2(ship.vx, ship.vy), 1);
+  if (mode === 'playing') {
+    craft(ship.x, -ship.y, Math.atan2(ship.vx, ship.vy), 1, bank, Math.max(flare, boost));
+    drawCallouts();
+  }
   ctx.restore();
   edges();
   if (flash > 0) {
@@ -1020,7 +1255,7 @@ canvas.addEventListener('pointerdown', e => {
   unlock();
   pointer = e.pointerId;
   canvas.setPointerCapture(pointer);
-  latch();
+  seek();
 });
 for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   canvas.addEventListener(event, e => {
@@ -1032,7 +1267,7 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
   unlock();
   pointer = 'space';
-  latch();
+  seek();
 });
 window.addEventListener('keyup', e => {
   if (e.code === 'Space' && pointer === 'space') release();
