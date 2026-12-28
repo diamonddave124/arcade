@@ -175,10 +175,7 @@ for (const key of [ARCADE_STORAGE, STORAGE]) {
 }
 
 function save() {
-  const data = JSON.stringify({ best, muted });
-  for (const key of [STORAGE, ARCADE_STORAGE]) {
-    try { localStorage.setItem(key, data); } catch {}
-  }
+  try { localStorage.setItem(STORAGE, JSON.stringify({ best, muted })); } catch {}
 }
 
 let audio, master, humGain;
@@ -703,21 +700,26 @@ function backdrop() {
   const speed = menu ? 0 : Math.hypot(ship.vx, ship.vy);
   const stretch = mode === 'playing' ? clamp((speed - 145) / 80, 0, 1) : 0;
   ctx.fillStyle = ctx.strokeStyle = tint;
-  ctx.beginPath();
   for (const s of stars) {
+    if (stretch && s.layer === 2) continue;
     const x = s.u * width, y = (s.v * height + offsets[s.layer]) % height;
     const r = s.size * (.55 + s.layer * .37);
     ctx.globalAlpha = .65 + .3 * Math.sin(time * 1.6 + s.phase);
-    if (stretch && s.layer === 2) {
-      const length = (6 + s.size * 24) * stretch / speed;
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - ship.vx * length, y + ship.vy * length);
-    } else if (r > 1.36) {
+    if (r > 1.36) {
       glint(x, y, r * 3.4, '#e9faff');
       ctx.fillStyle = tint;
     } else ctx.fillRect(x-r, y-r, r*1.8, r*1.8);
   }
   if (stretch) {
+    // Glints build their own paths, so batch streaks after drawing them.
+    ctx.beginPath();
+    for (const s of stars) {
+      if (s.layer !== 2) continue;
+      const x = s.u * width, y = (s.v * height + offsets[s.layer]) % height;
+      const length = (6 + s.size * 24) * stretch / speed;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - ship.vx * length, y + ship.vy * length);
+    }
     ctx.globalAlpha = .35;
     ctx.lineWidth = .85;
     ctx.stroke();
