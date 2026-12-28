@@ -1,0 +1,16 @@
+{
+  "name": "the-hollow-eye",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "balance": "node bt/base.mjs",
+    "exploit": "node bt/od.mjs"
+  },
+  "dependencies": {
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "three": "^0.160.0"
+  }
+}

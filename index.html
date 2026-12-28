@@ -25,7 +25,7 @@ h2, small { font: bold 12px ui-monospace, monospace; letter-spacing: .12em; text
 small { color: #b6abc9; font-size: 10px }
 section { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); gap: 14px; margin-top: 16px }
 a {
-  display: grid; place-content: center; text-align: center; min-height: 180px;
+  position: relative; display: grid; place-content: center; text-align: center; min-height: 180px;
   padding: 22px; border: 1px solid #504663; border-radius: 18px; background: #191625;
 }
 a { touch-action: manipulation; text-decoration: none; color: inherit; font-weight: bold }
@@ -36,7 +36,21 @@ a[href="./games/solar-drift/"] {
   font: italic 900 24px system-ui, sans-serif; text-transform: uppercase;
 }
 a[href="./games/solar-drift/"]::before { content: "✦"; color: #ffda71; font: 36px system-ui; text-shadow: 0 0 18px #ffb330 }
-a::after { content: "▶  Tap to play"; margin-top: 12px; color: #91ffdf; font: bold 12px ui-monospace, monospace }
+a[href="./games/hollow-eye/"] {
+  padding: 30px 10px 20px; border-color: #79404a;
+  background: linear-gradient(#300817ad, #100a16ed 85%), url("./games/hollow-eye/assets/sky.jpg") center 32% / cover;
+  color: #fff1d5; font: small-caps bold 24px/1.1 Georgia, serif; text-wrap: balance;
+}
+a[href="./games/hollow-eye/"]::before {
+  content: ""; justify-self: center; width: 42px; height: 42px; margin-bottom: 9px;
+  border-radius: 50%; background: url("./games/hollow-eye/assets/eye.jpg") center / cover;
+  box-shadow: 0 0 20px #e82848aa;
+}
+a small {
+  position: absolute; top: 9px; right: 10px; padding: 3px 7px; border-radius: 12px;
+  background: #160d1ac9; border: 1px solid #ffdfc340; color: #efd2c1; font-size: 9px;
+}
+a::after { content: "▶  Tap to play"; margin-top: 12px; color: #91ffdf; font: bold 12px ui-monospace, monospace; text-transform: uppercase }
 </style>
 </head>
 <body>
@@ -64,13 +78,21 @@ a::after { content: "▶  Tap to play"; margin-top: 12px; color: #91ffdf; font: 
 </main>
 <script>
   // Register each games/[slug]/index.html here as { slug: 'orbit', title: 'Orbit' }.
-  const games = [{ slug: 'solar-drift', title: 'Solar Drift' }];
+  const games = [
+    { slug: 'solar-drift', title: 'Solar Drift' },
+    { slug: 'hollow-eye', title: 'The Hollow Eye', orientation: 'Landscape' }
+  ];
   if (games.length) {
     document.getElementById('count').textContent = games.length === 1 ? '1 game' : games.length + ' games';
-    document.querySelector('section').replaceChildren(...games.map(({slug, title}) => {
+    document.querySelector('section').replaceChildren(...games.map(({slug, title, orientation}) => {
       const card = document.createElement('a');
       card.href = './games/' + slug + '/';
       card.textContent = title;
+      if (orientation) {
+        const badge = document.createElement('small');
+        badge.textContent = orientation;
+        card.append(badge);
+      }
       return card;
     }));
   }
