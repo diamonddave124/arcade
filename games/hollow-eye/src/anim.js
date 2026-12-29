@@ -58,7 +58,7 @@ export class HunterAnim {
     if (this.fin) { const f = this.fin; f.t += dt; if (f.t > f.d + .45 || p.lock <= 0 && p.state !== 'free' && f.t > .3 || ['dodge', 'guard', 'hurt', 'dead', 'clash', 'exec', 'star'].includes(p.state) || (f.t > f.d + .12 && p.move > .3)) this.fin = null; else { this.trail = f.t > f.d - .05 && f.t < f.d + .12 ? 1 : 0; return f; } }
     const m = this.mv; if (!m) return null; const S = LINKED[m.to];
     if (p.state === S && m.st < 2 && !(m.st && p.t < m.pt - .001)) { m.st = 1; m.pt = p.t; m.u = p.t - (HITS[m.to] ?? (m.to === 'heavy' ? W.heavy.hit : W.combo[p.combo].hit)); }
-    else if (p.state === 'charge' && m.to === 'heavy' && !m.st) m.u = -9; else if (p.state === 'free' && m.st === 1) { m.u += dt; if (p.move > .3 && m.u > .1) m.st = 3; } else m.st = 3;
+    else if (p.state === 'free' && m.st === 1) { m.u += dt; if (p.move > .3 && m.u > .1) m.st = 3; } else m.st = 3;
     const K = m.M.keys; if (m.st === 3 || m.u > K[K.length - 1][0] + .02) { this.mv = null; return null; }
     this.trail = m.M.trail && m.u > m.M.trail[0] && m.u < m.M.trail[1] ? 1 : 0; return m;
   }
@@ -68,13 +68,13 @@ export class HunterAnim {
     const w = this.m.weapon, W = WEAPONS[w], C = CL[w], seq = (c, m) => { const t = p.t; if (t < m.hit * .55) return [c[0], 34 * Math.min(1.3, .16 / m.hit + .25)]; if (t < m.next + .06) return [c[1], 42]; return [REST[w], 10]; };
     switch (p.state) {
       case 'atk': return seq(C.l[p.combo], W.combo[p.combo]); case 'heavy': return seq(C.h, W.heavy); case 'cres': return seq(C.c, { hit: .24, next: .45 });
-      case 'guard': return p.guardT > 5 ? [P0.parry, 40] : [P0.guard, 34]; case 'charge': return [P0.charge, 16]; case 'dodge': return [p.back ? P0.dodgeB : P0.dodgeF, 30];
+      case 'guard': return p.guardT > 5 ? [P0.parry, 40] : [P0.guard, 34]; case 'dodge': return [p.back ? P0.dodgeB : P0.dodgeF, 30];
       case 'hurt': return [P0.hurt, 26]; case 'heal': return [P0.heal, 14]; case 'rift': return [P0.rift, 40]; case 'star': { const X = PD.star, k = (p.t - X.first) / X.gap; if (p.t > X.end - .02) return [P0.slam, 55]; if (p.t > X.dive - .03) return [P0.dive, 45]; if (p.t > X.rise) return [P0.leapUp, 26]; const c = C.l[Math.max(0, Math.floor(k)) % C.l.length]; return [k < 0 ? P0.rift : c[1], 60]; } case 'ignite': return [P0.burst, 28]; case 'dead': return [P0.dead, 6]; case 'grasp': return [P0.grasp, 26]; case 'clash': return [P0.clash, 22];
       case 'exec': { const t = p.t, X = PD.exec; if (t < .24) return [P0.dodgeF, 26]; for (let i = 0; i < 3; i++) if (t < X.cuts[i] + .06) { const c = C.l[i % C.l.length]; return [t < X.cuts[i] - .07 ? c[0] : c[1], 48]; } return t < X.land - .03 ? [P0.leapUp, 18] : [P0.slam, 44]; }
     } return [REST[w], 11];
   }
   update(dt, p, t, wt) {
-    const m = this.m, J = m.J; J.hips.rotation.x -= this.fl; const cl = this.cur = this.over ? null : this.clip(dt, p); let [T, k] = this.target(p); const mv = this.over || cl ? 0 : p.move, walk = p.state === 'free' || p.state === 'guard' || p.state === 'charge' || p.state === 'heal';
+    const m = this.m, J = m.J; J.hips.rotation.x -= this.fl; const cl = this.cur = this.over ? null : this.clip(dt, p); let [T, k] = this.target(p); const mv = this.over || cl ? 0 : p.move, walk = p.state === 'free' || p.state === 'guard' || p.state === 'heal';
     if (p.state === 'free' && !this.over && mv > .25) T = Object.assign({}, T, RUN[m.weapon]);
     this.run += dt * (walk ? mv * 11 : 0); const s = Math.sin(this.run), c = Math.cos(this.run), r = walk ? mv : 0;
     for (const n of JN) { let [x, y, z] = T[n]; if (r > .1) { if (n === 'legR') { x = x * (1 - r) + s * .85 * r; } if (n === 'legL') { x = x * (1 - r) - s * .85 * r; } if (n === 'knR') x = x * (1 - r) + (.35 + Math.max(0, -c) * 1.0) * r; if (n === 'knL') x = x * (1 - r) + (.35 + Math.max(0, c) * 1.0) * r; if (n === 'hips' && p.state === 'free') { x += .3 * r; y *= 1 - r; } if (n === 'chest' && p.state === 'free') { y = y * (1 - r * .5) + s * .12 * r; } if (n === 'head' && p.state === 'free') x -= .25 * r; } else if (p.state === 'free' && !this.over) { const br = Math.sin(t * 1.9); if (n === 'chest') x += br * .03; if (n === 'armR' || n === 'armL') z += br * .02 * (n === 'armR' ? -1 : 1); if (n === 'head') y += Math.sin(t * .7) * .05; }

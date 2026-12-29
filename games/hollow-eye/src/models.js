@@ -17,7 +17,7 @@ const thin = (rows, k) => rows.filter((_, i) => i % k === 0 || i === rows.length
 
 export function makeBoss() {
   const root = new Group(), mats = [];
-  const ink = (rim = 0x8f8268) => { const m = patch(new THREE.MeshLambertMaterial({ map: TEX.skin, color: 0x8a8486 }), { rim, rimPow: 3.6, wound: true, dissolve: true, dscale: 1.6, edge: 0xff3020 }); mats.push(m); return m; };
+  const ink = (rim = 0xa8987f) => { const m = patch(new THREE.MeshLambertMaterial({ map: TEX.skin, color: 0xa4a0a6 }), { rim, rimPow: 3.0, wound: true, dissolve: true, dscale: 1.6, edge: 0xff3020 }); mats.push(m); return m; };
   const skin = ink(); const add = (g, p, m = skin) => { const o = new Mesh(g, m); o.castShadow = true; p.add(o); return o; };
   const body = new Group(); root.add(body); const HY = 2.05;
   const hips = new Group(); hips.position.y = HY; body.add(hips);

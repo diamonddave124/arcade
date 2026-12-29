@@ -60,7 +60,7 @@ export const WEAPONS = {
     { dur: 0.46, hit: 0.12, next: 0.25, dmg: 21, stag: 2.2, cost: 7, lunge: 2.2, surge: 0.12, stop: 0.05 },
     { dur: 0.48, hit: 0.14, next: 0.28, dmg: 25, stag: 2.6, cost: 7, lunge: 2.2, surge: 0.13, stop: 0.06 },
     { dur: 0.78, hit: 0.26, next: 0.56, dmg: 52, stag: 6.5, cost: 10, lunge: 3.2, surge: 0.32, stop: 0.105 } ],
-    heavy: { charge: 0.65, dur: 0.72, hit: 0.2, next: 0.48, dmg: 46, stag: 9, cost: 19, lunge: 4.2, surge: 0.32, stop: 0.105, fullDmg: 130, fullStag: 18, fullSurge: 0.55, fullStop: 0.13 } },
+    heavy: { dur: 0.82, hit: 0.25, next: 0.60, dmg: 46, punish: 78, stag: 10, cost: 19, lunge: 4.2, surge: 0.32, stop: 0.11 } },
   blades: { name: 'Twin blades', blurb: 'Very fast. Fills Surge quickly, staggers slowly.', reach: 3.45, link: 0.7, combo: [
     { dur: 0.32, hit: 0.075, next: 0.155, dmg: 13, stag: 1.0, cost: 4, lunge: 2.6, surge: 0.1, stop: 0.03 },
     { dur: 0.32, hit: 0.07, next: 0.15, dmg: 13, stag: 1.0, cost: 4, lunge: 1.8, surge: 0.1, stop: 0.03 },
@@ -68,12 +68,12 @@ export const WEAPONS = {
     { dur: 0.32, hit: 0.07, next: 0.15, dmg: 14, stag: 1.1, cost: 4, lunge: 1.8, surge: 0.1, stop: 0.035 },
     { dur: 0.38, hit: 0.1, next: 0.2, dmg: 19, stag: 1.6, cost: 5, lunge: 2.2, surge: 0.13, stop: 0.045 },
     { dur: 0.6, hit: 0.17, next: 0.42, dmg: 33, stag: 4, cost: 7, lunge: 3, surge: 0.32, stop: 0.09 } ],
-    heavy: { charge: 0.48, dur: 0.56, hit: 0.15, next: 0.36, dmg: 34, stag: 5.5, cost: 16, lunge: 5, surge: 0.34, stop: 0.08, fullDmg: 98, fullStag: 11, fullSurge: 0.6, fullStop: 0.11 } },
+    heavy: { dur: 0.66, hit: 0.19, next: 0.46, dmg: 38, punish: 51, stag: 6, cost: 16, lunge: 5, surge: 0.34, stop: 0.085 } },
   hammer: { name: 'Ink hammer', commit: true, armor: 0.2, blurb: 'Slow and huge. Hits cannot stop your swing.', reach: 3.8, link: 1.2, combo: [
     { dur: 0.78, hit: 0.29, next: 0.5, dmg: 44, stag: 5.8, cost: 12, lunge: 3.4, surge: 0.24, stop: 0.09 },
     { dur: 0.78, hit: 0.27, next: 0.5, dmg: 45, stag: 6, cost: 12, lunge: 2.8, surge: 0.24, stop: 0.09 },
     { dur: 1.05, hit: 0.4, next: 0.74, dmg: 86, stag: 12, cost: 15, lunge: 3.6, surge: 0.45, stop: 0.14 } ],
-    heavy: { charge: 0.9, dur: 0.95, hit: 0.28, next: 0.66, dmg: 72, stag: 14, cost: 24, lunge: 4.4, surge: 0.4, stop: 0.13, fullDmg: 195, fullStag: 30, fullSurge: 0.75, fullStop: 0.16 } },
+    heavy: { dur: 1.06, hit: 0.35, next: 0.78, dmg: 84, punish: 118, stag: 16, cost: 24, lunge: 4.4, surge: 0.45, stop: 0.14 } },
 };
 
 export const TIERS = [
