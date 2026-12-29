@@ -14,9 +14,10 @@ export class Sim {
       state: 'free', t: 0, combo: 0, comboT: 0, inv: 0, guardT: 9, lastGuard: -9, od: 0, move: 0, did: false, dir: [0, 1], buf: null, bufT: 0, stepT: 0, y: 0, rip: 0, hold: 0, str: 0, strT: 0, get riftT() { return this.pv === 'rift' ? this.pvT : 0; }, pv: null, pvT: 0, lk: null, seen: [], chainT: 0, gold: 0, lock: 0, hitAt: -9, prT: -9, clean: null }; this.wave = null; this.used = {}; this.sinceStar = 99; this.finCd = 0;
     this.b = { x: 0, z: -2.2, yaw: 0, hp: B.hp * this.tier.hp, maxHp: B.hp * this.tier.hp, y: 0, air: false, stag: 0, stagDelay: 0, phase: 0, state: 'idle', t: 0, gap: 0.9, queue: [], act: null, move: 0, headDown: false, headX: 0, headZ: 0, lastS: -1, n: 0, flinch: 0, delay: 0, m: {} };
     this.hand = { state: 'rest', t: 0 };
+    this.handN = 0; this.soft = false;
     this.pendingStagger = false; this.lateRing = 0; this.beam = null;
     this.handQ = []; this.zones = []; this.rings = []; this.waves = []; this.delayed = [];
-    this.s = { dealt: 0, parries: 0, perfects: 0, hits: 0, handParries: 0, eyeHits: 0, execs: 0, clashes: 0, top: 0, flasksUsed: 0, killer: null };
+    this.s = { dealt: 0, damageTaken: 0, punishes: 0, parries: 0, perfects: 0, hits: 0, handParries: 0, eyeHits: 0, execs: 0, clashes: 0, top: 0, flasksUsed: 0, killer: null };
     this.bt = 0; this.rad = B.body;
   }
   get tempo() { return this.practice ? this.practice.speed : B.phases[this.b.phase].tempo * this.tier.tempo; }
@@ -263,6 +264,11 @@ export class Sim {
       this.hitBoss(w.cross ? S.crossDmg : S.dmg, S.stag, 'shatter', 0.17);
     }
   }
+  takeDamage(dmg) {
+    const p = this.p;
+    this.s.damageTaken += Math.min(dmg, p.hp - (this.practice ? 1 : 0));
+    p.hp -= dmg;
+  }
   // Returns what happened when something strikes the player.
   strike(id, dmg, sx, sz, parry) {
     const p = this.p; dmg *= B.damageScale * this.tier.dmg * (p.od > 0 ? P.overdrive.taken : 1);
@@ -274,11 +280,11 @@ export class Sim {
     if (p.inv > 0) return 'none';
     if (p.state === 'guard' && parry) {
       if (p.guardT <= p.win) { this.s.parries++; this.hitstop = P.parry.stop; this.addSurge(P.parry.surge); this.addStyle(22); this.addStag(P.parry.stag); p.st = Math.min(P.stamina, p.st + 25); p.inv = 0.25; p.guardT = 9; p.lastGuard = -9; this.set('guard'); p.t = 0.1; if (this.b.act && id !== 'hand') this.b.act.reel = P.parry.reel; p.rip = P.parry.ripTime; p.gold = P.web.gold; this.mark('parry'); if (p.hold > 0) p.hold = P.hold.parry; p.hp = Math.min(p.maxHp, p.hp + P.parry.heal); this.emit('parry', { id, x: sx, z: sz }); return 'parried'; }
-      p.st -= dmg * P.guard.staminaPerDmg; p.stDelay = 0.6; p.hp -= dmg * P.guard.chip; this.s.killer = id;
+      p.st -= dmg * P.guard.staminaPerDmg; p.stDelay = 0.6; this.takeDamage(dmg * P.guard.chip); this.s.killer = id;
       if (p.st <= 0) { p.st = 0; this.hurt(sx, sz, 0.85, 5); this.emit('guardBreak'); } else { this.hitstop = 0.05; this.emit('block', { x: sx, z: sz }); }
       this.checkDeath(id); return 'blocked';
     }
-    const armor = this.W.armor && (p.state === 'atk' || p.state === 'heavy') ? this.W.armor : 0; if (armor) dmg *= 1 - armor; if (!this.god) p.hp -= dmg; this.style = Math.max(0, this.style - STYLE.hurt); this.pr.hit = true; if (this.practice) p.hp = Math.max(p.hp, 1); this.s.hits++; this.s.killer = id; this.hitstop = 0.09; if (!armor) this.hurt(sx, sz, 0.42, 9); p.inv = 0.85; this.emit('hurt', { id, dmg, x: sx, z: sz, armor }); this.checkDeath(id); return 'hit';
+    const armor = this.W.armor && (p.state === 'atk' || p.state === 'heavy') ? this.W.armor : 0; if (armor) dmg *= 1 - armor; if (!this.god) this.takeDamage(dmg); this.style = Math.max(0, this.style - STYLE.hurt); this.pr.hit = true; if (this.practice) p.hp = Math.max(p.hp, 1); this.s.hits++; this.s.killer = id; this.hitstop = 0.09; if (!armor) this.hurt(sx, sz, 0.42, 9); p.inv = 0.85; this.emit('hurt', { id, dmg, x: sx, z: sz, armor }); this.checkDeath(id); return 'hit';
   }
   hurt(sx, sz, dur, v) { const p = this.p; let dx = p.x - sx, dz = p.z - sz, n = Math.hypot(dx, dz) || 1; p.vx = dx / n * v; p.vz = dz / n * v; p.hurtDur = dur; this.dropCombo(); this.set('hurt'); p.y = 0; }
   checkDeath(id) { const p = this.p; if (this.practice) p.hp = Math.max(1, p.hp); if (p.hp <= 0) { p.hp = 0; this.set('dead'); this.over = 'death'; this.emit('death', { id }); } }
@@ -296,6 +302,7 @@ export class Sim {
     const floor = this.floor(), hp0 = b.hp;
     b.hp = Math.max(b.hp - dmg, floor * b.maxHp); if (this.practice) b.hp = Math.max(b.hp, b.maxHp * .7); this.s.dealt += hp0 - b.hp;
     if (stop) this.hitstop = stop; if (surge) this.addSurge(surge); this.addStag(stag); b.flinch = 1;
+    if (punish && hp0 > b.hp) this.s.punishes++;
     this.emit('hit', { kind, eye, dmg, rip, punish, soft: this.soft || (kind === 'heavy' && !!this.wave) }); this.soft = false;
     { const e = b.m.echo; if (e && kind !== 'star' && kind !== 'fin' && e.at !== this.time) { e.n--; const d = dmg * e.k; this.delayed.push({ t: MARKS.rift.wait, f: () => this.bleed(d, 'echo') }); if (e.n <= 0) this.unbrand('echo'); } }
     this.turnPoint(floor);

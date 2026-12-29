@@ -15,13 +15,79 @@ function loft(rows, { sides = 11, depth = 0.6, cx = null, y0 = 0, rag = 0.1, see
 }
 const thin = (rows, k) => rows.filter((_, i) => i % k === 0 || i === rows.length - 1);
 
+// A cuff, sloping instep and bevelled sole. The two boots share a single draw.
+function makeBoots(skin) {
+  const pos = [], uv = [], ix = [], sides = 10;
+  // Height, half width, heel, toe. Flare the forefoot and flatten the toe box.
+  const rings = [[.47,.19,-.17,.17], [.40,.22,-.19,.20], [.34,.19,-.17,.19],
+    [.21,.22,-.22,.43], [.145,.245,-.24,.68], [.075,.26,-.25,.73], [0,.235,-.23,.69]];
+  for (const [y, width, heel, toe] of rings) {
+    for (let i = 0; i <= sides; i++) {
+      const t = i * Math.PI * 2 / sides, z = Math.sin(t);
+      pos.push(width * Math.cos(t) * (1 + z * .15), y, lerp(heel, toe, (1 + z) / 2));
+      uv.push(2 * i / sides, y - 1);
+      if (i < sides && y > 0) {
+        const a = pos.length / 3 - 1, b = a + sides + 1;
+        ix.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+    }
+  }
+  // Split the underside so the rim light stops at the bevel.
+  const last = pos.length / 3;
+  pos.push(...pos.slice(-3 * (sides + 1), -3));
+  uv.push(...uv.slice(-2 * (sides + 1), -2));
+  for (let i = 1; i < sides - 1; i++) ix.push(0, i + 1, i, last, last + i, last + i + 1);
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  g.setIndex(ix);
+  g.computeVertexNormals();
+  // The UV wrap duplicates the outer vertex of each ring.
+  const normals = g.attributes.normal;
+  for (let i = 0; i < last; i += sides + 1) {
+    const n = V().fromBufferAttribute(normals, i).add(V().fromBufferAttribute(normals, i + sides)).normalize();
+    normals.setXYZ(i, n.x, n.y, n.z);
+    normals.setXYZ(i + sides, n.x, n.y, n.z);
+  }
+  const boots = new THREE.InstancedMesh(g, skin, 2);
+  boots.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  boots.castShadow = true;
+  boots.frustumCulled = false;
+  return boots;
+}
+
 export function makeBoss() {
   const root = new Group(), mats = [];
   const ink = (rim = 0xa8987f) => { const m = patch(new THREE.MeshLambertMaterial({ map: TEX.skin, color: 0xa4a0a6 }), { rim, rimPow: 3.0, wound: true, dissolve: true, dscale: 1.6, edge: 0xff3020 }); mats.push(m); return m; };
   const skin = ink(); const add = (g, p, m = skin) => { const o = new Mesh(g, m); o.castShadow = true; p.add(o); return o; };
   const body = new Group(); root.add(body); const HY = 2.05;
   const hips = new Group(); hips.position.y = HY; body.add(hips);
-  const legs = ['legL', 'legR'].map((k, i) => { const g = new Group(), rows = thin(TRACE[k], 3), hx = i ? .48 : -.42; g.position.set(hx, 0.05, 0); hips.add(g); add(loft(rows, { depth: .8, cx: () => hx, y0: HY + .05, seed: 5 + i }), g); return g; });
+  const boots = makeBoots(skin);
+  // The floor runes are emissive. Keep a little contact even at low quality
+  // when the directional shadow map is disabled.
+  const shade = canvasTex(32, 32, g => {
+    const fade = g.createRadialGradient(16, 16, 5, 16, 16, 16);
+    fade.addColorStop(0, '#080408');
+    fade.addColorStop(1, '#08040800');
+    g.fillStyle = fade;
+    g.fillRect(0, 0, 32, 32);
+  });
+  const soleShadow = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1.55).rotateX(-Math.PI / 2).translate(0, 0, .22),
+    new THREE.MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false }), 2);
+  soleShadow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  soleShadow.frustumCulled = false;
+  root.add(boots, soleShadow);
+  const legs = ['legL', 'legR'].map((k, i) => {
+    // Both traces narrow abruptly below this last full-width shin sample.
+    const rows = thin(TRACE[k].filter(([y]) => y <= 1696), 3), hx = i ? .48 : -.42;
+    const g = new Group(), [y, left, right] = rows[rows.length - 1];
+    g.position.set(hx, .05, 0);
+    g.userData.ankle = V(((left + right) / 2 - X0) * S - hx, (Y0 - y) * S - HY - .05, 0);
+    hips.add(g);
+    add(loft(rows, { depth: .8, cx: () => hx, y0: HY + .05, seed: 5 + i }), g);
+    return g;
+  });
   const torso = new Group(); hips.add(torso); add(loft(thin(TRACE.torso, 2), { depth: .62, maxZ: .43, y0: HY, seed: 9, rag: .05, sides: 13 }), torso);
   // torn strips hanging from the ribs give the paper-edge silhouette from the side too
   { const r = rnd(44), g = new BufferGeometry(), p = [], u = []; for (let i = 0; i < 34; i++) { const a = r() * 6.28, y = .1 + r() * 2.7, w = .07 + r() * .1, l = .18 + r() * .4, rr = .52 + (y > 2 ? .15 : 0), x = Math.cos(a) * rr, z = Math.sin(a) * rr * .5; const tx = -Math.sin(a), tz = Math.cos(a); p.push(x - tx * w, y, z - tz * w, x + tx * w, y + .05, z + tz * w, x + Math.cos(a) * .24, y - l, z + Math.sin(a) * .24); u.push(0, 0, .3, 0, .1, .5); } g.setAttribute('position', new Float32BufferAttribute(p, 3)); g.setAttribute('uv', new Float32BufferAttribute(u, 2)); g.computeVertexNormals(); const m = ink(); m.side = THREE.DoubleSide; add(g, torso, m); }
@@ -62,7 +128,7 @@ export function makeBoss() {
   const setSinew = (A, B, t, arch) => { const p = sinew.geometry.attributes.position, n = sinew.geometry.attributes.normal, dx = B.x - A.x, dz = B.z - A.z, L = Math.hypot(dx, dz) || 1, sx = -dz / L, sz = dx / L; for (let i = 0; i <= sinN; i++) { const k = i / sinN, b = Math.sin(k * Math.PI), w = .19 - .1 * b + Math.sin(i * 2.7) * .015, x = A.x + dx * k + sx * Math.sin(t * 5 + k * 7) * .12 * b, y = A.y + (B.y - A.y) * k + arch * b, z = A.z + dz * k + sz * Math.sin(t * 5 + k * 7) * .12 * b; for (let q = 0; q < sinS; q++) { const a = q / sinS * 6.2832, c = Math.cos(a), s = Math.sin(a), j = i * sinS + q; p.setXYZ(j, x + sx * c * w, y + s * w, z + sz * c * w); n.setXYZ(j, sx * c, s, sz * c); } } p.needsUpdate = n.needsUpdate = true; };
   const sevGlow = new THREE.Sprite(glowM.clone()); sevGlow.scale.setScalar(2.4); sevGlow.position.y = -3; sev.add(sevGlow); const sevStar = new THREE.Sprite(star.material.clone()); sevStar.position.y = -3.2; sev.add(sevStar);
 
-  return { root, body, hips, legs, torso, neckBase, shoulder, stump, neck, head, headIn, eye, ball, spG, spiral, ring, glow, star, upper, lower, elbow, wrist, clawR, sev, sinew, setSinew, sevGlow, sevStar, mats, ballM, spM, height: 9 };
+  return { root, body, hips, legs, boots, soleShadow, torso, neckBase, shoulder, stump, neck, head, headIn, eye, ball, spG, spiral, ring, glow, star, upper, lower, elbow, wrist, clawR, sev, sinew, setSinew, sevGlow, sevStar, mats, ballM, spM, height: 9 };
 }
 
 const PH = 0.95;
