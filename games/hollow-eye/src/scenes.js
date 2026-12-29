@@ -190,7 +190,7 @@ export function makeScenes({ scene, cam, fx, M, run, loose, later, pool:basePool
       M.chips(V(p.x,.23,p.z),6,V(0,1,.1),3.1,L.c);smoke(V(p.x,.15,p.z),2,.46);
     }else if(from==='parry')fx.embers(q,sv.reduced?3:7,L.hn,1.45);
     else{
-      const kind=from==='grasp'?'ink':from==='crescent'?'water':from==='rift'?'smoke':'fire';
+      const kind=from==='crescent'?'water':from==='rift'?'smoke':'fire';
       for(let i=0,n=sv.reduced?3:7;i<n;i++){
         const a=i*TAU/n,dx=Math.cos(a),dy=Math.sin(a);
         M.puff(kind,q.x+dx,q.y+dy,q.z+.3,-dx*6,-dy*6,-1.8,.18,.33,.195,kind==='water'?pearl:L.c,{d:0,st:1,tag:1});
@@ -203,7 +203,7 @@ export function makeScenes({ scene, cam, fx, M, run, loose, later, pool:basePool
     if(lk.from==='dodge') Z.twinHit();
     // Anchor the first wound to the actual torso, including when he leans or staggers.
     const a=at(-.53*d,.9,.28),b=at(.46*d,-.57,.28);
-    const dir=X.tc.clone().multiplyScalar(to==='grasp'?.62:-.82).addScaledVector(X.rt,d*.54);
+    const dir=X.tc.clone().multiplyScalar(-.82).addScaledVector(X.rt,d*.54);
     const piece=castLink.pieces[id+':'+v];
     if(piece||id!=='light>rift'&&id!=='crescent>light')maul(a,b,L,{dir,f:(to==='heavy'?1:.71)*s,w:.39,soft:.3});
     M.glow(at(.14*d,-.06,1.58),L.c,17*s,7);

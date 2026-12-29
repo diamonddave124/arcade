@@ -41,25 +41,16 @@ export function makeMoves(mix) {
     // Moonrise: one knee down, and the blade goes from the floor to the sky
     { keys: [[-.06, mix({ hips: [.25, -.6, 0], chest: [.45, -.8, .1], head: [-.3, .8, 0], ...arms([.9, 0, -.8], -.1, [-.9, 0, .1], -1.1), ...sw(2.8), ...kneel }), 36], [.5, mix({ hips: [0, .35, 0], chest: [-.3, .5, -.1], head: [-.35, -.4, 0], ...arms([-2.75, 0, -.35], 0, [.2, 0, 1.25], -.1), ...sw(3.1), ...legs(.8, 1.2, -1.2, 1.25, .16), y: -.4 }), 46]], trail: [-.08, .12] },
   ];
-  const s4 = [
-    // Heave: takes hold, then throws his whole back into the pull
-    { keys: [[-.03, mix({ hips: [.3, .5, 0], chest: [.35, .6, 0], head: [-.4, -.8, 0], ...arms([.8, 0, -.8], -.2, [-1.75, .1, .05], 0), ...sw(2.7), ...legs(1.0, .2, -1.1, 1.0), y: -.26 }), 34], [.45, mix({ hips: [-.35, -.6, 0], chest: [-.4, -.75, 0], head: [.35, 1, 0], ...arms([-.4, 0, -1.3], -.1, [.75, 0, .75], -1.75), ...sw(2.9), ...legs(.35, 1.0, -1.05, .25, .26), y: -.28 }), 48]], fwd: [-.45, .0, .08], fist: 1 },
-    // Unearth: hand to the floor, then up with everything under it
-    { keys: [[-.03, mix({ hips: [.6, .3, 0], chest: [.65, .3, 0], head: [-.7, 0, 0], ...arms([.8, 0, -.9], 0, [-1.35, 0, .1], 0), ...sw(2.8), ...kneel, y: -.52 }), 34], [.5, mix({ hips: [-.2, 0, 0], chest: [-.5, 0, 0], head: [-.35, 0, 0], ...arms([-.35, 0, -1.25], 0, [-2.85, 0, .4], -.35), ...sw(2.9), ...legs(.2, .25, -.3, .2, .24), y: .03 }), 40]], hop: [1.15, -.02, .34, .7], fist: 1 },
-    // Crush: an open hand held high, closed against the ground
-    { keys: [[-.04, mix({ hips: [-.15, .2, 0], chest: [-.4, .3, 0], head: [-.2, 0, 0], ...arms([.35, 0, -1.0], 0, [-3.0, 0, .15], 0), ...sw(2.8), ...legs(.2, .3, -.75, 1.2), y: .02 }), 32], [.5, mix({ hips: [.5, -.35, 0], chest: [.65, -.4, 0], head: [-.7, .4, 0], ...arms([.7, 0, -1.25], 0, [-.95, 0, -.1], 0), ...sw(2.85), ...kneel, y: -.54 }), 56]], hop: [1.3, -.17, .0, .68], fist: 1 },
-  ];
   // finishers: he holds one image while it builds, then breaks it
   const F = {
     light: { build: mix({ hips: [-.05, 0, 0], chest: [-.35, 0, 0], head: [-.45, 0, 0], ...arms([-3.05, 0, .05], 0, [.15, 0, .85], -.15), ...sw(PI), ...legs(.12, .1, -.2, .1, .12), sp: 1, li: .7 }), blow: mix({ hips: [.3, .35, 0], chest: [.35, .5, 0], head: [-.4, -.6, 0], ...arms([-1.55, .1, .1], 0, [.7, 0, 1.0], -.2), ...sw(PI), ...lunge, sp: 1, li: .5 }), rise: .5 },
     heavy: { build: mix({ hips: [-.15, 0, 0], chest: [-.5, 0, 0], head: [-.45, 0, 0], ...arms([-2.75, 0, -.45], -.15, [-2.75, 0, .45], -.15), ...sw(3), ...dangle, sp: 1, li: .8 }), blow: h[0].keys[1][1], rise: 1.7 },
     rift: { away: 1, build: mix({ hips: [.3, -.5, 0], chest: [.35, -.7, 0], head: [-.35, .9, 0], ...arms([-.35, .9, .35], -.9, [.35, 0, .3], -.9), ...sw(5.2), ...legs(.7, .9, -1.05, 1.15, .2), y: -.2, sp: .15, li: -.4 }), blow: mix({ hips: [0, .4, 0], chest: [-.05, .7, 0], head: [.2, -.4, 0], ...arms([-1.45, 0, -1.4], 0, [.35, 0, .5], -.3), ...sw(3.08), ...legs(.6, .15, -.7, .5, .16), y: -.16, sp: .4, li: -.2 }), rise: 0 },
     crescent: { build: mix({ hips: [.1, 0, 0], chest: [.3, 0, 0], head: [.35, 0, 0], ...arms([-1.15, .85, .3], -1.4, [-1.15, -.85, -.3], -1.4), ...sw(3.4, .6), ...dangle, sp: .2, li: -.3 }), blow: mix({ hips: [-.15, 0, 0], chest: [-.55, 0, 0], head: [-.4, 0, 0], ...arms([-.9, 0, -1.5], 0, [-.9, 0, 1.5], 0), ...sw(3), ...legs(.4, .5, -.25, .9, .12), sp: 1.1, li: .8 }), rise: 1.1 },
-    grasp: { build: mix({ hips: [.55, 0, 0], chest: [.6, 0, 0], head: [-.65, 0, 0], ...arms([.6, 0, -1.0], 0, [-1.2, 0, .05], 0), ...sw(2.8), ...kneel, y: -.54, sp: .7, li: .5 }), blow: mix({ hips: [-.25, -.35, 0], chest: [-.4, -.5, 0], head: [.1, .6, 0], ...arms([-.4, 0, -1.25], 0, [-.7, 0, .75], -2.1), ...sw(2.9), ...legs(.4, .9, -1.0, .2, .24), y: -.22, sp: 1, li: .7 }), rise: 0 },
   };
-  return { light: l, heavy: h, rift: s1, crescent: s2, grasp: s4, fin: F };
+  return { light: l, heavy: h, rift: s1, crescent: s2, fin: F };
 }
-export const HITS = { rift: .36, crescent: .24, grasp: .24 };
+export const HITS = { rift: .36, crescent: .24 };
 export const hopAt = (H, u) => { const s = clamp((u - H[1]) / (H[2] - H[1])); return H[0] * Math.sin(PI * Math.pow(s, H[3] || 1)); };
 export const part = (S, u, f = ease) => f(clamp((u - S[1]) / (S[2] - S[1])));
 

@@ -3,23 +3,22 @@ export const ARENA = { radius: 16.5 };
 
 export const PLAYER = {
   hp: 100, stamina: 100, regen: 40, regenDelay: 0.38, speed: 5.4, flasks: 3, flaskHeal: 46,
-  buffer: 0.2, defBuffer: 0.36, reserve: 20, phaseFlask: 1,
+  buffer: 0.2, defBuffer: 0.36, get reserve() { return this.dodge.cost; }, phaseFlask: 1,
   dodge: { dur: 0.42, inv: 0.28, perfect: 0.12, dist: 4.3, cost: 21 },
   guard: { parry: 0.235, spamParry: 0.08, spamGap: 0.34, minHold: 0.24, staminaPerDmg: 1.35, chip: 0.2 },
   heal: { dur: 1.0, at: 0.62 },
-  parry: { stag: 25, surge: 1, stop: 0.12, reel: 0.7, riposte: 2, ripTime: 1.4, heal: 3 },
-  perfect: { stag: 5, surge: 0.8, slow: 0.55 },
+  parry: { stag: 25, surge: 1, stop: 0.12, reel: 0.7, riposte: 2, ripTime: 1.4, heal: 5 },
+  perfect: { stag: 8, surge: 0.8, slow: 0.55 },
   rift: { cost: 1, dur: 0.42, dmg: 66, stag: 5 },
   crescent: { cost: 2, dur: 0.62, at: 0.24, dmg: 192, stag: 14, speed: 21 },
-  grasp: { cost: 2, cd: 13, dur: 0.62, at: 0.24, dmg: 140, stag: 22, range: 14 },
   exec: { dur: 1.42, cuts: [0.36, 0.5, 0.64], land: 1.04, dmg: 330, range: 8.5 },
   clash: { tap: 0.092, drain: 0.27, ramp: 0.1, max: 3.6, stag: 42, dmg: 22 },
   overdrive: { cost: 5, time: 10, rate: 1.35, dmg: 1.5, taken: 0.6, pipTime: 0.9 },
   // links: a skill becomes a stronger version of itself when it follows the right move
   hold: { time: 1.3, parry: 1.7 },
-  links: { hits: 3, strTime: 1.5, afterRift: 1.7, wave: 2.8 },
+  links: { hits: 3, strTime: 1.5, wave: 2.8 },
   // the combo web: any two different moves in a row make a link. Three different links grow into a finisher
-  web: { window: 1.6, chain: 3.4, clean: 0.2, timed: [-0.06, 0.24], gold: 1.7, starEvery: 5, finEvery: 7, finDelay: 0.78, lock: 0.5, lockDef: 0.26,
+  web: { window: 1.0, chain: 3.4, clean: 0.2, timed: [-0.06, 0.24], gold: 1.7, starEvery: 5, finEvery: 7, finDelay: 0.78, lock: 0.5, lockDef: 0.26,
     dmg: [0, 3, 6, 6], stag: [0, 0.2, 0.4, 0.4], q: [1, 1.7, 2.6], fin: 34, finStag: 3, finQ: [1, 1.4, 1.9], stop: [0.05, 0.08, 0.12] },
   star: { cost: 1, dur: 1.52, first: 0.1, gap: 0.15, cuts: 5, dmg: 11, stag: 0.9, rise: 0.85, dive: 1.1, end: 1.26, endDmg: 58, endStag: 7, radius: 3.5 },
   cross: { dmg: 220, stag: 17 },
@@ -60,7 +59,7 @@ export const WEAPONS = {
     { dur: 0.46, hit: 0.12, next: 0.25, dmg: 21, stag: 2.2, cost: 7, lunge: 2.2, surge: 0.12, stop: 0.05 },
     { dur: 0.48, hit: 0.14, next: 0.28, dmg: 25, stag: 2.6, cost: 7, lunge: 2.2, surge: 0.13, stop: 0.06 },
     { dur: 0.78, hit: 0.26, next: 0.56, dmg: 52, stag: 6.5, cost: 10, lunge: 3.2, surge: 0.32, stop: 0.105 } ],
-    heavy: { dur: 0.82, hit: 0.25, next: 0.60, dmg: 46, punish: 78, stag: 10, cost: 19, lunge: 4.2, surge: 0.32, stop: 0.11 } },
+    heavy: { dur: 0.82, hit: 0.25, next: 0.60, dmg: 46, punish: 87, stag: 12, cost: 19, lunge: 4.2, surge: 0.32, stop: 0.11 } },
   blades: { name: 'Twin blades', blurb: 'Very fast. Fills Surge quickly, staggers slowly.', reach: 3.45, link: 0.7, combo: [
     { dur: 0.32, hit: 0.075, next: 0.155, dmg: 13, stag: 1.0, cost: 4, lunge: 2.6, surge: 0.1, stop: 0.03 },
     { dur: 0.32, hit: 0.07, next: 0.15, dmg: 13, stag: 1.0, cost: 4, lunge: 1.8, surge: 0.1, stop: 0.03 },
@@ -69,7 +68,7 @@ export const WEAPONS = {
     { dur: 0.38, hit: 0.1, next: 0.2, dmg: 19, stag: 1.6, cost: 5, lunge: 2.2, surge: 0.13, stop: 0.045 },
     { dur: 0.6, hit: 0.17, next: 0.42, dmg: 33, stag: 4, cost: 7, lunge: 3, surge: 0.32, stop: 0.09 } ],
     heavy: { dur: 0.66, hit: 0.19, next: 0.46, dmg: 38, punish: 51, stag: 6, cost: 16, lunge: 5, surge: 0.34, stop: 0.085 } },
-  hammer: { name: 'Ink hammer', commit: true, armor: 0.2, blurb: 'Slow and huge. Hits cannot stop your swing.', reach: 3.8, link: 1.2, combo: [
+  hammer: { name: 'Ink hammer', armor: 0.25, blurb: 'Slow and huge. Hits cannot stop your swing.', reach: 3.8, link: 1.2, combo: [
     { dur: 0.78, hit: 0.29, next: 0.5, dmg: 44, stag: 5.8, cost: 12, lunge: 3.4, surge: 0.24, stop: 0.09 },
     { dur: 0.78, hit: 0.27, next: 0.5, dmg: 45, stag: 6, cost: 12, lunge: 2.8, surge: 0.24, stop: 0.09 },
     { dur: 1.05, hit: 0.4, next: 0.74, dmg: 86, stag: 12, cost: 15, lunge: 3.6, surge: 0.45, stop: 0.14 } ],
@@ -88,6 +87,8 @@ export const PRACTICE = ['sweep', 'hammer', 'hand', 'erupt', 'lightning', 'gaze'
 
 export const BOSS = {
   id: 'hollow-eye', name: 'The Hollow Eye, Warden of the Torn Sky',
+  // Compensate for committed swings and the loss of the windup interrupt across tiers.
+  damageScale: 0.9,
   hp: 15000, stagger: 130, staggerTime: 5.0, staggerMul: 1.45, eyeMul: 1.55, body: 1.55, walk: 2.5, finisherAt: 0.10,
   phases: [
     { until: 0.65, tempo: 1.0,  gap: [0.85, 1.25], waves: 1, bolts: 5, rings: 2,
@@ -109,7 +110,6 @@ export const MARKS = {
   heavy:    { id: 'crack', t: [3, 4.5, 6], k: [0.04, 0.13, 0.22] },     // his armor is cracked: every hit hurts more
   rift:     { id: 'echo',  t: [5, 6, 7], n: [1, 2, 3], k: [0.2, 0.45, 0.7], wait: 0.28 }, // the tear repeats your next hits
   crescent: { id: 'slow',  t: [9, 9, 9], k: [1.08, 1.18, 1.28] },       // his next swing comes late
-  grasp:    { id: 'drag',  t: [0.7, 1.2, 1.8] },                        // his head is held down, in reach
 };
 
 export const LEVEL = { max: 10, need: l => 70 + l * 38, str: 0.033, vit: 0.028, foc: 0.11 };

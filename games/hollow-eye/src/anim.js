@@ -32,7 +32,6 @@ const P0 = {
   heal: mix({ head: [-.5, 0, 0], chest: [-.1, .2, 0], armL: [-2.0, 0, -.5], elL: [-1.7, 0, 0], sp: .3 }),
   rift: mix({ hips: [.9, 0, 0], chest: [.3, .6, 0], head: [-.8, 0, 0], armR: [.9, 0, -.8], elR: [0, 0, 0], armL: [.8, 0, .5], sl: [-1.6, 0, 0], legL: [-1.0, 0, 0], knL: [1.2, 0, 0], legR: [1.0, 0, 0], y: -.3, sp: .05, li: -.7 }),
   burst: mix({ chest: [-.45, 0, 0], head: [-.35, 0, 0], armR: [-.3, 0, -1.25], elR: [-.1, 0, 0], armL: [-.3, 0, 1.25], elL: [-.2, 0, 0], sw: [1.9, 0, 0], sl: [1.9, 0, 0], legL: [-.35, 0, .2], legR: [.3, 0, -.2], sp: 1, li: .75, y: .02 }),
-  grasp: mix({ chest: [.25, .5, 0], head: [-.1, -.2, 0], armR: [.8, 0, -.7], armL: [-1.55, .1, .1], elL: [-.05, 0, 0], legL: [-.8, 0, .1], knL: [.8, 0, 0], legR: [.7, 0, -.1], y: -.16, sp: .85, li: .15 }),
   clash: mix({ hips: [.3, 0, 0], chest: [.35, -.2, 0], head: [-.4, 0, 0], armR: [-1.75, .35, .35], elR: [-.55, 0, 0], armL: [-1.75, -.35, -.35], elL: [-.55, 0, 0], sw: [1.7, 0, 1.2], sl: [1.7, 0, -1.2], legL: [-.95, 0, .12], knL: [.8, 0, 0], legR: [.95, 0, -.12], knR: [.25, 0, 0], y: -.24, sp: .9, li: .1 }),
   leapUp: mix({ hips: [-.2, 0, 0], chest: [-.5, 0, 0], armR: [-3.0, 0, 0], elR: [-.4, 0, 0], armL: [-2.9, 0, 0], elL: [-.4, 0, 0], sw: [SW - .4, 0, 0], sl: [SW - .4, 0, 0], legL: [-1.1, 0, .1], knL: [1.5, 0, 0], legR: [.3, 0, -.1], knR: [1.1, 0, 0], sp: 1, li: .6 }),
   slam: mix(l3[1], { armL: [-1.0, 0, -.2], sl: [SW + .35, 0, 0], y: -.34, sp: .8, li: .5 }),
@@ -44,7 +43,7 @@ const P0 = {
 };
 const M_SPIN = c => c.M && c.M.spin;
 const JN = ['hips', 'chest', 'head', 'armR', 'elR', 'armL', 'elL', 'legR', 'knR', 'legL', 'knL'];
-export const POSES = P0; const MV = makeMoves(mix), FROM = { heavy: 1, rift: 2, crescent: 1, grasp: 2, dodge: 0, parry: 2, overdrive: 1 }, LINKED = { light: 'atk', heavy: 'heavy', rift: 'rift', crescent: 'cres', grasp: 'grasp' };
+export const POSES = P0; const MV = makeMoves(mix), FROM = { heavy: 1, rift: 2, crescent: 1, dodge: 0, parry: 2, overdrive: 1 }, LINKED = { light: 'atk', heavy: 'heavy', rift: 'rift', crescent: 'cres' };
 export class HunterAnim {
   constructor(m) { this.m = m; this.sp = 0; this.li = 0; this.y = 0; this.size = 0; this.run = 0; this.over = null; this.lx = 0; this.lz = 0; this.wind = 0; this.spin = 0; this.ly = 0; this.mv = null; this.fin = null; this.hop = 0; this.fl = 0; this.fw = 0; this.trail = 0; this.glow = 0; this.calm = 0; }
   // a linked move has begun: he performs it instead of swinging the plain way
@@ -69,7 +68,7 @@ export class HunterAnim {
     switch (p.state) {
       case 'atk': return seq(C.l[p.combo], W.combo[p.combo]); case 'heavy': return seq(C.h, W.heavy); case 'cres': return seq(C.c, { hit: .24, next: .45 });
       case 'guard': return p.guardT > 5 ? [P0.parry, 40] : [P0.guard, 34]; case 'dodge': return [p.back ? P0.dodgeB : P0.dodgeF, 30];
-      case 'hurt': return [P0.hurt, 26]; case 'heal': return [P0.heal, 14]; case 'rift': return [P0.rift, 40]; case 'star': { const X = PD.star, k = (p.t - X.first) / X.gap; if (p.t > X.end - .02) return [P0.slam, 55]; if (p.t > X.dive - .03) return [P0.dive, 45]; if (p.t > X.rise) return [P0.leapUp, 26]; const c = C.l[Math.max(0, Math.floor(k)) % C.l.length]; return [k < 0 ? P0.rift : c[1], 60]; } case 'ignite': return [P0.burst, 28]; case 'dead': return [P0.dead, 6]; case 'grasp': return [P0.grasp, 26]; case 'clash': return [P0.clash, 22];
+      case 'hurt': return [P0.hurt, 26]; case 'heal': return [P0.heal, 14]; case 'rift': return [P0.rift, 40]; case 'star': { const X = PD.star, k = (p.t - X.first) / X.gap; if (p.t > X.end - .02) return [P0.slam, 55]; if (p.t > X.dive - .03) return [P0.dive, 45]; if (p.t > X.rise) return [P0.leapUp, 26]; const c = C.l[Math.max(0, Math.floor(k)) % C.l.length]; return [k < 0 ? P0.rift : c[1], 60]; } case 'ignite': return [P0.burst, 28]; case 'dead': return [P0.dead, 6]; case 'clash': return [P0.clash, 22];
       case 'exec': { const t = p.t, X = PD.exec; if (t < .24) return [P0.dodgeF, 26]; for (let i = 0; i < 3; i++) if (t < X.cuts[i] + .06) { const c = C.l[i % C.l.length]; return [t < X.cuts[i] - .07 ? c[0] : c[1], 48]; } return t < X.land - .03 ? [P0.leapUp, 18] : [P0.slam, 44]; }
     } return [REST[w], 11];
   }
@@ -114,7 +113,6 @@ export class GiantAnim {
       if (r.kind === 'heavy') { o.p += .6 * e; o.r += .16 * s * e; o.drop += 1.0 * e; o.sf += .15 * f * e; o.hx += .4 * s * h; o.hy -= 2.5 * h; o.hz += 1.5 * h; o.rx += .8 * w; o.ry += .5 * w; o.rz += .7 * w; o.lx -= .9 * w; o.ly += .3 * w; o.lz += .7 * w; o.nod += .5 * h; }
       else if (r.kind === 'crescent') { o.r -= .66 * q * e; o.p += .16 * e; o.drop += .3 * e; o.ss += .55 * q * e; o.hx += 2.1 * q * h; o.hy -= .95 * h; o.rx -= .9 * q * w; o.ry += 2.0 * w; o.rz += .5 * w; o.lx -= .9 * q * w; o.ly += 2.0 * w; o.tw += .25 * q * e; o.leg += .5 * q * e; }
       else if (r.kind === 'rift') { o.y += .95 * s * e; o.p -= .24 * e; o.r += .2 * s * e; o.sf -= .25 * e; o.hx += .9 * s * h; o.hy -= .2 * h; o.hz -= .9 * h; o.rx += 1.5 * w; o.ry += 2.3 * w; o.lx -= 1.5 * w; o.ly += 2.2 * w; }
-      else if (r.kind === 'grasp') { o.p += .58 * e; o.r += .22 * s * e; o.drop += .5 * e; o.sf += .6 * e; o.hx += .5 * s * h; o.hy -= 1.3 * h; o.hz += 2.0 * h; o.rx += .1 * w; o.ry += .8 * w; o.rz += 1.8 * w; o.lx -= .1 * w; o.ly += .9 * w; o.lz += 1.8 * w; o.nod += .3 * h; }
       else { o.p -= .5 * e; o.r -= .3 * x * e + .1 * s * e; o.y += .3 * s * e; o.drop += .14 * e; o.sf -= .42 * e; o.ss += .3 * x * e; o.hx += (1.1 * x + .3 * s) * h; o.hy -= .25 * h; o.hz -= 1.5 * h; o.rx += .8 * w; o.ry += 1.5 * w; o.rz += 1.3 * w; o.lx -= .8 * w; o.ly += 1.4 * w; o.lz += 1.3 * w; o.nod -= .35 * h; } }
     return o;
   }

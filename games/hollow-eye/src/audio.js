@@ -1,7 +1,7 @@
 // Every sound is synthesised. No audio files. Hits, combos and his attacks are drawn by synth.js; menus and music are played live.
 import { BANK, RATE, render } from './synth.js'; import { WORKER } from './worker.gen.js';
 const SCALE = [0, 3, 5, 7, 10, 12, 15, 17]; // E minor pentatonic: the music is in E
-const BUS = { bossSwing: 'warn', erupt: 'warn', bolt: 'warn', handGo: 'warn', slam: 'warn', roar: 'warn', drum: 'warn', clang: 'hits', grind: 'hits', stagger: 'hits' }; for (const n of ['hit', 'hitB', 'hitM', 'hitH', 'eye', 'parry', 'block', 'dodge', 'perfect', 'hurt', 'thud', 'swing', 'swingB', 'swingM', 'swingH', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'cGrasp', 'note', 'chord', 'groan', 'odGo']) BUS[n] = 'hits';
+const BUS = { bossSwing: 'warn', erupt: 'warn', bolt: 'warn', handGo: 'warn', slam: 'warn', roar: 'warn', drum: 'warn', clang: 'hits', grind: 'hits', stagger: 'hits' }; for (const n of ['hit', 'hitB', 'hitM', 'hitH', 'punish', 'eye', 'parry', 'block', 'dodge', 'perfect', 'hurt', 'thud', 'swing', 'swingB', 'swingM', 'swingH', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'note', 'chord', 'groan', 'odGo']) BUS[n] = 'hits';
 const WARN = new Set(['chime', 'chimeLow', 'drum', 'flip', 'mark', 'ring', 'spin', 'bossSwing', 'handGo']);
 // set piece: [sound, side it comes from, seconds its arrival waits]
 export const PIECES = {
@@ -12,29 +12,18 @@ export const PIECES = {
   'parry>rift:2': ['midnight', 0, .03],
   'parry>crescent:1': ['moonbow', .9],
   'parry>crescent:2': ['warfan', -.4],
-  'parry>grasp:1': ['shackles', -.4],
-  'parry>grasp:2': ['stolen', 1],
   'light>heavy:2': ['uppercut'],
   'dodge>heavy:2': ['timber'],
   'rift>heavy:1': ['skyfist'],
   'rift>heavy:2': ['pistons'],
   'crescent>heavy:2': ['pendulum', .9],
-  'grasp>heavy:1': ['flail', .6],
   'overdrive>heavy:1': ['monolith'],
   'heavy>rift:1': ['maw', 0, .06],
   'heavy>crescent:1': ['geode'],
-  'heavy>grasp:1': ['gravehand', 0, .05],
   'light>crescent:2': ['firewheel', 1],
-  'grasp>crescent:2': ['scissors'],
   'overdrive>crescent:2': ['waterspout'],
   'crescent>rift:2': ['flock'],
-  'crescent>grasp:2': ['staple', 0, .03],
   'dodge>rift:1': ['crossing'],
-  'grasp>rift:2': ['insideout'],
-  'rift>grasp:1': ['well', 0, .06],
-  'light>grasp:2': ['cage'],
-  'grasp>light:2': ['fuse', .8],
-  'overdrive>grasp:2': ['leviathan', -.7, .05],
   'rift>light:1': ['firebird', .8],
   'rift>light:2': ['kaleidoscope'],
   'light>rift:1': ['zipper', -.5],
@@ -67,7 +56,7 @@ export class Audio {
   now() { return this.clock ? this.clock() : this.ctx.currentTime; }
   // Draw every take in a background thread. If the browser will not give us one, a few at a time here instead
   prepare() {
-    if (this.raw) return; this.raw = {}; const first = ['hit', 'hitB', 'hitM', 'swing', 'swingB', 'swingM', 'swingH', 'dodge', 'parry', 'block', 'hurt', 'hitH', 'eye', 'bossSwing', 'slam', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'cGrasp', 'note'], q = [], names = [...first, ...Object.keys(BANK).filter(n => !first.includes(n))];
+    if (this.raw) return; this.raw = {}; const first = ['hit', 'hitB', 'hitM', 'swing', 'swingB', 'swingM', 'swingH', 'dodge', 'parry', 'block', 'hurt', 'hitH', 'punish', 'eye', 'bossSwing', 'slam', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'note'], q = [], names = [...first, ...Object.keys(BANK).filter(n => !first.includes(n))];
     for (let v = 0; v < 4; v++) for (const n of names) if (v < BANK[n][2]) q.push([n, v]);
     const go = () => { if (q.length) this.take(...q.shift()); if (q.length) setTimeout(go, 30); else this.ready = true; }; let alive = false, slow = false; const here = () => { if (!slow && !alive) { slow = true; go(); } };
     try { const w = new Worker(URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' }))); w.onerror = here; w.onmessage = e => { alive = true; if (!e.data) { this.ready = true; w.terminate(); return; } const [n, v, x] = e.data; this.raw[n + v] ||= this.wrap(x); }; w.postMessage(q); setTimeout(here, 4000); } catch (e) { here(); }
@@ -93,7 +82,7 @@ export class Audio {
   impact({ from, to, q, tier }, piece) {
     if (!this.ok || !this.on) return; const heavy = to === 'heavy', t = this.now();
     this.duck(heavy ? .38 : .58, heavy ? .2 : .11); this.say('c' + to[0].toUpperCase() + to.slice(1), { g: tier === 2 ? 1.15 : 1, pan: 0 });
-    if (!piece) { const F = { heavy: ['stone', .4], rift: ['fold', .6], crescent: ['wash', .45], grasp: ['ink', .6], parry: ['alloy', .6], overdrive: ['bolt', .3], dodge: null, light: null }[from]; if (F) this.say(F[0], { g: F[1], at: .012 }); }
+    if (!piece) { const F = { heavy: ['stone', .4], rift: ['fold', .6], crescent: ['wash', .45], parry: ['alloy', .6], overdrive: ['bolt', .3], dodge: null, light: null }[from]; if (F) this.say(F[0], { g: F[1], at: .012 }); }
     this.row = t - (this.rowT ?? -9) < 2.6 ? Math.min(7, this.row + 1) : 0; this.rowT = t; const f = Math.pow(2, SCALE[this.row] / 12); this.say('note', { rate: f, g: .8 + this.row * .05, at: .008, fix: 1, pan: 0, gap: 0 }); if (q === 2) this.say('note', { rate: f * 3, g: .55, at: .05, fix: 1, gap: 0 });
   }
   // a set piece: its arrival, then (from the blow itself) its own hit

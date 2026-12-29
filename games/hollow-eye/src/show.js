@@ -1,6 +1,5 @@
 // Draws the combo web. One big shape at a time: a new one sweeps the last one away.
 import { THREE, U, V, TEX, clamp, lerp, ease, outC, NOISE, patch, rnd } from './gfx.js';
-import { makeGrasp } from './models.js';
 import { FINISHERS, NAMES } from './combos.js'; import { PIECE_MASS } from './pieces.js'; import { makeMatter } from './matter.js'; import { makeScenes } from './scenes.js';
 const { Mesh, Group } = THREE, R = Math.random, TAU = 6.2832, UP = V(0, 1, 0);
 const inC = x => x * x * x;
@@ -27,9 +26,6 @@ export function makeShow({ scene, cam, fx, audio, kick, ghosts, P, B, BA, S, C, 
   // from: start point, to: where the tip lands, hover then fly
   const sword = (from, to, sz, hover, fly, stay, L, hit) => { const m = swP(), A = from.clone(), T = to.clone(), d = T.clone().sub(A).normalize(); m.quaternion.setFromUnitVectors(dn, d); m.rotateY(R() * .6 + (Math.abs(d.y) > .7 ? C.yaw : 0)); let done = false; run(m, hover + fly + stay, (t, k) => { const e = clamp((t - hover) / fly), f = clamp((t - hover - fly - stay + .22) / .22), g = outC(t / .12); if (e >= 1 && !done) { done = true; hit && hit(); } m.position.copy(A).lerp(T, e * e); if (t < hover) m.position.addScaledVector(d, -.35 * ease(t / hover)); const S1 = sz * (.4 + .6 * g); m.scale.set(S1 * (1 - f), S1, S1 * (1 - f)); paint(m, L.c, L.hot * (1.25 + (1 - g) * 1.2), k * (1 - f * f)); m.position.y += f * .6; }); };
   const clear = (i, n) => Math.atan2(tc.z, tc.x) + .75 + i / (n - 1) * (TAU - 1.5); // never between you and his eye
-  // ---- ink arms from the floor
-  const arP = pool(5, () => makeGrasp());
-  const arm = (from, to, arch, life, d, L, up, w = 1.5) => later(d, () => { const g = arP(), A = from.clone(), T = to.clone(); g.w = w; run(g, life, (t, k) => { const e = Math.min(outC(t / .14), 1 - ease((t - life + .2) / .2)) * k; if (up) up(t, T); g.visible = e > .02; if (g.visible) g.set(A, T, e, arch, U.time.value, clamp((t - .12) / .08)); }); });
   // ---- small shared finish: a ring, a few sparks
   const pop = (L, s, v = 0) => { const q = at(0, v, 1.3); fx.shock(q, 1.1 + s * 1.7, L.n, .26, cam.quaternion, 1.15); fx.embers(q, Math.round(6 + s * 7), L.em, 1.6 + s); S.bossF = Math.min(.5, S.bossF + .14 * s); };
   const floor = (L, r) => fx.shock(V(c0.x, .07, c0.z), r, L.n, .4, null, 1.1);
@@ -48,7 +44,6 @@ export function makeShow({ scene, cam, fx, audio, kick, ghosts, P, B, BA, S, C, 
     sun(L, v, s) { const m = suP(), b = sim().b; audio.build('finSunIn'); run(m, FT + .3, (t, k) => { const e = outC(t / .4), q = inC(clamp((t - FT + .2) / .2)), f = clamp((t - FT) / .3), r = 6.6 * s; m.position.set(b.x, lerp(6.2, 3, q), b.z).addScaledVector(tc, lerp(-2.6, 1.6, q)); m.quaternion.copy(cam.quaternion); if (v) m.rotateZ(t * 2); m.scale.setScalar(Math.max(.01, lerp(r * e, .5, q) * (1 + f * 3))); m.material.uniforms.a.value = k * (1 - f); m.material.uniforms.c.value.copy(L.c).multiplyScalar(L.hot * 1.3); m.material.uniforms.h.value.copy(L.h); }); for (let i = 0; i < 14; i++) later(.1 + i * .035, () => { const a = R() * TAU, q = at(Math.cos(a) * 5, Math.sin(a) * 4, 1); fx.p(q.x, q.y, q.z, (c0.x - q.x) * 2.2, (c0.y - q.y) * 2.2, (c0.z - q.z) * 2.2, .1, L.em, .45, { g: 0, drag: 0, hot: 1.6 }); }); },
     horizon(L, v) { audio.build('finHorizonIn'); X.split.ang = v ? .5 : -.06; const h = hero; run(clock(), FT + .34, (t, k) => { X.split.w = k * (t < FT ? outC(t / .3) : 1 - clamp((t - FT) / .34)); X.split.a = t < FT ? 0 : .05 * (1 - ease((t - FT) / .3)); X.split.c = L; X.split.g = outC(t / .32); }); },
     wing(L, v, s) { audio.build('finWingIn'); wing(-1, L, s, FT); if (v) wing(1, L, s, FT); },
-    hands(L, v, s) { const b = sim().b; audio.build('finHandsIn'); for (let i = 0; i < 5; i++) { const a = C.yaw + Math.PI + [-1.0, 1.05, -1.75, 1.8, 3.1][i], r = v ? 4.6 : 3.5; arm(V(b.x + Math.sin(a) * r, -.4, b.z + Math.cos(a) * r), V(b.x + Math.sin(a) * .75, 1.7 + i * .85, b.z + Math.cos(a) * .75), v ? 3.4 : 2.4, FT + .42, i * .07, L, (t, T) => { const q = t + i * .07 - FT + .1; if (q > 0) T.y = Math.max(.7, T.y - D * 14 * clamp(q * 9)); }, 2.5); } floor(L, 5); },
   };
 
   // ---- director
@@ -65,36 +60,25 @@ export function makeShow({ scene, cam, fx, audio, kick, ghosts, P, B, BA, S, C, 
     'heavy>light'         : [1.132, 0.991, 1.035, 1.239, 1.016, 1.073],
     'rift>light'          : [1.019, 0.816, 0.886, 1.119, 0.985, 0.969],
     'crescent>light'      : [0.988, 0.981, 0.971, 1.139, 1.089, 1.09],
-    'grasp>light'         : [1.104, 1.103, 1.165, 1.237, 1.202, 1.232],
     'overdrive>light'     : [0.981, 1.202, 0.975, 1.024, 1.481, 1.088],
     'light>heavy'         : [1.453, 1.054, 0.895, 1.449, 1.052, 0.855],
     'dodge>heavy'         : [1.391, 1.019, 0.906, 1.302, 1.032, 0.907],
     'parry>heavy'         : [1.212, 0.838, 0.971, 1.263, 0.897, 1.226],
     'rift>heavy'          : [0.978, 0.887, 0.966, 1.017, 0.934, 1.02],
     'crescent>heavy'      : [1.099, 0.892, 0.862, 1.165, 0.957, 1.113],
-    'grasp>heavy'         : [0.994, 0.986, 1.002, 1.043, 1.011, 1.026],
     'overdrive>heavy'     : [1.305, 0.958, 1.003, 1.433, 0.954, 1.043],
     'light>rift'          : [0.985, 0.969, 1.14, 1.046, 1.036, 1.312],
     'heavy>rift'          : [1.022, 0.709, 0.864, 1.071, 0.785, 0.921],
     'dodge>rift'          : [0.987, 0.697, 0.658, 1.066, 0.755, 0.736],
     'parry>rift'          : [1.023, 0.765, 0.75, 1.254, 1.002, 0.888],
     'crescent>rift'       : [0.884, 0.819, 0.856, 1.003, 0.894, 0.941],
-    'grasp>rift'          : [0.904, 0.753, 0.909, 0.955, 0.811, 1.002],
     'overdrive>rift'      : [1.001, 0.816, 0.818, 1.07, 0.852, 0.901],
     'light>crescent'      : [1.002, 0.988, 1.182, 1.252, 1.185, 1.331],
     'heavy>crescent'      : [1.019, 0.969, 1.008, 1.146, 1.261, 1.187],
     'dodge>crescent'      : [0.922, 0.808, 0.805, 1.191, 0.929, 1.033],
     'parry>crescent'      : [1.041, 0.932, 0.99, 1.269, 1.176, 1.323],
     'rift>crescent'       : [0.768, 0.893, 0.835, 0.985, 1.192, 0.958],
-    'grasp>crescent'      : [1.189, 0.874, 0.879, 1.44, 1.032, 0.965],
     'overdrive>crescent'  : [0.966, 0.957, 0.867, 1.225, 1.05, 1.094],
-    'light>grasp'         : [1.331, 1.185, 1.323, 1.261, 1.207, 1.45],
-    'heavy>grasp'         : [1.053, 1.219, 1.037, 1.075, 1.15, 1.082],
-    'dodge>grasp'         : [1.224, 1.022, 0.886, 1.249, 1.085, 0.935],
-    'parry>grasp'         : [1.217, 1.001, 1.039, 1.36, 1.104, 1.408],
-    'rift>grasp'          : [1.05, 0.796, 1.175, 1.083, 0.859, 1.346],
-    'crescent>grasp'      : [1.149, 0.959, 1.035, 1.396, 1.014, 1.102],
-    'overdrive>grasp'     : [0.998, 1.01, 1.037, 1.061, 1.038, 1.098],
   };
   const palette=lk=>{
     const L=pal(lk.q,od()||lk.from==='overdrive'),m=mass[lk.id];
@@ -141,7 +125,7 @@ export function makeShow({ scene, cam, fx, audio, kick, ghosts, P, B, BA, S, C, 
   X.fin = lk => { M.kind=lk.to; M.amp=1; frame(); BA.react(lk.to,-tc.x,-tc.z,.4); if (hero) sweep(); const [k] = FINISHERS[lk.to], n = uses[k] = (uses[k] ?? -1) + 1; hero = { t: 0, lk, fin: k }; FIN[k](pal(lk.q, od()), n % 2, [1, 1.05, 1.12][lk.q]); audio.duck(.45, .8); };
   // the open tear strikes again, a moment after you do
   X.echo = (pt, blue) => { const L = pal(0, blue); frame(); const a = Math.random() < .5 ? .8 : -.8; Z.tear(pt, a, 1.5, L, { hold: .06, w: .9 }); audio.say('riftCut', { g: .55, rate: 1.25 }); BA.jolt = Math.max(BA.jolt, .7); kick(Math.sign(a), .2, 0, 2.5); };
-  X.finHit = lk => { const L = pal(lk.q, od()), k = FINISHERS[lk.to][0]; frame(); { const d=lk.to==='crescent'?rt:tc, k=lk.to==='crescent'?1:-1; BA.react(lk.to,d.x*k,d.z*k,1.75); X.impact(.09,L.c); X.roll(lk.to==='crescent'?-1.7:1.2); } audio.finish({ swords: 'finSwords', sun: 'finSun', horizon: 'finHorizon', wing: 'finWing', hands: 'finHands' }[k]); audio.groan(1.3); kick(k === 'wing' ? 1 : 0, k === 'horizon' ? .3 : -1, 0, 14); C.zoom = .55; if (k !== 'horizon') { floor(L, 7.5); fx.shards(at(0, .2, 1), k === 'sun' ? 26 : 14, L.list); } pop(L, 1.7); if (lk.q === 2) X.flash(.12, 0xfff4dc); };
+  X.finHit = lk => { const L = pal(lk.q, od()), k = FINISHERS[lk.to][0]; frame(); { const d=lk.to==='crescent'?rt:tc, k=lk.to==='crescent'?1:-1; BA.react(lk.to,d.x*k,d.z*k,1.75); X.impact(.09,L.c); X.roll(lk.to==='crescent'?-1.7:1.2); } audio.finish({ swords: 'finSwords', sun: 'finSun', horizon: 'finHorizon', wing: 'finWing' }[k]); audio.groan(1.3); kick(k === 'wing' ? 1 : 0, k === 'horizon' ? .3 : -1, 0, 14); C.zoom = .55; if (k !== 'horizon') { floor(L, 7.5); fx.shards(at(0, .2, 1), k === 'sun' ? 26 : 14, L.list); } pop(L, 1.7); if (lk.q === 2) X.flash(.12, 0xfff4dc); };
   X.tuck = () => gather>0 || (hero && !hero.fin && hero.t<.69);
   X.busy = () => !!hero && (hero.fin ? hero.t < FT + .3 : hero.t < .72); X.want = () => hero && hero.fin && hero.t < FT + .05 ? (hero.fin === 'horizon' ? .62 : .42) * clamp(hero.t / .2) : 0;
   X.sweep = () => { if (hero) sweep(); hero = null; X.split.w = X.split.a = 0; };

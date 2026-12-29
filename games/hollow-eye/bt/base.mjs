@@ -1,6 +1,6 @@
-import { many } from './human.mjs'; import { mashFight, MIX } from './masher.mjs'; const N = +process.env.N || 240, lv = { str: 1, vit: 1, foc: 1, arm: 1 }, av = (R, f) => R.reduce((a, r) => a + f(r), 0) / R.length;
+import { many } from './human.mjs'; import { mashFight, MIX } from './masher.mjs'; const N = +process.env.N || 240, lv = { str: 1, vit: 1, foc: 1 }, av = (R, f) => R.reduce((a, r) => a + f(r), 0) / R.length;
 const only = (process.argv[2] || 'mash,human,wep').split(',');
 if (only.includes('mash')) for (const m in MIX) { const R = Array.from({ length: N }, (_, i) => mashFight(m, {}, i + 1)); console.log(('mash ' + m).padEnd(15), 'win', (av(R, r => r.win) * 100).toFixed(1) + '%', 'boss left', (av(R, r => r.left) * 100).toFixed(0) + '%', av(R, r => r.t).toFixed(0) + 's', 'links/min', (av(R, r => r.n) / av(R, r => r.t) * 60).toFixed(0), 'distinct', av(R, r => Object.keys(r.links).length).toFixed(1), 'finishers', av(R, r => r.fin).toFixed(1)); }
-const H = { links: .6, use: ['s4', 's1', 's2'] };
+const H = { links: .6, use: ['s1', 's2'] };
 if (only.includes('human')) console.log('human sword   ', [.2, .4, .6, .8, 1].map(q => { const R = many(N, q, H, lv); return `${q}: ${(av(R, r => r.win) * 100).toFixed(0)}% ${av(R, r => r.t).toFixed(0)}s left${(av(R, r => r.left) * 100).toFixed(0)}`; }).join(' | '));
 if (only.includes('wep')) for (const w of ['blades', 'hammer']) console.log('human ' + w.padEnd(8), [.4, .8].map(q => { const R = many(N, q, H, { ...lv, weapon: w }); return `${q}: ${(av(R, r => r.win) * 100).toFixed(0)}% ${av(R, r => r.t).toFixed(0)}s`; }).join(' | '));

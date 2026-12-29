@@ -1,4 +1,4 @@
-// The thirty new links. Coordinates are right / height / towards camera, in arena units.
+// Combo links. Coordinates are right / height / towards camera, in arena units.
 // The sim owns the first contact. Follow-through here is entirely visual.
 import { clamp, ease, outC } from './gfx.js';
 import { makePieces } from './pieces.js';
@@ -7,7 +7,7 @@ export function makeLinks(env){
   const {X,at,M,sv,sim,later,audio,kick,fx,smoke,scorch,puddle,tear,moon,face,flame,wave}=env;
   // Every cast is thrown left- or right-handed at random. All helpers below work in mirrored space.
   let mir=1;
-  const S0=env.materials,rock=(A,B,w,h,ang,T,L,fl=0,sp=1)=>S0.rock(A,B,w,h,ang*mir,T,L,fl*mir,sp*mir),ink=(A,B,C,D,w,T,L,pull=0)=>S0.ink(A,B,C,D,w,T,L,pull*mir),shard=(A,B,w,h,T,L,dr=.22)=>S0.shard(A,B,w,h,T,L,dr*mir);
+  const S0=env.materials,rock=(A,B,w,h,ang,T,L,fl=0,sp=1)=>S0.rock(A,B,w,h,ang*mir,T,L,fl*mir,sp*mir),shard=(A,B,w,h,T,L,dr=.22)=>S0.shard(A,B,w,h,T,L,dr*mir);
   const P=(x,y,z=.85)=>at(x*mir,y-3,z);
   const v3=(x,y,z)=>X.rt.clone().multiplyScalar(x*mir).addScaledVector(X.tc,z).setY(y);
   const pieces=makePieces(env);
@@ -21,14 +21,9 @@ export function makeLinks(env){
     const prime=from==='overdrive'||sim().p.od>0;
     const hot=L.c, cold=prime?ice:[0xe5e6ee,0xaaaabb,0xfff5d9];
     const drop=(p,x,y,n=9)=>M.gush('water',p,n,v3(x,y,.25),1.9,6,.16,.36,.68,cold,{g:14,d:.65,st:1.1,tag:1});
-    const tar=(p,x,y,n=10)=>M.gush('ink',p,n,v3(x,y,.27),2.1,6,.21,.5,.63,hot,{g:12,d:1,st:1.18,tag:1,box:.32});
     const fire=(p,x,y,n=11,r=1)=>M.gush('fire',p,n,v3(x,y,.28),2,8,.41*r,.96*r,.68,hot,{g:-1.2,d:2.6,st:1.15,tag:1,box:.41});
     const cinder=(p,x=0)=>{fire(p,x,.46);fx.embers(p,sv.reduced?4:10,L.em,2.8)};
     const rip=(x,y,a,len,T=.29,width=1,z=.96)=>tear(P(x,y,z),a*mir,len*1.12,L,{hold:T,fire:0,w:width*1.07});
-    const root=(x,y=3,h=5,r=.49,z=.8,T=.17)=>ink(P(x,.04,z),P(x*1.32,h,z-.8),P(x*.46,h+.68,z+.6),P(0,y,z),r*s*1.22,T,L,-x*.36);
-    const coiling=(x,y,T=.18,w=.55)=>{
-      ink(P(x,y-2.2,.48),P(x*1.31,y+2.25,1.4),P(-x*.94,y+2.56,1.52),P(-x*.15,y-.71,.12),w*s*1.17,T,L,x*.42);
-    };
     const splinter=(x,y,w=.24,t=.14,z=1)=>shard(P(x,y,z),P(x*.12,2.95+(y-3)*.13,.66),w*1.62,Math.hypot(x,y-3)*.97,t,L,-x*.36);
     const feathers=(x,y,k=3)=>{
       for(let i=0;i<(sv.reduced?2:k);i++){
@@ -73,7 +68,7 @@ export function makeLinks(env){
     // One short accent, aligned with the moving mass instead of replaying the attack.
     function beat(T,x,y,voice,then){
       later(T,()=>{
-        const dir=v3(x,0,-.63).normalize(),power=to==='heavy'?1.16:to==='grasp'?.94:.85;
+        const dir=v3(x,0,-.63).normalize(),power=to==='heavy'?1.16:.85;
         M.push(dir.x,dir.z,3.45*power*s);
         M.glow(P(.42*x,2.8,1.86),hot,24*power*s,6.2);
         kick(dir.x*.68,y,dir.z*.57,6.4*power);
@@ -84,7 +79,6 @@ export function makeLinks(env){
     // Keep residue near the ground. It may outlive the foreground.
     const ash=(x,r=1.56)=>{const p=P(x,.24);scorch(p.x,p.z,r,L,1.65);smoke(p,4,.73,.87)};
     const poolAt=(x,r=1.6)=>{const p=P(x,.17);puddle(p.x,p.z,r,1.42)};
-    const stain=(x,r=1.55)=>{const p=P(x,.16);scorch(p.x,p.z,r,L,1.84);tar(p,x*.25,.32,5)};
     const gravel=(p=low,sign=d)=>{M.chips(p,10,v3(.55*sign,.2,.46),6.1,hot);smoke(p,4,.62,.9)};
     const glints=(p)=>{M.chips(p,8,v3(-d,.3,.15),6,hot);fx.embers(p,sv.reduced?3:8,L.hn,2.5)};
     // The other two rotations change the path through the target and the silhouette.
@@ -101,8 +95,6 @@ export function makeLinks(env){
         const a=6.283*i/n;
         shard(P(.46*Math.cos(a),2.86+.31*Math.sin(a)),P(3.68*Math.cos(a),2.86+2.31*Math.sin(a),1.18),.41,2.32,.242,L,.83*Math.cos(a));
       }};
-      const fromSky=(x,y=2.96,w=.59)=>ink(P(x,5.4,.83),P(x*1.4,4.5,2),P(x*.72,1.08,1.16),P(0,y,1.1),w,.208,L,-x*.37);
-      const claw=(x,h=4.3,w=.62)=>ink(P(x,h,.54),P(x*.8,h+1.44,1.7),P(x*.21,.22,2.2),P(-x*.18,3.45,.38),w,.177,L,x*.24);
       const crash=(x,y,r,t=.178,side=-Math.sign(x)||1)=>rock(P(x,y,1.07),P(x*.39,2.66,.78),r,2.6*r,side*.64,t,L,-side*3.3,side);
       const fang=(x,y=3.3,sz=.96)=>pillar(x,y,sz,-.21*x,.84,.18);
       const flare=(x,y,dx,dy,n=10)=>fire(P(x,y,1.03),dx,dy,n,1.34);
@@ -111,11 +103,11 @@ export function makeLinks(env){
       const scoop=(r=2.25)=>arc(0,.26,.2,3.79,r,1.57,1.54);
       const flameFan=()=>both(x=>{flare(.5*x,2.5,x,.53);later(.13,()=>flare(2.46*x,3.51,.58*x,-.66,6))});
       const crown=()=>{for(let i=-2;i<=2;i++) later((i+2)*.034,()=>fang(i*1.47,4.77-Math.abs(i)*.96,.9))};
-      let voice=({heavy:'stone',light:'flare',grasp:'snap',rift:'fold',crescent:'wash'})[to],strike=.187;
+      let voice=({heavy:'stone',light:'flare',rift:'fold',crescent:'wash'})[to],strike=.187;
       const piece=pieces[id+':'+v];
       if(piece){
         audio.arrive(id+':'+v,mir);
-        const o=piece({L,s,v,P,v3,mir,both,rock,ink,shard,surf,rip,root,coiling,pillar,crash,fang,fire,flare,tar,drop,swing,cinder,gravel,glints,ash,poolAt,stain,mid,low,later:(t,f)=>later(t,f),hot,cold,moonAt,relic:S0.relic,curl:S0.curl,place,pane:(q,r,T,a)=>env.pane(q,r,T,L,a)})||{};
+        const o=piece({L,s,v,P,v3,mir,both,rock,shard,surf,rip,pillar,crash,fang,fire,flare,drop,swing,cinder,gravel,glints,ash,poolAt,mid,low,later:(t,f)=>later(t,f),hot,cold,moonAt,relic:S0.relic,curl:S0.curl,place,pane:(q,r,T,a)=>env.pane(q,r,T,L,a)})||{};
         if(o.strike)strike=o.strike;if('voice' in o)voice=o.voice;if(o.after)o.quiet=1;
         beat(strike,o.dir??d,o.up??(to==='heavy'?-.81:.3),null,()=>{audio.land(id+':'+v,mir);if(o.after)o.after()});
       }else switch(id){
@@ -127,10 +119,6 @@ export function makeLinks(env){
           if(last){crash(-4.6,4.6,1.41);swing(1,1.13);flare(0,3,1,.22,15)}
           else{crown();flare(0,.45,0,1,14)}
           voice='stone';break;
-        case 'grasp>light':
-          if(last){both(x=>fromSky(x*3.19,3.31,.54));flare(0,1.3,0,1,13)}
-          else{claw(-4.85,3.94,.81);swing(-1,.26,1.54);flare(-1.95,2.94,.91,-.61)}
-          voice='snap';break;
         case 'overdrive>light':
           if(last){for(let i=0;i<3;i++)later(.079*i,()=>{swing(i===1?-1:1,1.16-i*.5,1.19);flare(2.64*(i-1),4.26,.16,-.87,7)})}
           else{both(x=>flare(x*1.5,.46,-x*.23,1.25,13));swing(-1,1.49,1.55)}
@@ -155,10 +143,6 @@ export function makeLinks(env){
           if(last){twinSlash();crash(0,5.52,1.51)}
           else{arc(-4,1.83,3.22,3.82,2.03,.1,1.78);for(let i=0;i<3;i++)later(.046*i,()=>fang(1+i,4.96-i*.71,1))}
           break;
-        case 'grasp>heavy':
-          if(last){coiling(-4.57,2.28,.21,.75);crash(4.84,5.18,1.37)}
-          else{both(x=>fromSky(x*3.13,1.52,.56));fang(0,5.35,1.4)}
-          break;
         case 'overdrive>heavy':
           if(last){crash(0,5.02,1.85);later(.124,flameFan)}
           else{crown();both(x=>flare(x*2.41,.87,-x*.14,.77,6))}
@@ -179,10 +163,6 @@ export function makeLinks(env){
           if(last){rip(0,1.91,.03,3.64,.36,.94);later(.122,scoop.bind(null,2.38))}
           else{both(x=>rip(x*3.35,3.01,x*1.27,2.46,.31,.97));fall(.85,2.19)}
           voice='wash';break;
-        case 'grasp>rift':
-          if(last){rip(0,4.49,.14,3.65,.28,.96,-.23);coiling(3.55,2.34,.25,.69)}
-          else{rip(-1.82,2.91,1.33,3.38,.36,1.22);root(4.33,3.47,5.44,.69)}
-          voice='snap';break;
         case 'overdrive>rift':
           if(last){for(let i=0;i<3;i++)later(.061*i,()=>rip(i-1,1.35+i*1.51,.16,3.26,.29,.61))}
           else{rip(0,3.04,-.54,4.11,.36,1.25);later(.142,flameFan)}
@@ -203,54 +183,20 @@ export function makeLinks(env){
           if(last){twinSlash();rain(4,3.12)}
           else{sunburst(8);scoop(2.41)}
           voice='alloy';break;
-        case 'grasp>crescent':
-          if(last){scoop(2.63);both(x=>fromSky(x*3.83,3,.52))}
-          else{claw(-4.12,3.34,.73);later(.092,()=>arc(4.2,1.75,-3.82,3.77,2.4,3.02,1.21))}
-          break;
         case 'overdrive>crescent':
           if(last){wave(0,.023,1,L,.23);fall(-2,2.1)}
           else{both(x=>wave(x*mir,.044,.74,L,.27));scoop(1.91)}
           voice=null;break;
-        case 'light>grasp':
-          if(last){both(x=>claw(4.3*x,3.38,.64));flare(.18,.95,0,.97,9)}
-          else{fromSky(-2.84,1.63,.81);swing(1,1.35,1.36);flare(0,2,1,.07,9)}
-          break;
-        case 'heavy>grasp':
-          if(last){coiling(4.19,2.74,.23,.67);both(x=>fang(x*2.54,2.86,.86))}
-          else{fromSky(-3.89,2.51,.75);crash(3.76,4.71,1.37)}
-          voice='stone';break;
-        case 'dodge>grasp':
-          if(last){both(x=>root(4.16*x,3.7,5.67,.64));tar(mid,0,1.12,13)}
-          else{coiling(-4.88,2.84,.19,.78);claw(2.31,2.26,.49)}
-          break;
-        case 'parry>grasp':
-          if(last){both(x=>claw(4*x,2.81,.49));sunburst(6)}
-          else{rain(5);fromSky(-3.98,3.1,.79)}
-          voice='alloy';break;
-        case 'rift>grasp':
-          if(last){both(x=>{rip(x*3.29,2.85,x*1.4,2.29,.32,.87,-.48);claw(x*3.11,3.33,.52)})}
-          else{rip(0,1.12,-.02,3.65,.32,1);root(-3.89,3.18,6.56,.71)}
-          break;
-        case 'crescent>grasp':
-          if(last){both(x=>fromSky(x*3.78,3.17,.51));fall(.34,2.33)}
-          else{coiling(4.24,2.63,.22,.63);scoop(2.33)}
-          voice='wash';break;
-        case 'overdrive>grasp':
-          if(last){for(let i=-1;i<=1;i++)later(.057*(i+1),()=>fromSky(i*3.46,1.62+i*.56,.67))}
-          else{both(x=>root(x*4.57,2.48,5.84,.59));flare(0,2.69,0,1,9)}
-          break;
         default:throw new Error('Unknown combo '+id);
       }
       if(voice&&!piece)beat(strike,d,to==='heavy'?-.81:last?.43:-.24,voice,()=>{
-        if(from==='grasp'||to==='grasp')both(x=>tar(mid,x,.33,7));
-        else if(from==='crescent'||to==='crescent')both(x=>drop(mid,x,.22,7));
+        if(from==='crescent'||to==='crescent')both(x=>drop(mid,x,.22,7));
         else if(from==='heavy'||to==='heavy')gravel();
         else if(from==='parry')glints(mid);
         else cinder(mid,d);
       });
       later(.49,()=>{
-        if(to==='grasp'||from==='grasp')stain(d,2.35);
-        else if(to==='crescent'||from==='crescent')poolAt(-d,2.18);
+        if(to==='crescent'||from==='crescent')poolAt(-d,2.18);
         else ash(-d,2.18);
       });
       return;
@@ -265,10 +211,6 @@ export function makeLinks(env){
         both(x=>ridge(x,2.57));swing(d,.32);
         for(let i=0;i<(3);i++)later(.05+i*.046,()=>fire(P((i-(1))*1.13*d,.41),.14*d,.98,6,1.26));
         beat(.14,d,.58,'stone',()=>gravel(mid));later(.36,()=>ash(.41*d,2.55));break;
-      case 'grasp>light': // Cut the Cord: a taut loop bursts apart at two burning ends.
-        coiling(d*3.18,2.9,.115,.72);
-        swing(-d,1.03);beat(.125,d,.16,'snap',()=>both(x=>{tar(mid,x,.15,6);fire(P(.55*x,2.96),x,.16,8)}));
-        later(.3,()=>both(x=>ash(2.1*x,1.14)));break;
       case 'overdrive>light': // First Light: a blue phoenix opens from the blade.
         swing(d,.97,1.33);both(x=>{for(let i=0;i<(3);i++)later(.04*i,()=>fire(P(x*(.58+i*.82),2.18+i*.54),x,.68,5,1.2))});
         beat(.11,d,.34,'flare',()=>fire(mid,0,.94,10,1.34));later(.33,()=>ash(0,2.1));break;
@@ -294,9 +236,6 @@ export function makeLinks(env){
         fall(1.62*d,2.05);both(x=>ridge(x*1.36,3.05));
         beat(.176,-d,-.76,'stone',()=>both(x=>drop(P(0,1.32),x,.74)));
         later(.32,()=>poolAt(0,2.44));break;
-      case 'grasp>heavy': // Break the Floor: ink pries up slabs then pulls them apart.
-        both(x=>{root(2.69*x,1.38,3.61,.53);rock(P(1.21*x,.06),P(1.12*x,1.96,.5),.99,3.5,x*.75,.18,L,x*2.93,x)});
-        beat(.185,d,-.8,'stone',()=>{tar(mid,-d,-.42);gravel()});later(.34,()=>stain(0,2.3));break;
       case 'overdrive>heavy': // Skyfall: a blue rockslide travels across his shoulders.
         for(let i=-1;i<=1;i++)later(.055*(i+1),()=>{meteor(d*(i*3.36+.65),4.8,1.09,.13);fire(P(d*(i*2.56+1),4.3),-d*.44,-1,4)});
         beat(.205,-d,-.83,'stone',()=>both(x=>gravel(low,x)));later(.43,()=>ash(0,2.32));break;
@@ -319,10 +258,6 @@ export function makeLinks(env){
         rip(-d*1.17,2.79,1.04*d,3.12,.33,1.28,.36);
         later(.074,()=>sideMoon(-d,2.51,1.83,.127));
         beat(.199,d,.26,'wash',()=>drop(mid,d,.35,15));later(.4,()=>poolAt(1.8*d));break;
-      case 'grasp>rift': // Slingshot: the stretched ink snaps back into the cut.
-        both(x=>ink(P(3.96*x,4.25),P(3.27*x,1),P(1.48*x,1.04,1.83),mid,.55,.141,L,x*1.63));
-        later(.064,()=>rip(0,2.9,d*.71,2.98,.26,1.08,1.35));
-        beat(.152,-d,.26,'snap',()=>both(x=>tar(mid,x,.58,7)));later(.39,()=>stain(-d));break;
       case 'overdrive>rift': // Blue Shift: three exposures of the same rip.
         for(let i=-1;i<=1;i++)later(.075*(i+1),()=>{rip(i*d*2.35,2.86,1.24*d,2.55,i===0?.33:.19,i===0?1.18:.56);fire(P(i*d*2.36,2.51),d,.34,5)});
         beat(.18,d,.22,'fold',()=>glints(mid));later(.41,()=>ash(1.5*d));break;
@@ -340,40 +275,10 @@ export function makeLinks(env){
       case 'parry>crescent': // White Moon: a silver shell opens to reveal a gold fan.
         fall(d*1.34,2.47);later(.081,()=>feathers(-d*4.1,3.3,4));
         beat(.189,d,-.46,'alloy',()=>{glints(mid);drop(mid,d,.1,11)});later(.43,()=>poolAt(d));break;
-      case 'grasp>crescent': // Reaper: a liquid blade on a bending ink shaft.
-        root(3.85*d,3.1,5.12,.49,.66,.19);
-        surf(P(d*3.4,3.53),P(0,3.18,1.39),P(-d*3,1.03),2.04,d>0?3.4:-.26,.172,d*1.24);
-        beat(.175,-d,-.48,'wash',()=>{tar(mid,d,.4);drop(mid,-d,.24)});later(.41,()=>stain(-d*2));break;
       case 'overdrive>crescent': // Blue Tide: a breaker rolls in after the first blade.
         sideMoon(-d,2.75,1.52,.126);drop(mid,d,.84);wave(d*mir,.012,.91*s,L,.225);
         break;
       // Ink
-      case 'light>grasp': // Hook: a burning barb dragged through him.
-        root(4.42*d,2.6,5.95,.81,1.27,.17);
-        fire(P(d*2.88,3.63),-d,.53,8);
-        beat(.162,-d,-.38,'snap',()=>{tar(mid,-d,.25);cinder(mid,d)});later(.37,()=>stain(d*1.93));break;
-      case 'heavy>grasp': // Uproot: two tar roots haul boulders out of the floor.
-        both(x=>{ink(P(.42*x,.08),P(4.73*x,.37),P(3.96*x,4.82),mid,.66,.208,L,x);
-          rock(P(2.46*x,.07),P(2.6*x,2.68),.76,1.92,-x*.63,.188,L,-x*1.88,x)});
-        beat(.208,-d,.63,'stone',()=>{tar(mid,d,.39);gravel()});later(.4,()=>stain(0,2.28));break;
-      case 'dodge>grasp': // Ambush: two claws close from the double's side.
-        for(let j=0;j<3;j++)root(d*(2.46+1.02*j),2.36+j*.54,2.56+j*1.53,.60,.73+j*.3,.125+.033*j);
-        beat(.175,-d,.1,'snap',()=>tar(mid,-d,.54,16));later(.38,()=>stain(-d*1.6));break;
-      case 'parry>grasp': // Disarm: gilt barbs pin the ends of the twisting loop.
-        coiling(4.12*d,2.91,.166,.78);both(x=>shard(P(x*3.3,4.81),P(x*1.2,2.41,1.36),.56,3.51,.153,L,x*.5));
-        beat(.163,d,-.29,'alloy',()=>{tar(mid,d,.32);glints(mid)});later(.42,()=>stain(0));break;
-      case 'rift>grasp': // Noose: ink spills out of a second sky and closes around him.
-        rip(0,4.35,d*.14,3.1,.3,1,.37);
-        later(.064,()=>both(x=>ink(P(x*2,4.32),P(x*3.7,1.54,1.7),P(-x*1.36,1.78,1.69),P(-x*.68,3.8,.1),.58,.157,L,x*.71)));
-        beat(.22,-d,-.54,'snap',()=>both(x=>tar(mid,x,-.36,7)));later(.44,()=>stain(0,2.03));break;
-      case 'crescent>grasp': // Moon on a Leash: tar whips a captive moon into the ribs.
-        root(-d*3.58,3.38,4.33,.47,.55,.16);
-        surf(P(-d*3.95,1.46),P(-d,3.36,1.12),P(d*1.21,1.32),1.99,1.55,.17,-d*2.81);
-        beat(.173,d,-.38,'wash',()=>{drop(mid,d,.66);tar(mid,-d,.26)});later(.38,()=>poolAt(d,2.24));break;
-      case 'overdrive>grasp': // Undertow: an ink whirlpool collapses downwards.
-        coiling(3.76*d,3.32,.21,.77);coiling(-3.2*d,2.09,.153,.64);
-        
-        beat(.196,-d,-.8,'snap',()=>both(x=>{tar(mid,x,-.34,8);fire(low,x,.63,6)}));later(.42,()=>stain(0,2.45));break;
     }
   }
 }

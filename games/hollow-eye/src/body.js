@@ -62,7 +62,7 @@ export function makeBody({ B, scene, cam, sv, audio, show, fx }) {
         mt -= dt * k; if (mt <= 0) { mt = .07;
           if (m.burn) { const q = pick(), p = pos(q).clone(); M.gush('fire', p, 1, V(0, 1, 0), .35, 2.2, .24 + .07 * m.burn.lv, .5 + .13 * m.burn.lv, .5, 0xff7a1e, { g: -2.4, d: 1.4, st: 1, box: .12 }); }
           if (m.slow && R() < .7) { const p = B.lower.localToWorld(cd.set(rr(-.1, .1), -R(), 0)).clone(); M.gush('water', p, 1, V(0, -1, 0), .3, 1.2, .1, .24, .5, 0xbfe0ff, { g: 9, d: .4, st: 1.1, box: .1 }); }
-          if (m.drag) { const p = B.head.getWorldPosition(cd).clone(); p.y = Math.max(.4, p.y - .6); M.gush('ink', p, 2, V(0, -1, 0), .8, 3, .16, .34, .45, 0x7a1420, { g: 12, d: .6, st: 1.4, box: .7 }); } }
+        }
       }
       let any = false; for (let i = 0; i < CN; i++) { const c = C[i]; if (c.l <= -1) continue; any = true; if (c.l > 0) { c.l -= dt; c.v.y -= 15 * dt; c.p.addScaledVector(c.v, dt); c.e.x += c.w.x * dt; c.e.y += c.w.y * dt; c.e.z += c.w.z * dt; c.h = Math.max(0, c.h - dt * 1.5); const fl = .1 * c.s; if (c.p.y < fl) { c.p.y = fl; if (c.v.y < -2.2 && c.b++ < 2) { c.v.y *= -.3; c.v.x *= .55; c.v.z *= .55; c.w.multiplyScalar(.45); } else { c.v.set(0, 0, 0); c.w.set(0, 0, 0); c.e.x *= .8; c.e.z *= .8; } } sc.setScalar(c.s); if (c.l < .5) c.p.y = fl - (.5 - c.l) * .6 * c.s; ch.setMatrixAt(i, mx.compose(c.p, qt.setFromEuler(c.e), sc)); ch.setColorAt(i, col.setRGB(.3 + 2.6 * c.h, .28 + .75 * c.h, .3 + .1 * c.h)); } if (c.l <= 0) { c.l = -1; ch.setMatrixAt(i, mx.makeScale(0, 0, 0)); } }
       ch.visible = any; if (any) { ch.instanceMatrix.needsUpdate = true; ch.instanceColor.needsUpdate = true; }
