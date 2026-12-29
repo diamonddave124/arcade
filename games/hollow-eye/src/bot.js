@@ -28,7 +28,7 @@ export class Bot {
     if (!i.mx && !i.mz && d > 3.4) { i.mx = Math.sin(y); i.mz = Math.cos(y); }
     if (p.hp < 50 && p.flasks && d > 4 && !th.length) { i.press.heal = true; return i; } if (p.hp < 35 && p.flasks && !th.length && this.r() < 0.05) { i.press.heal = true; return i; }
     if (p.hp < 45 && p.flasks && d < 5 && !b.headDown && b.state !== 'stagger') { i.mx = -Math.sin(y); i.mz = -Math.cos(y); return i; }
-    if (d < 5 && this.r() < k.apm && p.st > 15) { if (this.r() < k.skill && p.surge >= 5) i.press.s3 = true; else if (s.stats.arm && p.armCd <= 0 && p.surge >= 2 && this.r() < k.skill * .4) i.press.s4 = true; else if (p.surge >= 2 && p.surge < 4 && this.r() < k.skill * 0.3) i.press.s2 = true; else if ((b.headDown || b.state === 'stagger') && this.r() < 0.15) i.press.heavy = true; else i.press.light = true; }
+    if (d < 5 && this.r() < k.apm && p.st > 15) { if (this.r() < k.skill && p.surge >= 5) i.press.s3 = true; else if (p.surge >= 2 && p.surge < 4 && this.r() < k.skill * 0.3) i.press.s2 = true; else if ((b.headDown || b.state === 'stagger') && this.r() < 0.15) i.press.heavy = true; else i.press.light = true; }
     return i;
   }
 }

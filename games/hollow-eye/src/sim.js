@@ -11,8 +11,8 @@ export class Sim {
     const maxHp = Math.round(P.hp * (1 + this.stats.vit * LEVEL.vit));
     this.time = 0; this.hitstop = 0; this.slowT = 0; this.over = null; this.running = false;
     this.p = { x: 0, z: 6.2, vx: 0, vz: 0, yaw: Math.PI, hp: maxHp, maxHp, st: P.stamina, stDelay: 0, surge: 1, flasks: P.flasks,
-      state: 'free', t: 0, combo: 0, comboT: 0, inv: 0, guardT: 9, lastGuard: -9, od: 0, move: 0, did: false, dir: [0, 1], buf: null, bufT: 0, stepT: 0, armCd: 0, y: 0, rip: 0, hold: 0, str: 0, strT: 0, riftT: 0, undone: false, pv: null, pvT: 0, lk: null, seen: [], chainT: 0, gold: 0, lock: 0, hitAt: -9, prT: -9, clean: null }; this.wave = null; this.used = {}; this.sinceStar = 99; this.finCd = 0;
-    this.b = { x: 0, z: -2.2, yaw: 0, hp: B.hp * this.tier.hp, maxHp: B.hp * this.tier.hp, y: 0, air: false, pull: 0, stag: 0, stagDelay: 0, phase: 0, state: 'idle', t: 0, gap: 0.9, queue: [], act: null, move: 0, headDown: false, headX: 0, headZ: 0, lastS: -1, n: 0, flinch: 0, delay: 0, m: {} };
+      state: 'free', t: 0, combo: 0, comboT: 0, inv: 0, guardT: 9, lastGuard: -9, od: 0, move: 0, did: false, dir: [0, 1], buf: null, bufT: 0, stepT: 0, y: 0, rip: 0, hold: 0, str: 0, strT: 0, get riftT() { return this.pv === 'rift' ? this.pvT : 0; }, pv: null, pvT: 0, lk: null, seen: [], chainT: 0, gold: 0, lock: 0, hitAt: -9, prT: -9, clean: null }; this.wave = null; this.used = {}; this.sinceStar = 99; this.finCd = 0;
+    this.b = { x: 0, z: -2.2, yaw: 0, hp: B.hp * this.tier.hp, maxHp: B.hp * this.tier.hp, y: 0, air: false, stag: 0, stagDelay: 0, phase: 0, state: 'idle', t: 0, gap: 0.9, queue: [], act: null, move: 0, headDown: false, headX: 0, headZ: 0, lastS: -1, n: 0, flinch: 0, delay: 0, m: {} };
     this.hand = { state: 'rest', t: 0 };
     this.pendingStagger = false; this.lateRing = 0; this.beam = null;
     this.handQ = []; this.zones = []; this.rings = []; this.waves = []; this.delayed = [];
@@ -26,7 +26,7 @@ export class Sim {
 
   step(dt, inp) {
     const p = this.p;
-    for (const a of ['dodge', 'guard', 'light', 'heavy', 's1', 's2', 's3', 's4', 'heal', 'exec']) if (inp.press[a]) { if (a !== 'heal' && a !== 'exec') { p.clean = this.time - p.prT > P.web.clean ? { a, t: this.time } : null; p.prT = this.time; } p.buf = a; p.bufT = a === 'dodge' || a === 'guard' ? P.defBuffer : P.buffer; if (this.clash && a !== 'heal') { this.clash.v += P.clash.tap; this.emit('clashTap', { v: this.clash.v }); } }
+    for (const a of ['dodge', 'guard', 'light', 'heavy', 's1', 's2', 's3', 'heal', 'exec']) if (inp.press[a]) { if (a !== 'heal' && a !== 'exec') { p.clean = this.time - p.prT > P.web.clean ? { a, t: this.time } : null; p.prT = this.time; } p.buf = a; p.bufT = a === 'dodge' || a === 'guard' ? P.defBuffer : P.buffer; if (this.clash && a !== 'heal') { this.clash.v += P.clash.tap; this.emit('clashTap', { v: this.clash.v }); } }
     if (!this.running) return;
     if (this.hitstop > 0) { this.hitstop -= dt; return; }
     this.time += dt; this.stepStyle(dt);
@@ -44,14 +44,14 @@ export class Sim {
   }
 
   // ---------- PLAYER ----------
-  keep(t) { const p = this.p, last = this.W.combo.length - 1; if (p.state === 'atk') { p.undone = !p.did; if (p.did && p.combo === last) { p.hold = 0; return; } p.hold = t; p.strT = Math.max(p.strT, t); } else if (p.comboT > 0 && p.combo !== last) { p.undone = false; p.hold = t; } else if (p.hold > 0) p.hold = t; if (p.str) p.strT = Math.max(p.strT, t); }
+  keep(t) { const p = this.p, last = this.W.combo.length - 1; if (p.state === 'atk') { if (p.combo === last) { p.hold = 0; return; } p.hold = t; p.strT = Math.max(p.strT, t); } else if (p.comboT > 0 && p.combo !== last) { p.hold = t; } else if (p.hold > 0) p.hold = t; if (p.str) p.strT = Math.max(p.strT, t); }
   // ---------- the combo web ----------
   mark(id) { const p = this.p; p.pv = id; p.pvT = P.web.window; }
   // called when a move starts. Two different buttons in a row make a link
   link(next) {
     const p = this.p, w = P.web, a = p.pvT > 0 ? p.pv : null; p.lk = null;
     if (a && a !== next) {
-      const id = a + '>' + next, q = p.gold > 0 ? 2 : p.clean && p.clean.a === { light: 'light', heavy: 'heavy', rift: 's1', crescent: 's2', grasp: 's4' }[next] && p.clean.t - p.hitAt > w.timed[0] && p.clean.t - p.hitAt < w.timed[1] ? 1 : 0;
+      const id = a + '>' + next, q = p.gold > 0 ? 2 : p.clean && p.clean.a === { light: 'light', heavy: 'heavy', rift: 's1', crescent: 's2' }[next] && p.clean.t - p.hitAt > w.timed[0] && p.clean.t - p.hitAt < w.timed[1] ? 1 : 0;
       const tier = this.grow(id), v = this.used[id] = ((this.used[id] ?? -1) + 1) % 3; this.sinceStar++;
       if (tier === 3) { p.seen = []; this.finCd = w.finEvery; } p.gold = 0; p.lk = { id, from: a, to: next, tier, q, v }; this.s.links = (this.s.links || 0) + 1; this.emit('combo', p.lk);
     }
@@ -68,16 +68,14 @@ export class Sim {
   // ---------- what a combo leaves on him ----------
   brand(to, lv) {
     const M = MARKS[to], b = this.b, old = b.m[M.id]; if (b.state === 'finish') return;
-    if (M.id === 'drag') { if (b.state !== 'idle' || b.act || b.air) return; b.headDown = true; b.headX = b.x + Math.sin(b.yaw) * 3; b.headZ = b.z + Math.cos(b.yaw) * 3; b.queue = []; this.handQ = []; b.gap = Math.max(b.gap, M.t[lv] + 0.35); }
     this.brandNew(M, lv, old); if (M.id === 'echo') b.m.echo.at = this.time;
   }
   // a weaker one never replaces a stronger one that is still going
   brandNew(M, lv, old) { const b = this.b, l = old ? Math.max(old.lv, lv) : lv; b.m[M.id] = { lv: l, t: old ? Math.max(old.t, M.t[lv]) : M.t[lv], max: M.t[l], k: M.k ? M.k[l] : 0, dps: M.dps ? M.dps[l] : 0, n: M.n ? Math.max(old ? old.n : 0, M.n[lv]) : 0, tick: old ? old.tick : 0.5 }; this.emit('mark', { id: M.id, lv: l, fresh: !old, up: !!old && l > old.lv }); }
-  unbrand(id) { const m = this.b.m; if (!m[id]) return; delete m[id]; if (id === 'drag' && !this.b.act) this.b.headDown = false; this.emit('markEnd', { id }); }
+  unbrand(id) { const m = this.b.m; if (!m[id]) return; delete m[id]; this.emit('markEnd', { id }); }
   clearMarks() { for (const id in this.b.m) this.unbrand(id); }
   stepMarks(dt) {
     const b = this.b, m = b.m; if (b.state === 'trans' || b.state === 'dead' || this.over) return;
-    if (m.drag && (b.state !== 'idle' || b.act)) { delete m.drag; this.emit('markEnd', { id: 'drag' }); }
     if (m.burn && (m.burn.tick -= dt) <= 0) { m.burn.tick += 0.5; this.bleed(m.burn.dps * 0.5, 'burn'); if (!b.m.burn) return; }
     for (const id in m) if ((m[id].t -= dt) <= 0) this.unbrand(id);
   }
@@ -85,11 +83,18 @@ export class Sim {
   bleed(dmg, kind) { const b = this.b; if (b.state === 'dead' || b.state === 'trans' || b.state === 'finish' || this.over) return; const floor = this.floor(), hp0 = b.hp; b.hp = Math.max(b.hp - dmg, floor * b.maxHp); if (this.practice) b.hp = Math.max(b.hp, b.maxHp * .7); this.s.dealt += hp0 - b.hp; this.s[kind] = (this.s[kind] || 0) + hp0 - b.hp; this.emit('bleed', { kind, dmg }); this.turnPoint(floor); }
   floor() { const b = this.b; return b.phase < 2 ? B.phases[b.phase].until : B.finisherAt; }
   turnPoint(floor) { const b = this.b; if (!this.practice && b.hp <= floor * b.maxHp + 0.01) { if (b.phase < 2) this.phaseShift(); else if (b.state !== 'finish') this.finishReady(); } }
-  dropCombo() { const p = this.p; p.pv = p.lk = null; p.seen = []; p.gold = 0; p.hold = 0; p.comboT = 0; p.str = 0; p.strT = 0; p.riftT = 0; }
+  dropCombo() { const p = this.p; p.pv = p.lk = null; p.seen = []; p.gold = 0; p.hold = 0; p.comboT = 0; p.str = 0; p.strT = 0; }
   odCost(c) { const p = this.p; if (p.od > 0) p.od = Math.max(0.01, p.od - c * P.overdrive.pipTime); else p.surge -= c; }
   get starReady() { return this.p.str >= P.links.hits && this.p.strT > 0 && this.sinceStar >= P.web.starEvery; }
   set(s) { this.p.state = s; this.p.t = 0; this.p.did = false; }
-  spend(n, atk) { if (this.p.od > 0) return true; if (this.p.st <= (atk ? P.reserve : 0)) return false; this.p.st = atk ? Math.max(P.reserve - 1, this.p.st - n) : Math.max(0, this.p.st - n); this.p.stDelay = P.regenDelay; return true; }
+  spend(cost, attack = false) {
+    const p = this.p;
+    if (p.od > 0) return true;
+    if (p.st < cost + (attack ? P.reserve : 0)) return false;
+    p.st -= cost;
+    p.stDelay = P.regenDelay;
+    return true;
+  }
   addSurge(n) { const p = this.p, was = Math.floor(p.surge); if (p.od > 0) return; p.surge = Math.min(5, p.surge + n * (1 + this.stats.foc * LEVEL.foc)); if (Math.floor(p.surge) > was) this.emit('pip', { full: p.surge >= 5 }); }
   stepStyle(dt) { if (this.styleT > 0) this.styleT -= dt; else this.style = Math.max(0, this.style - STYLE.decay * dt); let l = 0; while (l < 4 && this.style >= STYLE.step[l]) l++; if (l !== this.styleL) { const up = l > this.styleL; this.styleL = l; this.s.top = Math.max(this.s.top, l); this.emit('style', { l, up }); } }
   addStyle(n) { this.style = Math.min(138, this.style + n); this.styleT = STYLE.hold; }
@@ -97,24 +102,26 @@ export class Sim {
     const p = this.p, s = p.state; if (p.lock > (def ? P.web.lock - P.web.lockDef : 0)) return false;
     if (s === 'free') return true;
     if (s === 'guard') return p.guardT > 5 || p.t > 0.16;
-    if (s === 'atk') return p.combo < this.W.combo.length - 1 ? !this.W.commit || p.t < this.W.combo[p.combo].hit * .5 || p.did : p.did;
-    if (s === 'heavy') return p.did; if (s === 'ignite') return p.t > .25;
+    // Resolve the swing (including a miss) before a buffered defense or skill can replace it.
+    if (s === 'atk' || s === 'heavy') return p.did;
+    if (s === 'ignite') return p.t > .25;
     if (s === 'dodge') return p.t > P.dodge.dur * 0.8;
     if (s === 'cres') return p.t > P.crescent.at + 0.1; if (s === 'star') return p.t > P.star.end + 0.06;
-    if (s === 'grasp') return p.t > P.grasp.at + 0.12;
     if (s === 'heal') return p.t < 0.3 || p.t > P.heal.at + 0.05;
     return false;
   }
   canAttack() {
     const p = this.p, s = p.state; if (p.lock > 0) return false;
     if (s === 'free') return true; if (s === 'guard') return p.guardT > 5 || p.t >= P.guard.minHold;
-    if (s === 'atk') return p.t >= this.W.combo[p.combo].next; if (s === 'heavy') return p.t >= this.W.heavy.next; if (s === 'grasp') return p.t > 0.45;
+    if (s === 'atk') return p.t >= this.W.combo[p.combo].next; if (s === 'heavy') return p.t >= this.W.heavy.next;
     if (s === 'dodge') return p.t >= P.dodge.dur * 0.62; if (s === 'cres') return p.t > 0.42; if (s === 'star') return p.t > P.star.end + 0.06; if (s === 'rift') return p.t > 0.3;
     return false;
   }
   stepPlayer(dt, inp) {
     const p = this.p;
-    if (p.lock > 0) p.lock -= dt; if (this.finCd > 0) this.finCd -= dt; p.inv = Math.max(0, p.inv - dt); p.guardT += dt; p.comboT -= dt; if (p.state !== 'dodge' && p.state !== 'guard') { p.hold -= dt; p.gold -= dt; if (p.state !== 'star') { p.chainT -= dt; if (p.state !== 'rift' && p.state !== 'cres' && p.state !== 'ignite') p.pvT -= dt; if ((p.strT -= dt) <= 0) p.str = 0; if (p.state !== 'rift' && p.state !== 'star') p.riftT -= dt; } if (this.wave && p.state !== 'heavy' && (this.wave.t -= dt) <= 0) { this.wave = null; this.emit('waveGone'); } } if (p.rip > 0) p.rip -= dt; if (p.armCd > 0) { p.armCd -= dt; if (p.armCd <= 0) this.emit('armReady'); }
+    // Count through guard and skill animations. Falling Star opens its Rift link on landing.
+    p.pvT -= dt;
+    if (p.lock > 0) p.lock -= dt; if (this.finCd > 0) this.finCd -= dt; p.inv = Math.max(0, p.inv - dt); p.guardT += dt; p.comboT -= dt; if (p.state !== 'dodge' && p.state !== 'guard') { p.hold -= dt; p.gold -= dt; if (p.state !== 'star') { p.chainT -= dt; if ((p.strT -= dt) <= 0) p.str = 0; } if (this.wave && p.state !== 'heavy' && (this.wave.t -= dt) <= 0) { this.wave = null; this.emit('waveGone'); } } if (p.rip > 0) p.rip -= dt;
     if (p.od > 0) { p.od -= dt; p.surge = 5 * p.od / P.overdrive.time; if (p.od <= 0) { p.od = 0; p.surge = 0; this.emit('odEnd'); } }
     if (p.stDelay > 0) p.stDelay -= dt; else if (p.state !== 'guard' || p.guardT > 0.5) p.st = Math.min(P.stamina, p.st + P.regen * dt * (p.state === 'guard' ? 0.4 : 1));
     if (p.state === 'dead') { p.t += dt; return; }
@@ -158,7 +165,7 @@ export class Sim {
         else { p.x = p.star[X.cuts][0]; p.z = p.star[X.cuts][1]; p.yaw = this.toBoss(); }
         if (p.state !== 'star') break;
         if (p.cut === X.cuts && p.t >= X.rise) { p.cut++; this.emit('starRise'); } if (p.cut === X.cuts + 1 && p.t >= X.dive) { p.cut++; this.emit('starDive'); }
-        if (!p.did && p.t >= X.end) { p.did = true; this.emit('starEnd'); this.hitBoss(X.endDmg, X.endStag, 'starEnd', 0.12); }
+        if (!p.did && p.t >= X.end) { p.did = true; this.mark('rift'); this.emit('starEnd'); this.hitBoss(X.endDmg, X.endStag, 'starEnd', 0.12); }
         if (p.state === 'star' && p.t >= X.dur) this.set('free'); break;
       }
       case 'cres':
@@ -166,10 +173,6 @@ export class Sim {
         if (!p.did && p.t >= P.crescent.at) { p.did = true; const y = p.yaw, d = Math.max(0.05, (this.dist() - 1) / P.crescent.speed); const cr = p.cross, lk = p.lk; this.emit('crescent', { x: p.x, z: p.z, yaw: y, d, cross: cr, lk });
           this.delayed.push({ t: d, f: () => { if (this.b.air) return; const c = cr ? P.cross : P.crescent, e = this.connect(lk); this.hitBoss(c.dmg + e[0], c.stag + e[1], cr ? 'cross' : 'crescent', cr ? 0.13 : 0.1); if (!this.over && this.b.state !== 'trans') { this.wave = { t: P.links.wave, cross: cr }; this.emit('waveStick', { cross: cr }); } } }); }
         if (p.t >= P.crescent.dur) this.set('free'); break;
-      case 'grasp':
-        p.yaw = this.toBoss();
-        if (!p.did && p.t >= P.grasp.at) { p.did = true; const b = this.b; if (this.dist() < P.grasp.range && !b.air) { const c = b.act; if (b.state === 'idle' && c && c.stage < 2 && c.id !== 'erupt' && c.id !== 'lightning') { this.emit('interrupt'); this.endAct(); b.queue = []; b.gap = 1.3; } else if (b.state === 'idle' && !c) b.gap = Math.max(b.gap, 1); if (b.state === 'idle') b.pull = 0.24; const e = this.connect(p.lk); this.hitBoss(P.grasp.dmg + e[0], P.grasp.stag + e[1], 'grasp', 0.1); } }
-        if (p.t >= P.grasp.dur) this.set('free'); break;
       case 'clash': { const y = this.toBoss(); p.yaw = y; const w = (this.clash ? this.clash.v - .5 : 0) * 1.2, d = 3.1 - w; p.x += (this.b.x - Math.sin(y) * d - p.x) * Math.min(1, dt * 9); p.z += (this.b.z - Math.cos(y) * d - p.z) * Math.min(1, dt * 9); break; }
       case 'exec': {
         const X = P.exec, b = this.b, by = b.yaw, fx = b.x + Math.sin(by) * 3.35, fz = b.z + Math.cos(by) * 3.35, t = p.t; p.inv = 0.6;
@@ -195,7 +198,8 @@ export class Sim {
     const p = this.p, used = () => { p.buf = null; p.bufT = 0; };
     if (this.b.state === 'finish' && (a === 'light' || a === 'heavy') && this.dist() < 9 && p.state !== 'hurt') { used(); this.over = 'finisher'; this.running = false; this.emit('finisher'); return; }
     if (a === 'dodge') {
-      if (!this.canCancel(1) || !this.spend(P.dodge.cost)) { if (p.st <= 0) this.emit('noStamina'); return; }
+      if (!this.canCancel(1)) return;
+      if (!this.spend(P.dodge.cost)) { used(); this.emit('noStamina', { dodge: true }); return; }
       used(); this.keep(P.hold.time); p.lk = null; this.mark('dodge'); const y = this.toBoss();
       if (mag > 0.2) { const n = Math.hypot(inp.mx, inp.mz); p.dir = [inp.mx / n, inp.mz / n]; } else p.dir = [-Math.sin(y), -Math.cos(y)];
       this.set('dodge'); p.pd = false; p.back = mag <= 0.2; if (!p.back) p.yaw = Math.atan2(p.dir[0], p.dir[1]); else p.yaw = y; this.emit('dodge');
@@ -203,27 +207,29 @@ export class Sim {
       if (!this.canCancel(1)) return; used(); this.keep(P.hold.time);
       p.win = this.time - p.lastGuard < P.guard.spamGap ? P.guard.spamParry : P.guard.parry; p.lastGuard = this.time; p.guardT = 0; this.set('guard'); this.emit('guard');
     } else if (a === 'light') {
-      if (!this.canAttack()) return; const kept = p.hold > 0 && p.state !== 'atk', chain = p.state === 'atk' || p.comboT > 0 || kept, redo = kept && p.undone; if (p.st <= P.reserve && p.od <= 0) { used(); this.emit('noStamina'); return; }
-      p.combo = redo ? p.combo : chain ? (p.combo + 1) % this.W.combo.length : 0; if (kept) this.emit('resume', { n: p.combo }); p.hold = 0; p.undone = false; this.spend(this.W.combo[p.combo].cost, true); used(); this.set('atk'); this.link('light'); p.yaw = this.toBoss(); this.emit('swing', { kind: 'light', n: p.combo, last: p.combo === this.W.combo.length - 1 });
+      if (!this.canAttack()) return;
+      const kept = p.hold > 0 && p.state !== 'atk';
+      const next = p.state === 'atk' || p.comboT > 0 || kept ? (p.combo + 1) % this.W.combo.length : 0;
+      if (!this.spend(this.W.combo[next].cost, true)) { used(); this.emit('noStamina'); return; }
+      p.combo = next;
+      if (kept) this.emit('resume', { n: next });
+      p.hold = 0; used(); this.set('atk'); this.link('light'); p.yaw = this.toBoss(); this.emit('swing', { kind: 'light', n: p.combo, last: p.combo === this.W.combo.length - 1 });
     } else if (a === 'heavy') {
       if (!this.canAttack()) return;
       if (!this.spend(this.W.heavy.cost, true)) { used(); this.emit('noStamina'); return; }
       used(); this.set('heavy'); this.link('heavy'); p.yaw = this.toBoss(); this.emit('swing', { kind: 'heavy' });
     } else if (a === 's1') {
       if (!this.canCancel()) return; if (p.surge < 1 && p.od <= 0) { used(); this.emit('noSurge'); return; } used(); this.odCost(P.rift.cost); this.keep(P.hold.time);
-      if (this.starReady && this.dist() < 7 && !this.b.air) { const b = this.b, a0 = Math.atan2(p.x - b.x, p.z - b.z); p.star = []; for (let i = 0; i <= P.star.cuts; i++) { const a = a0 + i * Math.PI * .8; let x = b.x + Math.sin(a) * P.star.radius, z = b.z + Math.cos(a) * P.star.radius; const r = Math.hypot(x, z), R = ARENA.radius - .8; if (r > R) { x *= R / r; z *= R / r; } p.star.push([x, z]); } p.rx0 = p.x; p.rz0 = p.z; p.cut = 0; p.str = 0; p.strT = 0; p.inv = Math.max(p.inv, P.star.end + .18); this.set('star'); this.grow('star'); this.sinceStar = 0; p.lk = null; this.mark('rift'); p.riftT = P.links.afterRift; this.emit('link', { id: 'star' }); this.emit('star'); return; }
-      p.riftT = P.links.afterRift;
+      if (this.starReady && this.dist() < 7 && !this.b.air) { const b = this.b, a0 = Math.atan2(p.x - b.x, p.z - b.z); p.star = []; for (let i = 0; i <= P.star.cuts; i++) { const a = a0 + i * Math.PI * .8; let x = b.x + Math.sin(a) * P.star.radius, z = b.z + Math.cos(a) * P.star.radius; const r = Math.hypot(x, z), R = ARENA.radius - .8; if (r > R) { x *= R / r; z *= R / r; } p.star.push([x, z]); } p.rx0 = p.x; p.rz0 = p.z; p.cut = 0; p.str = 0; p.strT = 0; p.inv = Math.max(p.inv, P.star.end + .18); this.set('star'); this.grow('star'); this.sinceStar = 0; p.lk = p.pv = null; this.emit('link', { id: 'star' }); this.emit('star'); return; }
       const y = this.toBoss(), d = this.dist(), through = d < 11; p.rx0 = p.x; p.rz0 = p.z; const L = through ? d + 3.0 : 9;
       p.rx1 = p.x + Math.sin(y) * L; p.rz1 = p.z + Math.cos(y) * L; const r = Math.hypot(p.rx1, p.rz1); if (r > ARENA.radius - 0.8) { const k = (ARENA.radius - 0.8) / r; p.rx1 *= k; p.rz1 *= k; }
       p.yaw = y; p.inv = Math.max(p.inv, 0.45); this.set('rift'); const lk = this.link('rift'); if (lk && lk.from === 'parry') this.slowT = Math.max(this.slowT, 0.45); this.emit('rift', { hit: through, lk });
       if (through) this.delayed.push({ t: 0.36, f: () => { this.emit('riftCut', { lk }); const e = this.connect(lk); this.hitBoss(P.rift.dmg + e[0], P.rift.stag + e[1], 'rift', 0.09); } });
     } else if (a === 's2') {
-      if (!this.canCancel()) return; if (p.surge < 2 && p.od <= 0) { used(); this.emit('noSurge'); return; } used(); this.odCost(P.crescent.cost); this.keep(P.hold.time); p.cross = p.riftT > 0; p.riftT = 0; if (p.cross) p.pv = 'rift', p.pvT = 1; this.link('crescent');
+      if (!this.canCancel()) return; if (p.surge < 2 && p.od <= 0) { used(); this.emit('noSurge'); return; } used(); this.odCost(P.crescent.cost); this.keep(P.hold.time); p.cross = p.riftT > 0; this.link('crescent');
       this.set('cres'); this.emit('swing', { kind: 'crescent' });
     } else if (a === 's3') {
       if (!this.canCancel()) return; if (p.od > 0) { used(); return; } if (p.surge < 5) { used(); this.emit('noSurge'); return; } used(); p.od = P.overdrive.time; p.st = P.stamina; p.inv = Math.max(p.inv, 0.6); this.set('ignite'); this.mark('overdrive'); this.emit('overdrive');
-    } else if (a === 's4') {
-      if (!this.stats.arm || !this.canCancel()) return; if (p.armCd > 0 || (p.surge < P.grasp.cost && p.od <= 0)) { used(); this.emit('noSurge'); return; } used(); this.odCost(P.grasp.cost); this.keep(P.hold.time); p.armCd = P.grasp.cd; this.set('grasp'); this.emit('grasp', { lk: this.link('grasp') });
     } else if (a === 'exec') {
       if (this.b.state !== 'stagger' || this.b.execd || this.dist() > P.exec.range || p.state === 'hurt') return; used(); this.b.execd = true; p.cut = 0; this.set('exec'); this.emit('exec');
     } else if (a === 'heal') {
@@ -241,7 +247,7 @@ export class Sim {
         const kind = heavy ? 'heavy' : p.combo === this.W.combo.length - 1 ? 'finish' : 'light';
         // Reserve the old charged swing's damage per second for actual openings.
         const punish = heavy && (eyeD < 3.1 || this.b.state === 'stagger');
-        this.hitBoss((punish ? m.punish : m.dmg) + e[0], m.stag + e[1], kind, m.stop, eyeD < 3.1, m.surge);
+        this.hitBoss((punish ? m.punish : m.dmg) + e[0], m.stag + e[1], kind, m.stop, eyeD < 3.1, m.surge, punish);
         this.landed(heavy, lk);
       } else this.emit('whiff');
     }
@@ -253,13 +259,13 @@ export class Sim {
       const w = this.wave, S = P.shatter; this.wave = null;
       // A linked Heavy already advanced the chain once, even if it also shatters a wave.
       if (!lk) { this.sinceStar++; this.grow('shatter'); }
-      this.emit('link', { id: 'shatter' }); this.emit('shatter', { cross: w.cross });
+      this.emit('link', { id: 'shatter', linked: !!lk }); this.emit('shatter', { cross: w.cross });
       this.hitBoss(w.cross ? S.crossDmg : S.dmg, S.stag, 'shatter', 0.17);
     }
   }
   // Returns what happened when something strikes the player.
   strike(id, dmg, sx, sz, parry) {
-    const p = this.p; dmg *= this.tier.dmg * (p.od > 0 ? P.overdrive.taken : 1);
+    const p = this.p; dmg *= B.damageScale * this.tier.dmg * (p.od > 0 ? P.overdrive.taken : 1);
     if (p.state === 'dead' || !this.running) return 'none';
     if (p.state === 'dodge' && p.t < P.dodge.inv) {
       if (p.t < P.dodge.perfect && !p.pd) { p.pd = true; p.gold = P.web.gold; this.s.perfects++; this.slowT = P.perfect.slow; this.addSurge(P.perfect.surge); this.addStyle(20); this.addStag(P.perfect.stag); p.st = Math.min(P.stamina, p.st + 18); this.emit('perfect'); }
@@ -279,7 +285,7 @@ export class Sim {
 
   // ---------- BOSS ----------
   addStag(n) { const b = this.b; if (b.state === 'stagger' || b.state === 'finish' || b.state === 'trans' || b.state === 'dead') return; b.stag = Math.min(B.stagger, b.stag + n); b.stagDelay = 5; if (b.stag >= B.stagger) this.pendingStagger = true; }
-  hitBoss(dmg, stag, kind, stop, eye = false, surge = 0) {
+  hitBoss(dmg, stag, kind, stop, eye = false, surge = 0, punish = false) {
     const b = this.b, p = this.p; if (b.state === 'dead' || this.over) { this.soft = false; return; }
     if (b.state === 'trans') { this.emit('immune'); return; }
     dmg *= (1 + this.stats.str * LEVEL.str) * (p.od > 0 ? P.overdrive.dmg : 1) * STYLE.dmg[this.styleL]; if (kind !== 'hand') this.addStyle(kind === 'light' ? .8 * 13 / this.W.combo[0].dmg + .5 : 2);
@@ -290,7 +296,7 @@ export class Sim {
     const floor = this.floor(), hp0 = b.hp;
     b.hp = Math.max(b.hp - dmg, floor * b.maxHp); if (this.practice) b.hp = Math.max(b.hp, b.maxHp * .7); this.s.dealt += hp0 - b.hp;
     if (stop) this.hitstop = stop; if (surge) this.addSurge(surge); this.addStag(stag); b.flinch = 1;
-    this.emit('hit', { kind, eye, dmg, rip, soft: this.soft || (kind === 'heavy' && !!this.wave) }); this.soft = false;
+    this.emit('hit', { kind, eye, dmg, rip, punish, soft: this.soft || (kind === 'heavy' && !!this.wave) }); this.soft = false;
     { const e = b.m.echo; if (e && kind !== 'star' && kind !== 'fin' && e.at !== this.time) { e.n--; const d = dmg * e.k; this.delayed.push({ t: MARKS.rift.wait, f: () => this.bleed(d, 'echo') }); if (e.n <= 0) this.unbrand('echo'); } }
     this.turnPoint(floor);
   }
@@ -303,7 +309,7 @@ export class Sim {
   finishReady() { const b = this.b; this.clearActs(); this.clearMarks(); b.state = 'finish'; b.t = 0; b.stag = B.stagger; this.emit('finishReady'); }
   stepBoss(dt) {
     const b = this.b, p = this.p; if (!(b.state === 'stagger' && p.state === 'exec')) b.t += dt; this.bt += dt;
-    if (b.pull > 0) { b.pull -= dt; const d = this.dist(), y = Math.atan2(p.x - b.x, p.z - b.z); if (d > 3.4) { const v = Math.min((d - 3.3) / .12, 34); b.x += Math.sin(y) * v * dt; b.z += Math.cos(y) * v * dt; } } b.flinch = Math.max(0, b.flinch - dt * 5); b.move = 0;
+    b.flinch = Math.max(0, b.flinch - dt * 5); b.move = 0;
     if (b.stagDelay > 0) b.stagDelay -= dt; else if (b.state !== 'stagger' && b.state !== 'finish') b.stag = Math.max(0, b.stag - dt * 3);
     if (b.state === 'dead' || b.state === 'finish') return;
     if (b.state === 'clash') { this.stepClash(dt); return; }

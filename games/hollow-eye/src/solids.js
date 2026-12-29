@@ -1,25 +1,23 @@
 // Reusable solids. Stone and metal share a shader but have different silhouettes.
-// Ink grows along a moving cubic spine, with a twisting, fluted cross section.
 import { THREE as T, U, V, rnd, clamp, ease, outC } from './gfx.js';
 import { relics } from './relics.js';
-const N=32, sides=7, TAU=Math.PI*2, seed=rnd(710);
+const TAU=Math.PI*2, seed=rnd(710);
 function surface(kind) {
   const m=new T.ShaderMaterial({
     side:T.DoubleSide,transparent:true,depthWrite:true,
     uniforms:{kind:{value:kind},t:U.time,sky:U.paper,c:{value:new T.Color()},a:{value:1},heat:{value:1},salt:{value:0},big:{value:0}},
     vertexShader:`
-      varying vec3 p,viewP,world,wetN; varying vec2 v;
-      void main(){v=uv;wetN=normalMatrix*normal;p=position;world=(modelMatrix*vec4(p,1.)).xyz;
+      varying vec3 p,viewP,world;
+      void main(){p=position;world=(modelMatrix*vec4(p,1.)).xyz;
         viewP=(modelViewMatrix*vec4(p,1.)).xyz;gl_Position=projectionMatrix*vec4(viewP,1.);}`,
     fragmentShader:`
-      varying vec3 p,viewP,world,wetN; varying vec2 v;
+      varying vec3 p,viewP,world;
       uniform vec3 c; uniform float kind,t,sky,a,heat,salt,big;
       float h2(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}
       float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+1.),f.x),f.y);}
       void main(){
         float alpha=a*(1.-smoothstep(5.85,6.48,world.y));if(alpha<.025)discard;
         vec3 n=normalize(cross(dFdx(viewP),dFdy(viewP))),e=normalize(-viewP);
-        if(kind>1.5)n=normalize(wetN);
         float rim=1.-abs(dot(n,e)),l=dot(n,vec3(-.6,.76,.23));
         vec3 col,hot=mix(c,vec3(1.,.92,.71),.65);
         if(c.b>c.r)hot=mix(c,vec3(.74,.94,1.),.7);
@@ -37,7 +35,7 @@ function surface(kind) {
           col+=vec3(.012,.013,.018)*step(.66,fract((q.y+q.z*.35)*3.));
           col+=c*heat*(.14*step(.77,rim)+.14*(1.-smoothstep(.02,.15,seam)));
           col=mix(col,mix(c*1.48,hot*1.7,step(seam,.009)),vein*heat);
-        }else if(kind<1.5){
+        }else{
           float spec=abs(dot(n,normalize(vec3(.3,.6,.75))));
           col=l<-.3?c*.19:l<.12?c*.58:l<.55?hot:vec3(1.45,1.35,1.1);
           col=mix(col,hot*1.55,max(step(.87,spec),step(.66,rim)));
@@ -52,19 +50,6 @@ function surface(kind) {
             col+=hot*1.2*step(abs(fract(p.x*.16+p.y*.13-t*1.35)-.5),.035);
           }
           col*=mix(.58,1.,heat);
-        }else{
-          // Brush ink: matt black, dry bristle streaks along the stroke, torn edges, a wet lip that catches the light.
-          float ang=v.y*6.2832,len=v.x*9.-t*1.7+salt*3.;
-          float st=nz(vec2(len*.55,ang*2.6+salt))*.6+nz(vec2(len*1.7,ang*6.+salt*2.))*.4;
-          float blot=nz(world.xy*3.1+vec2(world.z*2.,-t*.8));
-          float edge=smoothstep(.38,.97,rim);
-          if(edge*1.15+(1.-st)*.42+(1.-blot)*.22+smoothstep(.72,1.,v.x)*.22>1.36)discard;
-          col=mix(vec3(.004,.003,.007),vec3(.030,.024,.034),step(.60,st));
-          float lip=smoothstep(.50,.72,edge+.30*(st-.5))*step(.34,blot);
-          col=mix(col,c*vec3(.62,.42,.40),lip*.85*heat);
-          col=mix(col,c*1.25,step(.80,edge+.34*(st-.5))*step(.47,blot)*heat);
-          float wet=dot(reflect(-e,n),vec3(-.36,.68,.62));
-          col=mix(col,vec3(.82,.76,.66),step(.955,wet+.05*st)*step(.62,blot));
         }
         gl_FragColor=vec4(col,alpha);
       }`
@@ -95,27 +80,11 @@ function mineral(metal){
   }
   g.computeVertexNormals();return g;
 }
-export function solids({pool,run,X,cam,M,sv,loose}){
+export function solids({pool,run,X,sv,loose}){
   const stones=Array.from({length:5},()=>mineral(false)),metal=mineral(true);
   let i=0;
   const make=(g,k)=>{const m=new T.Mesh(g,surface(k));m.frustumCulled=false;m.renderOrder=4;return m};
   const basalt=pool(22,()=>make(stones[i++%5],0)),gold=pool(18,()=>make(metal,1));
-  // Each ink draw includes a main arm and two diverging fingers.
-  const roots=pool(7,()=>{
-    const g=lattice(N,sides),indices=Array.from(g.index.array),stride=(N+1)*sides;
-    const pendant=lattice(6,sides),ds=7*sides;
-    const indices3=[0,1,2].flatMap(k=>indices.map(j=>j+k*stride));
-    const uv=Array.from(g.attributes.uv.array),all=uv.concat(uv,uv);
-    for(let j=0;j<5;j++){
-      const start=stride*3+j*ds;
-      indices3.push(...Array.from(pendant.index.array,x=>x+start));
-      all.push(...pendant.attributes.uv.array);
-    }
-    g.setIndex(indices3);
-    g.setAttribute('uv',new T.Float32BufferAttribute(all,2));
-    for(const key of ['position','normal'])g.setAttribute(key,new T.BufferAttribute(new Float32Array(all.length*1.5),3).setUsage(T.DynamicDrawUsage));
-    return make(g,2)
-  });
   const configure=(m,L)=>{const u=m.material.uniforms;u.c.value.copy(L.c);u.salt.value=Math.random()*6;return u};
   const up=V(0,1,0),dir=V();
   // Shed separate tumbling chunks. They settle on the floor, then sink into it.
@@ -167,74 +136,5 @@ export function solids({pool,run,X,cam,M,sv,loose}){
       u.heat.value=1-f;u.a.value=k*(1-f*f);
     });
   }
-  const a=V(),b=V(),d=V(),p=V(),normal=V(),bin=V();
-  const ring=Array.from({length:sides},(_,j)=>[Math.sin(TAU*j/sides),Math.cos(TAU*j/sides)]);
-  // Bends are in world coordinates, so a moving camera can look around the coils.
-  // A fine neck supports a heavy bead. The neck pinches off before the ink falls.
-  const dropProfile=[[0,1.32],[.31,.42],[.61,.27],[.78,.65],[.89,1],[.965,.71],[1,.01]];
-  function ink(A,B,C,D,w,T,L,pull=0){
-    w*=(L.mass??1)*1.055;
-    const m=roots(),u=configure(m,L),pos=m.geometry.attributes.position,norm=m.geometry.attributes.normal;
-    let next=0;
-    const phase=u.salt.value;
-    run(m,T+.69,(t,k,active)=>{
-      const g=outC(t/T),q=clamp((t-T)/.69),fade=1-ease((q-.36)/.64);
-      const lurch=Math.sin(Math.PI*q),shed=active&&t>=next&&g>.48&&q<.82;
-      if(shed)next=t+(sv.reduced?.13:.07);
-      const count=3;
-      m.geometry.setDrawRange(0,(count*N+(sv.reduced?0:30))*6*sides);
-      for(let j=0;j<=N;j++){
-        const r=j/N,v=r*g*(1-.28*ease((q-.51)/.49)),h=1-v;
-        a.lerpVectors(A,B,v);b.lerpVectors(B,C,v);d.lerpVectors(C,D,v);
-        a.lerp(b,v);d.lerpVectors(b,d,v);p.lerpVectors(a,d,v);
-        p.y-=q*q*1.66*v;
-        p.addScaledVector(X.rt,pull*lurch*v*v*.53);
-        d.sub(a).normalize();
-        normal.crossVectors(d,Math.abs(d.dot(X.tc))>.965?up:X.tc).normalize();
-        bin.crossVectors(d,normal);
-        const knot=Math.sin(27*v-15*t+phase),curl=Math.sin(14*v-10*t+phase);
-        const size=w*g*fade*(.23+.77*Math.pow(Math.sin(Math.PI*r),.32))*(1-.55*r*r)*(.80+.26*knot+.22*curl+.16*Math.sin(61*v+phase*3));
-        const fork=g*fade*w*(Math.sin(r*3.04)*1.3+.76*r);
-        const twist=12*v-9*t+phase,tail=ease((r-.66)/.34);
-        for(let branch=0;branch<count;branch++){
-          const sign=branch===1?1:branch===2?-1:0,amp=sign*fork;
-          const off=amp*(1.12+.32*curl-.84*tail)+w*.19*knot;
-          const depth=amp*Math.sin(twist)+tail*sign*.5*g;
-          const x=p.x+normal.x*off+bin.x*depth;
-          const drip=Math.max(0,Math.sin(23*r+phase))**7;
-          const y=p.y+normal.y*off+bin.y*depth+sign*tail*.74*g-.22*w*curl
-            -drip*(.18+q*.74)*g;
-          const z=p.z+normal.z*off+bin.z*depth;
-          const thick=size*(branch?.249+.115*curl:.87)*(1-.31*tail);
-          if(!branch && !sv.reduced && j>=4 && j%6===4 && j<30){
-            const h=(j-4)/6,u=(t*2.07+h*.37+phase)%1;
-            const ext=g*(.68+1.88*u*u+.3*Math.sin(h*3.7+phase)),detach=ease((u-.75)*4);
-            const rad=g*fade*(.15+.069*w)*(1-.55*detach);
-            const back=thick*.62;
-            for(let row=0;row<7;row++){
-              const [f,width]=dropProfile[row];
-              const R=rad*width*(row<3?1-detach:1),ix=(3*(N+1)+7*h+row)*sides;
-              const Y=y-back-f*ext-detach*.76,X0=x+f*.11*knot,Z=z+back;
-              for(let l=0;l<sides;l++){
-                const [dx,dz]=ring[l];norm.setXYZ(ix+l,dx,.38-row*.12,dz);
-                pos.setXYZ(ix+l,X0+dx*R,Math.max(.046,Y),Z+dz*R);
-              }
-            }
-          }
-          if(!branch && shed && (j===9||j===21||j===29)){
-            M.puff('ink',x,y-.14,z,.53*knot,-2.13+curl,.25,.21+.18*w,.11,.51,L.c,{g:15,st:3.1,tag:1});
-            if(!sv.reduced)M.puff('ink',x,y,z,7.3*knot,4.3*curl,1,.22,.09,.57,L.c,{g:17,st:1.25,tag:1});
-          }
-          for(let l=0;l<sides;l++){
-            const [ux,uy]=ring[l],xx=ux*thick,yy=uy*thick*.89;
-            const ix=(branch*(N+1)+j)*sides+l;
-            const nx=normal.x*xx+bin.x*yy,ny=normal.y*xx+bin.y*yy,nz=normal.z*xx+bin.z*yy;
-            norm.setXYZ(ix,nx,ny,nz);pos.setXYZ(ix,x+nx,Math.max(.04,y+ny),z+nz);
-          }
-        }
-      }
-      norm.needsUpdate=pos.needsUpdate=true;u.heat.value=fade;u.a.value=k*fade;
-    });
-  }
-  return {rock,shard,ink,breakRock,...relics({pool,make:(g,k)=>{const m=make(g,k);m.material.uniforms.big.value=1;return m},run,X,breakRock})};
+  return {rock,shard,breakRock,...relics({pool,make:(g,k)=>{const m=make(g,k);m.material.uniforms.big.value=1;return m},run,X,breakRock})};
 }

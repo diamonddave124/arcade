@@ -21,7 +21,6 @@ const G={
   gavel:()=>merge([cyl(.1,.13,4,6,0,2),cyl(.72,.72,1.5,8,0,4,0,0,0,Math.PI/2),cyl(.84,.84,.24,8,-.74,4,0,0,0,Math.PI/2),cyl(.84,.84,.24,8,.74,4,0,0,0,Math.PI/2),box(.4,1.2,.9,0,4)]),
   pointer:()=>merge([cyl(.13,.09,1.9,4,0,.95),kite([[-.12,1.7],[-.42,2.15],[0,3.05],[.42,2.15],[.12,1.7]],.08),cyl(.26,.26,.2,8,0,0,0,Math.PI/2)]),
   halo:()=>{const l=[new T.TorusGeometry(1.25,.1,4,26)];for(let i=0;i<12;i++){const a=i/12*Math.PI*2,h=i%3?.42:.95;l.push(cyl(0,.13,h,4,Math.sin(a)*(1.3+h/2),Math.cos(a)*(1.3+h/2),0,0,0,-a))}return merge(l)},
-  shackle:()=>{const l=[put(new T.TorusGeometry(1,.17,5,18),0,0,0,Math.PI/2)];for(let i=0;i<6;i++){const a=i/6*Math.PI*2;l.push(cyl(0,.13,.34,4,Math.sin(a)*1.27,0,Math.cos(a)*1.27,Math.PI/2,a,0))}l.push(box(.42,.52,.24,0,0,1.12));return merge(l)},
   // flies towards -x
   arrow:()=>merge([cyl(.07,.07,4,5,.4,0,0,0,0,Math.PI/2),cyl(.0,.42,1.15,4,-2.1,0,0,0,0,Math.PI/2,new T.Vector3(1,1,.45)),box(.9,.5,.05,2.2,.2,0,0,0,-.3),box(.9,.5,.05,2.2,-.2,0,0,0,.3),box(.9,.05,.5,2.2,0,.2,0,.3)]),
   petal:()=>merge([kite([[0,0],[-.16,.5],[-.36,2.9],[0,3.75],[.36,2.9],[.16,.5]],.03)]),
@@ -29,7 +28,7 @@ const G={
   slab:()=>merge([put(new T.BoxGeometry(1.9,3.9,.8,2,5,1),0,0),cyl(.0,1.32,1.0,4,0,2.42,0,0,Math.PI/4,0,flat(.42)),cyl(1.32,0,.8,4,0,-2.3,0,0,Math.PI/4,0,flat(.42))],.16),
   half:()=>{const s=new T.SphereGeometry(1,5,6,-Math.PI/2,Math.PI);const c=put(new T.CircleGeometry(1,9),0,0,0,0,Math.PI);return merge([s,c],.2)},
 };
-const COUNT={petal:7,shackle:3,pointer:2,column:2,half:2},STONE={column:1,slab:1,half:1,hand:1};
+const COUNT={petal:7,pointer:2,column:2,half:2},STONE={column:1,slab:1,half:1,hand:1};
 export function relics({pool,make,run,X,L0,breakRock}){
   const P={},get=n=>{ if(!P[n]){const g=G[n]();P[n]=pool(COUNT[n]||1,()=>make(g,STONE[n]?0:1))} return P[n]()};
   // A stone hand with fingers that really close. curl 0 is open, 1 is a fist
