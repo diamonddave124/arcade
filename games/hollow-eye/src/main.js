@@ -1,3 +1,4 @@
+import { mastery, bestGrade } from './mastery.js';
 import { makeWarden } from './warden.js';
 let warden;
 import { THREE, TEX, COL, U, V, loadTextures, clamp, lerp, damp, ease, outC, inC, outBack, NOISE } from './gfx.js';
@@ -7,7 +8,7 @@ import { makeBody } from './body.js'; import { makeTrail } from './moves.js'; im
 
 const stage = $('#stage'), canvas = $('#c'); $('#ltxt').textContent = 'Loading';
 // ---------- save (works without storage) ----------
-const KEY = 'hollow-eye-1', FRESH = { lvl: 1, xp: 0, pts: 0, str: 0, vit: 0, foc: 0, best: 0, bestRank: '', wins: 0, tries: 0, trials: {}, seen: {}, sound: true, reduced: false, weapon: 'sword', tier: 0, tierMax: 0, look: 'crimson', looks: ['crimson'], lay: {}, bests: {}, book: {}, fresh: 0 };
+const KEY = 'hollow-eye-1', FRESH = { lvl: 1, xp: 0, pts: 0, str: 0, vit: 0, foc: 0, best: 0, bestRank: '', bestGrade: '', wins: 0, tries: 0, trials: {}, seen: {}, sound: true, reduced: false, weapon: 'sword', tier: 0, tierMax: 0, look: 'crimson', looks: ['crimson'], lay: {}, bests: {}, book: {}, fresh: 0 };
 let sv = { ...FRESH };
 try {
   const old = JSON.parse(localStorage.getItem(KEY));
@@ -23,6 +24,9 @@ if (sv.wins) {
   sv.tierMax = Math.max(1, sv.tierMax);
   if (sv.best && !sv.bests[0]) sv.bests[0] = [sv.best, sv.bestRank];
 }
+// Keep the grade independent of the grade attached to a fastest time.
+sv.bestGrade = Object.values(sv.bests).reduce((grade, record) =>
+  bestGrade(grade, record?.[1]), bestGrade(bestGrade('', sv.bestGrade), sv.bestRank));
 delete sv.arm;
 delete sv.grasp;
 delete sv.s4;
@@ -64,10 +68,10 @@ window.addEventListener('pointermove', e => { if (edit && e.pointerId === edit.i
 const up = e => { if (edit && e.pointerId === edit.id) { edit = null; save(); } if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stI.style.transform = ''; stE.style.left = stE.style.top = stE.style.bottom = ''; } const b = ptr.get(e.pointerId); if (b) { ptr.delete(e.pointerId); if (b.dataset) { b.classList.remove('dn'); release(b.dataset.b); } else release(b); } }; for (const n of ['pointerup', 'touchend', 'click']) window.addEventListener(n, () => audio.init(), true); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 for (const n of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick']) document.addEventListener(n, e => e.preventDefault(), { passive: false }); document.addEventListener('contextmenu', e => e.preventDefault());
 const KM = { Space: 'dodge', ShiftLeft: 'dodge', KeyF: 'guard', KeyL: 'guard', KeyJ: 'light', KeyK: 'heavy', Digit1: 's1', Digit2: 's2', Digit3: 's3', KeyR: 'heal', KeyE: 'exec' };
-window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) return; audio.init(); if (e.repeat) return; kd[e.code] = 1; if (any && mode !== 'title') any(e); if (e.code === 'Escape' && mode === 'fight') return paused ? resume() : pause(); if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space') && $('#go')) return begin(); if (mode === 'results' && (e.code === 'Enter' || e.code === 'Space') && $('#ag')) return fight(false); if (KM[e.code] && mode === 'fight' && !paused) { setKeys(true); e.preventDefault(); press(KM[e.code]); } });
+window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) return; audio.init(); if (e.repeat) return; kd[e.code] = 1; if (any && mode !== 'title') any(e); if (e.code === 'Escape' && mode === 'fight') return paused ? resume() : pause(); if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space') && $('#go')) return begin(); if (mode === 'results' && (e.code === 'Enter' || e.code === 'Space') && $('#ag')) return fight(true); if (KM[e.code] && mode === 'fight' && !paused) { setKeys(true); e.preventDefault(); press(KM[e.code]); } });
 window.addEventListener('keyup', e => { kd[e.code] = 0; if (KM[e.code]) release(KM[e.code]); }); window.addEventListener('blur', () => { for (const k in kd) kd[k] = 0; for (const k in held) held[k] = false; });
 const gpPrev = {}; const GB = { 0: 'dodge', 1: 'heal', 2: 'light', 3: 'heavy', 4: 'guard', 5: 's1', 6: 's2', 7: 's3', 13: 'heal', 11: 'exec' };
-function readInput() { let x = stick.x, y = -stick.y; if (kd.KeyA || kd.ArrowLeft) x -= 1; if (kd.KeyD || kd.ArrowRight) x += 1; if (kd.KeyW || kd.ArrowUp) y += 1; if (kd.KeyS || kd.ArrowDown) y -= 1; const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(g => g) : null; if (gp) { if (Math.hypot(gp.axes[0], gp.axes[1]) > .18) { x += gp.axes[0]; y -= gp.axes[1]; } for (const i in GB) { const d = gp.buttons[i] && gp.buttons[i].pressed; if (d && !gpPrev[i]) { setKeys(true); press(GB[i]); if (mode === 'results' && i === '0' && $('#ag')) fight(false); } if (!d && gpPrev[i]) release(GB[i]); gpPrev[i] = d; } } const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; } const f = C.yaw, fx_ = Math.sin(f), fz = Math.cos(f); inp.mx = fx_ * y - fz * x; inp.mz = fz * y + fx_ * x; inp.hold = held; }
+function readInput() { let x = stick.x, y = -stick.y; if (kd.KeyA || kd.ArrowLeft) x -= 1; if (kd.KeyD || kd.ArrowRight) x += 1; if (kd.KeyW || kd.ArrowUp) y += 1; if (kd.KeyS || kd.ArrowDown) y -= 1; const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(g => g) : null; if (gp) { if (Math.hypot(gp.axes[0], gp.axes[1]) > .18) { x += gp.axes[0]; y -= gp.axes[1]; } for (const i in GB) { const d = gp.buttons[i] && gp.buttons[i].pressed; if (d && !gpPrev[i]) { setKeys(true); press(GB[i]); if (mode === 'results' && i === '0' && $('#ag')) fight(true); } if (!d && gpPrev[i]) release(GB[i]); gpPrev[i] = d; } } const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; } const f = C.yaw, fx_ = Math.sin(f), fz = Math.cos(f); inp.mx = fx_ * y - fz * x; inp.mz = fz * y + fx_ * x; inp.hold = held; }
 
 // ---------- camera ----------
 const C = { yaw: Math.PI, pos: V(0, 2, 12), look: V(0, 4, 0), fov: 58, top: 8, kick: V(), kv: V(), zoom: 0, cine: null, snap: true, side: .95 };
@@ -262,9 +266,23 @@ let tearT = -1, mode = 'load', paused = false, T = 0, cine = null, acc = 0;
 // ---------- cinematics ----------
 const play = (dur, f, end) => { cine = { t: 0, dur, f, end, fired: {} }; }; const once = (k, at, f) => { if (cine && cine.t >= at && !cine.fired[k]) { cine.fired[k] = 1; f(); } };
 const shot = (px, py, pz, lx, ly, lz, fov, roll) => { C.cine = { pos: V(px, py, pz), look: V(lx, ly, lz), fov, roll }; };
-function resetWorld() { warden?.clear(); flesh?.reset(); ui.noMarks(); voicedContact=false; B.headIn.quaternion.identity(); U.reveal.value = 0; U.paper.value = 0; tearT = -1; W.force = false; W.skyM.uniforms.uDim.value = .36; W.shaftM.uniforms.c.value.setRGB(.1, .092, .083); W.hole.material.color.set(0xd8cbb0); W.dark = 0; Q.length = 0; for (const m of [...B.mats]) m.userData.u.uDis.value = 0; B.sev.visible = B.eye.visible = true; B.root.visible = true; BA.over = BA.hlOver = PA.over = null; BA.snap(); P.root.scale.setScalar(1); P.root.position.y = 0; P.bladeM.emissiveMap = P.crack; show && show.clear(); fx.stick(false); S.starP = null; S.starV = undefined; S.dimT = S.dimV = 0; fx.comet(headW, headW, 0, 0); for (let i = 0; i < 5; i++) fx.twinkle(i, headW, 0); fx.beam(headW, 0, 0, 0, 0); audio.heat = 0; ui.style(0); $('#clash').classList.remove('on'); $('#brk').classList.remove('on'); P.J.head.visible = true; Object.assign(S, { flash: 0, hurt: 0, desat: 0, cue: null, star: 0, inv: 0, bossF: 0, plF: 0 }); C.kick.set(0, 0, 0); C.kv.set(0, 0, 0); C.zoom = 0; for (const g of ghosts) { g.t = 0; g.root.visible = false; } fx.clear(); ui.bigOff(); ui.hush(); $('#fin').classList.remove('on'); audio.muffle(false); ui.resetBars(); }
+function resetWorld() {
+  PA.drop();
+  BA.legT = BA.lg = BA.jolt = 0;
+  BA.pp.setScalar(0); BA.pv.setScalar(0);
+  S.beam = S.perf = 0;
+  S.brk = false;
+  warden?.clear(); flesh?.reset(); ui.noMarks(); voicedContact=false; B.headIn.quaternion.identity(); U.reveal.value = 0; U.paper.value = 0; tearT = -1; W.force = false; W.skyM.uniforms.uDim.value = .36; W.shaftM.uniforms.c.value.setRGB(.1, .092, .083); W.hole.material.color.set(0xd8cbb0); W.dark = 0; Q.length = 0; for (const m of [...B.mats]) m.userData.u.uDis.value = 0; B.sev.visible = B.eye.visible = true; B.root.visible = true; BA.over = BA.hlOver = PA.over = null; BA.snap(); P.root.scale.setScalar(1); P.root.position.y = 0; P.bladeM.emissiveMap = P.crack; show && show.clear(); fx.stick(false); S.starP = null; S.starV = undefined; S.dimT = S.dimV = 0; fx.comet(headW, headW, 0, 0); for (let i = 0; i < 5; i++) fx.twinkle(i, headW, 0); fx.beam(headW, 0, 0, 0, 0); audio.heat = 0; ui.style(0); $('#clash').classList.remove('on'); $('#brk').classList.remove('on'); P.J.head.visible = true; Object.assign(S, { flash: 0, hurt: 0, desat: 0, cue: null, star: 0, inv: 0, bossF: 0, plF: 0 }); C.kick.set(0, 0, 0); C.kv.set(0, 0, 0); C.zoom = 0; for (const g of ghosts) { g.t = 0; g.root.visible = false; } fx.clear(); ui.bigOff(); ui.hush(); $('#fin').classList.remove('on'); audio.muffle(false); ui.resetBars(); }
 function wings(on) { PA.size = on ? 1 : 0; P.cape.visible = !on; P.capeM.userData.u.uDis.value = 0; P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = on && P.stage >= 2; P.bladeM.emissiveIntensity = on ? P.glow : 0; P.visor.material.color.set(on ? P.eye : 0x6a4a28); }
-function startSim() { sim.stats = { str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drill ? A[drill.id].name : '', 0); sim.reset(); sim.bt = 0; for (const k in held) held[k] = false; inp.press = {}; }
+function startSim() { sim.stats = { str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drill ? A[drill.id].name : '', 0); sim.reset();
+  acc = 0;
+  for (const pointerId of ptr.keys()) up({ pointerId });
+  if (stick.id !== null) up({ pointerId: stick.id });
+  for (const k in held) held[k] = false;
+  for (const k in kd) kd[k] = 0;
+  inp.mx = inp.mz = 0;
+  inp.press = {};
+}
 function hudOn(v) { $('#hud').classList.toggle('off', !v); }
 function begin() { drill = null; ui.screen(''); if (sv.tries) fight(false); else intro(); }
 function go() { cine = null; C.cine = null; C.snap = true; any = null; $('#skip').classList.add('off'); ui.hush(); mode = 'fight'; hudOn(true); ui.fillK = null; ui.bossE.style.opacity = 1; sim.running = true; PA.over = BA.over = null; sim.b.gap = 1.0; C.side = .95; $('#bname b').textContent = sv.tier && !drill ? `The Hollow Eye, ${TIERS[sv.tier].name}` : BOSS.name; if (drill) { ui.say(`<b>${A[drill.id].name}</b> &nbsp;${A[drill.id].tip}`, 4); return; } if (!coarse) hint('mv', 'WASD to move. Click to attack', 3); else hint('mv', 'Slide your left thumb to move', 2.6); }
@@ -281,7 +299,15 @@ function intro() {
       once('h', 12.05, () => { P.cape.visible = false; PA.capeWind = 0; PA.over = 'burst'; PA.overK = 26; PA.sp = 0; audio.play('ignite'); audio.start(0); audio.ambient(.2, .1); flash(.7, 0xffc070); P.bladeM.emissiveIntensity = P.glow; P.visor.material.color.set(P.eye); P.halo.visible = P.stage >= 2; fx.shock(V(0, .07, 6.2), 9, 0xffa040, .6); fx.shock(V(0, 1.3, 6.2), 5, 0xffe0b0, .4, cam.quaternion); fx.burst(V(0, 1.2, 6.2), 90, GOLD, { speed: 10, size: .2, up: 4, hot: 1.6 }); fx.embers(V(0, 1.2, 6.2), 60, 0xffb050, 4); kick(0, .4, 1, 12); feathers(16); }); if (t >= 12.05) { PA.size = outBack((t - 12.05) / .22); const q = t - 12.05; shot(-1.9 - q * .25, 1.2, 8.9 + q * 1.4, 0, 1.6 + q * .7, 6.2 - q * 3, 52 + q * 6); } }
   }, () => { for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; wings(true); go(); });
 }
-function fight(first) { vary = {}; audio.weapon = sv.weapon || 'sword'; audio.row = 0; ui.screen(''); mode = 'ready'; startSim(); resetWorld(); wings(true); for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; hudOn(true); audio.ambient(.2); S.black = 1; S.blackTo = 0; any = null; C.cine = null; C.snap = true; audio.start(0); PA.over = 'burst'; PA.overK = 20; PA.sp = 0;
+function fight(instant) { vary = {}; audio.weapon = sv.weapon || 'sword'; audio.row = 0; ui.screen(''); mode = 'ready'; startSim(); resetWorld(); wings(true); for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; hudOn(true); audio.ambient(.2); S.black = 1; S.blackTo = 0; any = null; C.cine = null; C.snap = true; audio.start(0); PA.over = 'burst'; PA.overK = 20; PA.sp = 0;
+  if (instant) {
+    S.black = 0;
+    C.yaw = sim.toBoss();
+    PA.snapToRest(sim.p);
+    go();
+    sim.b.gap = .7;
+    return;
+  }
   play(1.05, t => { ui.fillK = clamp(t / .7); BA.over = spread; BA.hlOver = spreadS; C.side = .95; once('r', .05, () => audio.play('ignite')); once('s', .1, () => { fx.shock(V(0, .07, 6.2), 7, 0xffa040, .5); fx.burst(V(0, 1.2, 6.2), 50, GOLD, { speed: 8, size: .18, up: 3, hot: 1.5 }); }); }, () => { BA.hlOver = null; go(); sim.b.gap = .7; }); }
 function death(id) {
   mode = 'death'; audio.play('dead'); audio.stop(.35); audio.muffle(true); $('#hud').classList.add('dim'); S.cue = null; feathers(40); for (let i = 0; i < 3; i++) later(i * .15, () => feathers(12)); const p = sim.p, y = sim.toBoss(), a0 = cam.position.clone(); const a = A[id]; ui.warnOff;
@@ -303,12 +329,35 @@ function finisher() {
 // a combo landed: write it in the book. Entries are worth a little XP on the next results screen, a full page gives wings
 let earned = [];
 function found(k, q) { const v = q > 1 ? 2 : 1, was = sv.book[k] || 0; if (was >= v) return; sv.book[k] = v; if (!was) { sv.fresh++; BOOK.forEach((g, i) => { const p = pageOf(i); if (p.keys.includes(k) && p.has(sv.book) === p.keys.length && !sv.looks.includes(g.wings)) { sv.looks = [...sv.looks, g.wings]; earned.push(`${WINGS[g.wings][0]} wings unlocked`); later(.8, () => { ui.say(`<b>${g.tab} page complete.</b> ${WINGS[g.wings][0]} wings unlocked`, 2.6); audio.play('level'); }); } }); } save(); }
-function rank(win, s, t) { if (!win) { const l = sim.b.hp / sim.b.maxHp; return l < .3 ? 'C' : l < .65 ? 'D' : 'E'; } let q = 0; q += t < 100 ? 4 : t < 140 ? 3 : t < 190 ? 2 : 1; q += s.hits <= 1 ? 4 : s.hits <= 4 ? 3 : s.hits <= 7 ? 2 : 1; q += s.parries >= 6 ? 2 : s.parries >= 3 ? 1 : 0; return q >= 9 ? 'S' : q >= 6 ? 'A' : 'B'; }
 function finish(win, line) {
-  mode = 'results'; $('#hud').classList.remove('dim'); hudOn(false); C.cine = C.cine; const s = sim.s, time = Math.round(sim.time), r = rank(win, s, time); sv.tries++; let pb = ''; if (win) { sv.wins++; const bt = sv.bests[sv.tier]; if (!bt || time < bt[0]) { sv.bests[sv.tier] = [time, r]; pb = 'New best time'; } else pb = `Best ${bt[0]}s`; if (sv.tier === 0) { sv.best = sv.bests[0][0]; sv.bestRank = sv.bests[0][1]; } const nw = []; if (sv.tierMax < 2 && sv.tier >= sv.tierMax) { sv.tierMax = Math.min(2, sv.tier + 1); nw.push(`${TIERS[sv.tierMax].name} unlocked`); } const lk = [0, 'ashen', 'dawn'][sv.tier]; if (lk && !sv.looks.includes(lk)) { sv.looks = [...sv.looks, lk]; nw.push(`${lk === 'ashen' ? 'Ashen' : 'Dawn'} wings unlocked`); } if (nw.length) line = `<b class="nw">${nw.join('. ')}.</b>`; }
-  if (earned.length) { line = `<b class="nw">${earned.join('. ')}.</b>`; earned = []; } const fresh = sv.fresh; sv.fresh = 0;
+  mode = 'results';
+  $('#hud').classList.remove('dim');
+  hudOn(false);
+  const s = sim.s, time = Math.round(sim.time), phase = sim.b.phase + 1;
+  const { rank, tip } = win ? mastery(s, time) : {};
+  const previous = sv.bests[sv.tier]?.[0];
+  const delta = previous ? time - previous : null;
+  sv.tries++;
+  if (win) {
+    sv.wins++;
+    sv.bestGrade = bestGrade(sv.bestGrade, rank);
+    if (!previous || time < previous) sv.bests[sv.tier] = [time, rank];
+    if (sv.tier === 0) [sv.best, sv.bestRank] = sv.bests[0];
+    const nw = [];
+    if (sv.tierMax < 2 && sv.tier >= sv.tierMax) {
+      sv.tierMax = Math.min(2, sv.tier + 1);
+      nw.push(`${TIERS[sv.tierMax].name} unlocked`);
+    }
+    const lk = [0, 'ashen', 'dawn'][sv.tier];
+    if (lk && !sv.looks.includes(lk)) {
+      sv.looks = [...sv.looks, lk];
+      nw.push(`${lk === 'ashen' ? 'Ashen' : 'Dawn'} wings unlocked`);
+    }
+    if (nw.length) line = nw.join(' · ');
+  }
+  if (earned.length) { line = earned.join(' · '); earned = []; } const fresh = sv.fresh; sv.fresh = 0;
   let gain = Math.round(s.dealt / sim.b.maxHp * 190 + s.parries * 7 + s.perfects * 5 + sim.b.phase * 22 + s.execs * 6 + s.clashes * 12 + (win ? 130 : 10)); gain = Math.round(gain * TIERS[sv.tier].xp) + fresh * 2; for (const t of TRIALS) if (!sv.trials[t.id] && t.test(s)) { sv.trials[t.id] = 1; gain += t.xp; } let l0 = sv.lvl, x0 = sv.xp; if (sv.lvl < LEVEL.max) { sv.xp += gain; while (sv.lvl < LEVEL.max && sv.xp >= LEVEL.need(sv.lvl)) { sv.xp -= LEVEL.need(sv.lvl); sv.lvl++; sv.pts++; } if (sv.lvl >= LEVEL.max) sv.xp = 0; } save(); audio.play('slide'); audio.ambient(.45);
-  const show = () => ui.results({ win, line, rank: r, left: Math.ceil(sim.b.hp / sim.b.maxHp * 100), time, s, pb, l0, x0, gain, found: fresh }, sv, { book: () => { audio.play('ui'); ui.book(sv, () => { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }); }, again: () => { audio.play('ui'); fight(false); }, prep: () => { audio.play('ui'); prepare(show); }, save, how: () => ui.how(() => { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }, keys) }); show(); }
+  const show = () => ui.results({ win, line, rank, tip, phase, previous, delta, left: Math.ceil(sim.b.hp / sim.b.maxHp * 100), time, s, l0, x0, gain, found: fresh }, sv, { book: () => { audio.play('ui'); ui.book(sv, () => { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }); }, again: () => { audio.play('ui'); fight(true); }, prep: () => { audio.play('ui'); prepare(show); }, save, how: () => ui.how(() => { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }, keys) }); show(); }
 function pause() { if (mode !== 'fight' || paused) return; paused = true; audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, id => { paused = false; drill = { ...drill, id }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
 $('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.ctx && audio.ctx.suspend && audio.ctx.suspend(); } else audio.ctx && audio.ctx.resume(); });
@@ -364,7 +413,16 @@ function visuals(dt, wdt, realDt=dt) {
   for (const g of ghosts) if (g.t > 0) { g.t -= dt; const q = g.t / g.life; g.m.opacity = q * .55; if (g.t <= 0) g.root.visible = false; }
   for (const f of W.flames) if (f.on && Math.random() < dt * 5) fx.p(f.x + (Math.random() - .5) * .3, f.y + .2, f.z + (Math.random() - .5) * .3, 0, 1.4 + Math.random(), 0, .05 + Math.random() * .1, Math.random() < .5 ? 0xff5a30 : 0xffb080, 1.3, { g: -.5, hot: 1.5 });
   if(mode==='fight')warden.update(wdt); else warden.clear();
-  fx.update(dt, wdt); camera(dt); followEye(); if (post.U.im.value.z) { const r = post.U.res.value, e = U.eyeMask.value; post.U.ime.value.set(e.x / r.x, e.y / r.y, e.z / r.y * 1.08); } fx.dust.uniforms.c.value.set(cam.position.x, 0, cam.position.z); W.update(dt, T, cam, b.x, b.z, 5);
+  fx.update(dt, wdt); camera(dt); followEye();
+  if (ui.combatCues(sim, mode === 'fight')) {
+    // Project the animated eye, including during head-down poses where followEye skips the mask.
+    cam.updateMatrixWorld();
+    tmp.copy(headW);
+    tmp.y += 1.35;
+    tmp.project(cam);
+    ui.target.style.transform = `translate3d(${Math.round((1 + tmp.x) * SW / 2)}px,${Math.round((1 - tmp.y) * SH / 2)}px,0) translate(-50%,-100%)`;
+  }
+  if (post.U.im.value.z) { const r = post.U.res.value, e = U.eyeMask.value; post.U.ime.value.set(e.x / r.x, e.y / r.y, e.z / r.y * 1.08); } fx.dust.uniforms.c.value.set(cam.position.x, 0, cam.position.z); W.update(dt, T, cam, b.x, b.z, 5);
   if (W.force) { W.paper.visible = W.inkDisc.visible = U.reveal.value > 1; W.shaft.visible = true; W.hole.visible = true; W.cap.visible = true; W.hole.position.x = b.x; W.hole.position.z = b.z; W.hemi.intensity = .55; W.key.intensity = 1.3; W.skyM.uniforms.uDim.value = .16; } else { W.hole.position.x = W.hole.position.z = 0; } if (mode === 'intro' || mode === 'title') W.haze.material.opacity = W.wide ? 0 : .42; if (mode === 'fight' || mode === 'ready') { W.wide = 0; P.root.scale.setScalar(1); if (!W.force) W.skyM.uniforms.uDim.value = .36; }
   W.key.position.set(p.x * .5 + b.x * .5 + 3, 24, p.z * .5 + b.z * .5 + 5); W.key.target.position.set((p.x + b.x) / 2, 0, (p.z + b.z) / 2);
   S.flash = Math.max(0, S.flash - dt * 4.2); S.hurt = Math.max(0, S.hurt - dt * 2.2); if (mode !== 'death') S.desat = damp(S.desat, sim.slowT > 0 ? .75 : 0, 10, dt); if (sim.slowT <= 0 && S.muf) { S.muf = false; audio.muffle(false); } if (sim.slowT > 0) S.muf = true; S.black = damp(S.black, S.blackTo, 5, dt); const u = post.U; u.flash.value.set(S.fr, S.fg, S.fb, clamp(S.flash)); u.hurt.value = Math.max(S.hurt * .75, mode === 'fight' && p.hp / p.maxHp < .3 ? .22 + .1 * Math.sin(T * 5) : 0); u.desat.value = S.desat; u.blue.value = p.od > 0 ? .5 : 0; fx.calm = S.cue && mode === 'fight' ? .45 : 1; u.zoom.value = sv.reduced ? 0 : Math.max(0, C.zoom - .4) * .55 * (S.cue && mode === 'fight' ? 0 : 1); u.time.value = T; u.paper.value = U.paper.value; u.black.value = S.black < .01 ? 0 : S.black; u.dim.value = S.dimV = damp(S.dimV || 0, Math.max(S.dimT || 0, show.want()), S.dimT || show.want() ? 24 : 10, dt); u.inv.value = S.inv && !sv.reduced ? 1 : 0;

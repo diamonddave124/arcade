@@ -46,6 +46,16 @@ const JN = ['hips', 'chest', 'head', 'armR', 'elR', 'armL', 'elL', 'legR', 'knR'
 export const POSES = P0; const MV = makeMoves(mix), FROM = { heavy: 1, rift: 2, crescent: 1, dodge: 0, parry: 2, overdrive: 1 }, LINKED = { light: 'atk', heavy: 'heavy', rift: 'rift', crescent: 'cres' };
 export class HunterAnim {
   constructor(m) { this.m = m; this.sp = 0; this.li = 0; this.y = 0; this.size = 0; this.run = 0; this.over = null; this.lx = 0; this.lz = 0; this.wind = 0; this.spin = 0; this.ly = 0; this.mv = null; this.fin = null; this.hop = 0; this.fl = 0; this.fw = 0; this.trail = 0; this.glow = 0; this.calm = 0; }
+  // Instant rematches skip the ready pose that normally blends out the last animation.
+  snapToRest(p) {
+    const rest = REST[this.m.weapon], J = this.m.J;
+    for (const n of JN) J[n].rotation.set(...rest[n]);
+    this.fl = this.fw = this.spin = this.pose = this.hop = this.wind = this.run = 0;
+    this.lx = p.x; this.lz = p.z;
+    this.y = rest.y; this.sp = rest.sp; this.li = rest.li;
+    this.m.sword.rotation.set(...rest.sw);
+    this.m.swordL.rotation.set(...rest.sl);
+  }
   // a linked move has begun: he performs it instead of swinging the plain way
   begin(lk) { this.glow = 0; this.fin = null; this.mv = { to: lk.to, M: MV[lk.to][(lk.v + (FROM[lk.from] || 0)) % 3], u: -9, st: 0, hit: 0, big: lk.tier > 1 || lk.q > 1 }; }
   // finisher: hold the image for d seconds, then break it
@@ -99,7 +109,7 @@ export class HunterAnim {
 // ---------- THE HOLLOW EYE ----------
 const DN = V(0, -1, 0), UP = V(0, 1, 0), a = V(), b = V(), c = V(), d = V(), q = new THREE.Quaternion(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), eu = new THREE.Euler();
 export class GiantAnim {
-  constructor(m, scene) { this.m = m; scene.add(m.sev); scene.add(m.sinew); this.hl = V(-1.55, .95, .2); this.join = 1; this.head = V(-1.15, 7.77, .1); this.hand = V(1.52, .95, .1); this.hr = V(0, 0, 0); this.lean = V(0, 0, 0); this.hipY = 0; this.k = 6; this.spin = 1; this.legT = 0; this.over = null; this.acc = 0; this.t = 0; this.sevP = V(); this.sevQ = new THREE.Quaternion(); this.cue = null; this.shake = 0; this.jolt = 0; this.dead = 0; this.pp = V(0, 0, 0); this.pv = V(0, 0, 0); this.re = []; this.rs = 1; this.bl = { p: 0, y: 0, r: 0, drop: 0, sf: 0, ss: 0, hx: 0, hy: 0, hz: 0, rx: 0, ry: 0, rz: 0, lx: 0, ly: 0, lz: 0, nod: 0, tw: 0, leg: 0 }; }
+  constructor(m, scene) { this.m = m; scene.add(m.sev); scene.add(m.sinew); this.hl = V(-1.55, .95, .2); this.join = 1; this.head = V(-1.15, 7.77, .1); this.hand = V(1.52, .95, .1); this.hr = V(0, 0, 0); this.lean = V(0, 0, 0); this.hipY = 0; this.k = 6; this.spin = 1; this.bootMatrix = new THREE.Matrix4(); this.legT = 0; this.over = null; this.acc = 0; this.t = 0; this.sevP = V(); this.sevQ = new THREE.Quaternion(); this.cue = null; this.shake = 0; this.jolt = 0; this.dead = 0; this.pp = V(0, 0, 0); this.pv = V(0, 0, 0); this.re = []; this.rs = 1; this.bl = { p: 0, y: 0, r: 0, drop: 0, sf: 0, ss: 0, hx: 0, hy: 0, hz: 0, rx: 0, ry: 0, rz: 0, lx: 0, ly: 0, lz: 0, nod: 0, tw: 0, leg: 0 }; }
   snap() { this.snapN = 2; this.re.length = 0; }
   // A blow lands. Each finishing button breaks him in its own way. dx,dz: the way he is thrown (world)
   react(kind, dx, dz, amp = 1) { const n = Math.hypot(dx, dz) || 1, L = this.re[this.re.length - 1]; if (L && L.t < .1 && L.kind === kind) { L.a = Math.max(L.a, amp); return; } this.side = -(this.side || 1); this.re.push({ t: 0, kind, dx: dx / n, dz: dz / n, a: Math.min(1.9, amp), s: this.side }); if (this.re.length > 3) this.re.shift(); }
@@ -143,9 +153,32 @@ export class GiantAnim {
     lp(this.head, H, kH); lp(this.hand, h, kh); lp(this.lean, L, kH * .9); lp(this.hr, R, kH); this.hipY += (hip - this.hipY) * (f || 1 - Math.exp(-7 * D)); this.spin += (spin - this.spin) * (f || 1 - Math.exp(-5 * D)); this.legT += D * (bs.move ? 6 : 0); this.lg = (this.lg || 0) + ((bs.move ? 1 : 0) - (this.lg || 0)) * (1 - Math.exp(-6 * D));
     this.place(bs, dt, sim, t);
   }
+  // Keep the swing and recoil of the traced legs, but aim each shin at a
+  // level ankle. Work in boss space so the whole rig still travels on leaps.
+  plant(i, pitch, roll, lift) {
+    const m = this.m, leg = m.legs[i], ankle = leg.userData.ankle;
+    const height = m.hips.position.y + leg.position.y - .32 - lift;
+    const z = ankle.y * Math.sin(pitch);
+    // Z roll precedes X pitch in the rig's XYZ Euler order.
+    const length = Math.hypot(height, z);
+    leg.rotation.set(Math.atan2(-z, height), 0, roll);
+    leg.scale.y = (length + ankle.x * Math.sin(roll)) / (-ankle.y * Math.cos(roll));
+    a.copy(ankle).multiply(leg.scale).applyQuaternion(leg.quaternion).add(leg.position).add(m.hips.position);
+    this.bootMatrix.makeRotationY(i ? .19 : -.19).setPosition(a.x, lift, a.z);
+    m.boots.setMatrixAt(i, this.bootMatrix);
+    this.bootMatrix.setPosition(a.x, .009 - m.root.position.y, a.z);
+    m.soleShadow.setMatrixAt(i, this.bootMatrix);
+  }
   place(bs, dt, sim, t) {
     const m = this.m, B = this.bodyBlow(bs, dt, sim), ry = bs.yaw; m.root.position.set(bs.x + B.sf * Math.sin(ry) + B.ss * Math.cos(ry), bs.y || 0, bs.z + B.sf * Math.cos(ry) - B.ss * Math.sin(ry)); m.root.rotation.y = ry; const J = this.jolt = Math.max(0, this.jolt - dt * 6); const jx = J * Math.sin(t * 90) * .16;
-    m.spiral.rotation.z -= this.spin * dt; const hp = Math.max(-1.25, this.hipY - Math.max(0, B.drop)); m.hips.position.set(jx, 2.05 + hp, 0); const sg = this.lg || 0, kn = -hp; m.legs[0].rotation.set(Math.sin(this.legT) * .32 * sg + kn * 1.05 - B.sf * .5, 0, -kn * .15 - B.leg * .5); m.legs[1].rotation.set(-Math.sin(this.legT) * .32 * sg - kn * .85 - B.sf * .5, 0, kn * .15 - B.leg); m.legs[0].scale.y = m.legs[1].scale.y = 1 - kn * .12;
+    m.spiral.rotation.z -= this.spin * dt; const hp = Math.max(-1.25, this.hipY - Math.max(0, B.drop)); m.hips.position.set(jx, 2.05 + hp, 0); const sg = this.lg || 0, kn = -hp;
+    const stride = Math.sin(this.legT) * .32 * sg, step = Math.cos(this.legT) * .14 * sg;
+    this.plant(0, stride + kn * 1.05 - B.sf * .5, -kn * .15 - B.leg * .5, Math.max(0, step));
+    this.plant(1, -stride - kn * .85 - B.sf * .5, kn * .15 - B.leg, Math.max(0, -step));
+    m.boots.instanceMatrix.needsUpdate = m.soleShadow.instanceMatrix.needsUpdate = true;
+    const opacity = .85 * clamp(1 - bs.y) * clamp(1 - m.boots.material.userData.u.uDis.value);
+    m.soleShadow.visible = opacity > 0;
+    m.soleShadow.material.opacity = opacity;
     { const h = Math.min(dt, .04), P = this.pp, Q = this.pv; Q.x += (-150 * P.x - 11 * Q.x) * h; Q.z += (-150 * P.z - 11 * Q.z) * h; P.x = clamp(P.x + Q.x * h, -.5, .5); P.z = clamp(P.z + Q.z * h, -.5, .5); } const cy = Math.cos(bs.yaw), sy0 = Math.sin(bs.yaw), pl = this.pp.x * cy - this.pp.z * sy0, pf = this.pp.x * sy0 + this.pp.z * cy; m.torso.rotation.set(clamp(this.lean.x - J * .06 + pf + B.p, -.95, 1.25), this.lean.y - pl * .5 + B.y + B.tw, this.lean.z + jx * .3 - pl + B.r); m.root.updateMatrixWorld(true);
     const nb = a.setFromMatrixPosition(m.neckBase.matrixWorld); m.root.worldToLocal(nb); const H = b.copy(this.head); H.x += jx * 1.6 + pl * 1.5; H.z += -J * .3 + pf * 1.5; H.x += B.hx; H.y = Math.max(1.6, H.y + B.hy); H.z += B.hz; m.head.position.copy(H); m.head.rotation.set(this.hr.x + B.nod, this.hr.y, this.hr.z + B.r * .7);
     c.copy(H).sub(nb); const n = c.length() || 1; c.divideScalar(n); m.neck.position.copy(nb).addScaledVector(c, -.12); m.neck.quaternion.setFromUnitVectors(UP, c); const w = clamp(2.9 / n, .55, 1.1); m.neck.scale.set(w, Math.max(.3, n - .75), w);

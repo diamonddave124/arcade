@@ -8,6 +8,11 @@ const LAY = [['light', 'ATTACK', 88, 62, 88], ['dodge', 'DODGE', 22, 18, 68], ['
 export class UI {
   constructor(app) { this.app = app; const w = $('#btns'); for (const [id, lb, r, b, s] of LAY) { const e = document.createElement('button'); e.dataset.b = id; e.setAttribute('aria-label', lb); e.innerHTML = `<svg viewBox="0 0 24 24"><path d="${I[id]}"/></svg><small>${lb}</small>`; if (/^s\d/.test(id)) e.className = 'sk' + (id === 's3' ? ' od' : ''); w.appendChild(e); this[id] = e; } this.placeAll(); this.dots = $('#dots'); $('.bar.st s').style.left = P.reserve / P.stamina * 100 + '%'; this.stE = $('#style');
     { const e = document.createElement('div'); e.id = 'marks'; e.innerHTML = Object.keys(MK).map(k => `<i data-m="${k}"><svg viewBox="0 0 24 24"><path d="${MK[k]}"/></svg></i>`).join(''); $('#boss').appendChild(e); this.mk = Object.fromEntries([...e.children].map(x => [x.dataset.m, x])); }
+    this.chain = $('#chain');
+    this.target = document.createElement('div');
+    this.target.id = 'punishTarget';
+    this.target.innerHTML = `<svg viewBox="0 0 24 24"><path d="${I.heavy}"/></svg>`;
+    $('#hud').prepend(this.target);
     this.healN = this.heal.querySelector('small'); const p = $('#pips'); for (let i = 0; i < 5; i++) p.innerHTML += '<s><i></i></s>'; this.pip = [...p.querySelectorAll('i')]; this.pips = p; this.hp = $('.hp .fill'); this.hpc = $('.hp .chip'); this.st = $('.st .fill'); this.bf = $('.bbar .fill'); this.bc = $('.bbar .chip'); this.sf = $('.sbar .fill'); this.bossE = $('#boss'); this.cueE = $('#cue'); this.hint = $('#hint'); this.last = {}; this.chipP = 1; this.chipB = 1; this.holdP = 0; this.holdB = 0; this.pv = 1; this.bv = 1; }
   lay(id) { return this.app.sv.lay[id] || LAY.find(l => l[0] === id).slice(2); }
   place(id) { const [r, b, s] = this.lay(id), e = this[id]; e.style.left = e.style.right = 'auto'; e.style[r < 0 ? 'left' : 'right'] = `calc(${Math.abs(r).toFixed(1)}*var(--u) + var(${r < 0 ? '--sl' : '--sr'})*.8)`; e.style.bottom = `calc(${b.toFixed(1)}*var(--u) + var(--sb)*.6)`; e.style.width = e.style.height = `calc(${s}*var(--u))`; }
@@ -35,9 +40,41 @@ export class UI {
   sx(e, v, k) { v = Math.max(0, Math.min(1, v)); const r = v.toFixed(3); if (this.last[k] !== r) { this.last[k] = r; e.style.transform = `scaleX(${r})`; } }
   cls(e, c, on, k) { if (this.last[k] !== on) { this.last[k] = on; e.classList.toggle(c, on); } }
   noMarks() { for (const k in this.mk) this.unmark(k); }
-  resetBars() { $('#link').className = ''; this.chipP = this.chipB = this.pv = this.bv = 1; this.fillK = null; }
+  combatCues(s, active) {
+    const { p, b } = s;
+    const live = active && !s.over && b.state !== 'finish';
+    const punish = live && (b.headDown || b.state === 'stagger');
+    this.cls(this.heavy, 'punish', punish, 'punish');
+    this.cls(this.target, 'on', punish, 'target');
+    this.cls(this.heavy, 'quiet', this.app.sv.reduced, 'quiet');
+
+    // pvT is the current starter's deadline. chainT separately remembers
+    // earned diamonds, including when the next link window has already closed.
+    const open = live && p.pv && p.pvT > 0;
+    const urgent = !!open && p.pvT <= .28;
+    if (urgent && !this.last.urgent) this.app.audio.play('linkTick');
+    const count = p.chainT > 0 ? p.seen.length : 0;
+    const ready = count >= 2 && s.finCd <= 0;
+    this.cls(this.chain, 'on', !!open || count > 0, 'chain');
+    this.cls(this.chain, 'urgent', urgent, 'urgent');
+    if (urgent) this.chain.style.setProperty('--left', (p.pvT / .28).toFixed(2));
+    if (this.last.count !== count || this.last.ready !== ready) {
+      this.last.count = count;
+      this.last.ready = ready;
+      [...this.chain.children].forEach((x, i) => {
+        x.className = i < Math.min(count, 2) ? 'on' : i === 2 && ready ? 'nx' : '';
+      });
+    }
+    return punish;
+  }
+  resetBars() {
+    clearTimeout(this.ct); clearTimeout(this.ht);
+    this.cueE.className = ''; this.hint.classList.remove('on');
+    this.holdP = this.holdB = 0;
+     $('#link').className = ''; this.chipP = this.chipB = this.pv = this.bv = 1; this.fillK = null;
+  }
   update(dt, s) { const p = s.p, b = s.b, hp = p.hp / p.maxHp; let bh = b.hp / b.maxHp; if (this.fillK != null) bh = this.fillK; if (hp < this.pv - .001) this.holdP = .5; this.pv = hp; if ((this.holdP -= dt) < 0) this.chipP += (hp - this.chipP) * Math.min(1, dt * 7); if (this.chipP < hp) this.chipP = hp; if (bh < this.bv - .0005) this.holdB = .55; this.bv = bh; if ((this.holdB -= dt) < 0) this.chipB += (bh - this.chipB) * Math.min(1, dt * 6); if (this.chipB < bh) this.chipB = bh;
-    this.sx(this.hp, hp, 'a'); this.sx(this.hpc, this.chipP, 'b'); this.sx(this.st, p.st / P.stamina, 'c'); this.sx(this.bf, bh, 'd'); this.sx(this.bc, this.chipB, 'e'); this.sx(this.sf, b.stag / BOSS.stagger, 'f'); for (let i = 0; i < 5; i++) { const v = Math.max(0, Math.min(1, p.surge - i)) * 100 | 0; if (this.last['p' + i] !== v) { this.last['p' + i] = v; this.pip[i].style.height = v + '%'; } } const od = p.od > 0; this.cls(this.pips, 'full', od || p.surge >= 5, 'full'); this.cls(this.s1, 'rdy', od || p.surge >= 1, 's1'); this.cls(this.s2, 'rdy', od || p.surge >= 2, 's2'); { const can = n => od || p.surge >= n, star = s.starReady && can(1), cross = p.riftT > 0 && can(2), sh = !!s.wave; this.cls(this.s1, 'lk', star, 'l1'); this.cls(this.s2, 'lk', cross, 'l2'); this.cls(this.heavy, 'lk', sh, 'l3'); const N = s.W.combo.length, n = p.state === 'atk' ? p.combo + 1 : p.comboT > 0 || p.hold > 0 ? p.combo + 1 : 0, held = p.hold > 0 && p.state !== 'atk', key = `${N}|${n}|${held}|${document.body.id}`; if (this.last.dt !== key) { this.last.dt = key; this.dots.innerHTML = Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join(''); this.dots.className = (n ? 'sh' : '') + (held ? ' held' : ''); } { const c = p.chainT > 0 ? p.seen.length : 0, rd = c >= 2 && s.finCd <= 0, ck = `${c}|${rd}|${s.finCd > 0}`; if (this.last.ch !== ck) { this.last.ch = ck; const e = $('#chain'); e.className = c ? 'on' : ''; if (c) [...e.children].forEach((x, i) => x.className = i < Math.min(c, 2) ? 'on' : i === 2 && rd ? 'nx' : ''); } } const kt = this.app.isKeys() ? (star ? '1: Falling Star' : cross ? '2: Crossmoon' : sh ? 'K: Shatter' : '') : ''; if (this.last.kt !== kt) { this.last.kt = kt; $('#lkt').textContent = kt; } }
+    this.sx(this.hp, hp, 'a'); this.sx(this.hpc, this.chipP, 'b'); this.sx(this.st, p.st / P.stamina, 'c'); this.sx(this.bf, bh, 'd'); this.sx(this.bc, this.chipB, 'e'); this.sx(this.sf, b.stag / BOSS.stagger, 'f'); for (let i = 0; i < 5; i++) { const v = Math.max(0, Math.min(1, p.surge - i)) * 100 | 0; if (this.last['p' + i] !== v) { this.last['p' + i] = v; this.pip[i].style.height = v + '%'; } } const od = p.od > 0; this.cls(this.pips, 'full', od || p.surge >= 5, 'full'); this.cls(this.s1, 'rdy', od || p.surge >= 1, 's1'); this.cls(this.s2, 'rdy', od || p.surge >= 2, 's2'); { const can = n => od || p.surge >= n, star = s.starReady && can(1), cross = p.riftT > 0 && can(2), sh = !!s.wave; this.cls(this.s1, 'lk', star, 'l1'); this.cls(this.s2, 'lk', cross, 'l2'); this.cls(this.heavy, 'lk', sh, 'l3'); const N = s.W.combo.length, n = p.state === 'atk' ? p.combo + 1 : p.comboT > 0 || p.hold > 0 ? p.combo + 1 : 0, held = p.hold > 0 && p.state !== 'atk', key = `${N}|${n}|${held}|${document.body.id}`; if (this.last.dt !== key) { this.last.dt = key; this.dots.innerHTML = Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join(''); this.dots.className = (n ? 'sh' : '') + (held ? ' held' : ''); } const kt = this.app.isKeys() ? (star ? '1: Falling Star' : cross ? '2: Crossmoon' : sh ? 'K: Shatter' : '') : ''; if (this.last.kt !== kt) { this.last.kt = kt; $('#lkt').textContent = kt; } }
     for (const k in this.mk) { const m = b.m && b.m[k]; this.cls(this.mk[k], 'end', !!m && m.t < 1, 'mk' + k); }
     if (this.stB && s.styleL) { const a = STYLE.step[s.styleL - 1], z = STYLE.step[s.styleL] || 138; this.sx(this.stB, (s.style - a) / (z - a), 'sty'); } this.cls(this.s3, 'rdy', !od && p.surge >= 5, 's3'); this.cls(this.bossE, 'stg', b.state === 'stagger' || b.state === 'finish', 'stg'); if (this.last.fl !== p.flasks) { this.last.fl = p.flasks; this.healN.textContent = `HEAL ${p.flasks}`; this.heal.classList.toggle('out', !p.flasks); } }
   cue(parry, dur) { this.cueE.className = parry ? 'w' : 'r'; clearTimeout(this.ct); this.ct = setTimeout(() => this.cueE.className = '', dur * 1000); }
@@ -51,6 +88,7 @@ export class UI {
   talk(who, name, text, speed = .035) { this.face(who); $('#dlg').classList.remove('off'); $('#dbox b').textContent = name; const p = $('#dbox p'); p.textContent = ''; clearInterval(this.ti); let i = 0; this.ti = setInterval(() => { p.textContent = text.slice(0, ++i); if (i % 2) this.app.audio.play('type', who === 'eye'); if (i >= text.length) clearInterval(this.ti); }, speed * 1000); }
   hush() { clearInterval(this.ti); $('#dlg').classList.add('off'); }
   screen(html) {
+    clearInterval(this.xt);
     const e = $('#screen'); e.innerHTML = html; e.classList.toggle('off', !html);
     // Safari suppresses the synthetic click because the stage cancels touchend.
     this.tap('#arcade', (a, ev) => {
@@ -71,7 +109,41 @@ export class UI {
   pauseMenu(sv, on) { this.screen(`${ARCADE}<div class="veil"><div class="menu"><h2>Paused</h2><div class="row"><button class="b p" id="re">Resume</button><button class="b" id="rs">Restart</button>${on.drill ? '<button class="b" id="pk">Change attack</button>' : ''}<button class="b" id="lv">${on.drill ? 'Leave practice' : 'Leave fight'}</button></div><div class="row"><button class="b s" id="so">Sound: ${sv.sound ? 'on' : 'off'}</button><button class="b s" id="rf">Shake and flashes: ${sv.reduced ? 'low' : 'full'}</button><button class="b s" id="hw">How to fight</button></div></div></div>`); this.tap('#re', on.resume); this.tap('#pk', on.pick); this.tap('#lv', on.leave); this.tap('#rs', on.restart); this.tap('#so', on.sound); this.tap('#rf', on.reduced); this.tap('#hw', on.how); }
   results(d, sv, on) {
     const st = (k, n, w) => `<div class="stat"><span>${n}<small>${w}</small></span><b id="v${k}">${sv[k]}</b><button data-s="${k}" aria-label="Raise ${n}">+</button></div>`;
-    this.screen(`<div class="veil" style="background:rgba(4,5,10,.5)"><div class="sys"><header><b>SYSTEM</b><span>${d.line}</span></header><div class="cols"><div><div class="rank"><strong>${d.rank}</strong><p>${d.win ? 'The Hollow Eye is slain' : `He had ${d.left}% left`}<br>${d.pb || ''}</p></div>${[['Time', d.time + 's'], ['Parries', d.s.parries], ['Perfect dodges', d.s.perfects], ['Times hit', d.s.hits], ...(d.found ? [['New combos', '+' + d.found]] : [])].map(x => `<div class="ln">${x[0]}<b>${x[1]}</b></div>`).join('')}<div style="height:calc(5*var(--u))"></div>${TRIALS.map(t => `<div class="trial ${sv.trials[t.id] ? 'ok' : ''}">${sv.trials[t.id] ? '&#10003;' : '&#9671;'} ${t.text}</div>`).join('')}</div><div><div class="ln"><span>Level <b id="lv">${d.l0}</b></span><b id="xp">+0 XP</b></div><div class="xpb"><i id="xb"></i></div><div class="ln"><span id="pt"></span></div>${st('str', 'Strength', 'damage')}${st('vit', 'Vitality', 'health')}${st('foc', 'Focus', 'Surge gain')}</div></div><footer>${ARCADE}<button class="b s" id="bo">Combo book</button><button class="b s" id="pp">Prepare</button><button class="b" id="ag">Fight again</button></footer></div></div>`);
+    const { win, s, delta, previous } = d;
+    const badge = delta === null ? 'First PB' : delta === 0 ? 'PB tied' :
+      delta < 0 ? `New PB · −${-delta}s` : `+${delta}s`;
+    const result = win
+      ? `<span>Clear time</span> <b>${d.time}s</b>
+         <p>${previous ? `${delta < 0 ? 'Previous PB' : 'Personal best'} ${previous}s` : 'Personal best'} <em>${badge}</em></p>`
+      : `<span>Boss HP remaining</span><p>Time survived <b>${d.time}s</b></p>`;
+    const stats = [
+      ...(win ? [['Damage taken', Math.round(s.damageTaken)], ['Hits taken', s.hits]] :
+        [['Boss phase', d.phase + ' / 3'], ['Perfect dodges', s.perfects]]),
+      ['Parries', s.parries], ['Heavy punishes', s.punishes],
+      ['Peak style', STYLE.names[s.top] || '—'], [win ? 'Perfect dodges' : 'Hits taken', win ? s.perfects : s.hits]
+    ];
+    this.screen(`<div class="veil results"><section class="sys ${win ? 'victory' : 'defeat'}">
+      <header><h2>${win ? 'Victory' : 'Defeat'}</h2><span>Mastery card</span><b>${d.line}</b></header>
+      <div class="cols">
+        <div class="summary">
+          <div class="rank">
+            <strong>${win ? d.rank : d.left + '%'}</strong>
+            <div>${result}</div>
+          </div>
+          <div class="metrics">${stats.map(([label, value]) => `<div>${label}<b>${value}</b></div>`).join('')}</div>
+          ${d.tip ? `<p class="tip"><b>For next rank</b> ${d.tip}</p>` :
+            `<p class="tip">${win ? 'Highest rank earned' : 'Keep your XP and try again.'}</p>`}
+        </div>
+        <div class="upgrades">
+          <div class="ln"><span>Level <b id="lv">${d.l0}</b></span><b id="xp">+0 XP</b></div>
+          <div class="xpb"><i id="xb"></i></div><div id="pt"></div>
+          ${st('str', 'Strength', 'damage')}${st('vit', 'Vitality', 'health')}${st('foc', 'Focus', 'Surge gain')}
+        </div>
+      </div>
+      <div class="trials">${TRIALS.map(t => `<span class="${sv.trials[t.id] ? 'ok' : ''}">${sv.trials[t.id] ? '✓' : '◇'} ${t.text}</span>`).join('')}</div>
+      <footer>${ARCADE}<button class="b s" id="bo">Combo book${d.found ? ' +' + d.found : ''}</button>
+        <button class="b s" id="pp">Prepare</button><button class="b" id="ag">Rematch</button></footer>
+    </section></div>`);
     const pts = () => { $('#pt').textContent = sv.pts ? `${sv.pts} point${sv.pts > 1 ? 's' : ''} to spend` : 'No points to spend'; document.querySelectorAll('[data-s]').forEach(b => b.disabled = !sv.pts); }; pts(); this.tap('[data-s]', b => { if (!sv.pts) return; sv.pts--; sv[b.dataset.s]++; $('#v' + b.dataset.s).textContent = sv[b.dataset.s]; this.app.audio.play('pip'); on.save(); pts(); }); this.tap('#ag', on.again); this.tap('#pp', on.prep); this.tap('#bo', on.book);
     let l = d.l0, x = d.x0, left = d.gain, shown = 0; const bar = $('#xb'), need = () => LEVEL.need(l); bar.style.width = Math.min(100, x / need() * 100) + '%'; clearInterval(this.xt); this.xt = setInterval(() => { if (!$('#xb')) return clearInterval(this.xt); const q = Math.min(left, Math.ceil(d.gain / 26)); left -= q; shown += q; x += q; while (l < LEVEL.max && x >= need()) { x -= need(); l++; $('#lv').textContent = l; this.app.audio.play('level'); } bar.style.width = (l >= LEVEL.max ? 100 : Math.min(100, x / need() * 100)) + '%'; $('#xp').textContent = `+${shown} XP`; this.app.audio.play('tick'); if (left <= 0) clearInterval(this.xt); }, 32);
   }
