@@ -27,3 +27,29 @@ export function mastery(s, seconds) {
   }
   return { rank, tip };
 }
+
+// Legacy bests pair the fastest time with its own rank. Keep those tuples
+// intact and track independent time and grade maxima for each Aspect.
+export function migrateRecords(sv) {
+  const records = sv.aspectBests;
+  if (!records.warden) {
+    records.warden = {};
+    for (const [tier, record] of Object.entries(sv.bests)) {
+      if (record?.[0]) records.warden[tier] = { time: record[0], grade: bestGrade('', record[1]) };
+    }
+    // A global grade can only be attributed when there's just one cleared tier.
+    const tiers = Object.values(records.warden);
+    if (tiers.length === 1) tiers[0].grade = bestGrade(tiers[0].grade, sv.bestGrade);
+  }
+}
+
+export function recordClear(sv, time, rank) {
+  const records = sv.aspectBests[sv.selectedAspect] ??= {};
+  const old = records[sv.tier] || {};
+  const grade = bestGrade(old.grade, rank);
+  records[sv.tier] = { time: Math.min(old.time || time, time), grade };
+  sv.bestGrade = bestGrade(sv.bestGrade, rank);
+  if (!sv.bests[sv.tier]?.[0] || time < sv.bests[sv.tier][0]) sv.bests[sv.tier] = [time, rank];
+  if (sv.tier === 0) [sv.best, sv.bestRank] = sv.bests[0];
+  return grade !== old.grade;
+}

@@ -144,3 +144,22 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 #punishTarget.on{display:block}
 #punishTarget svg{width:100%;height:100%;padding:10%;fill:none;stroke:#fff0bf;stroke-width:2;stroke-linejoin:round}
 #punishTarget::after{content:"";position:absolute;top:100%;left:30%;width:40%;height:26%;background:#ffd37c;clip-path:polygon(0 0,100% 0,50% 100%)}
+
+/* Keep three choices per row and the action bar in one landscape viewport. */
+.loadout .cards{margin-bottom:calc(6*var(--u))}
+.loadout .card{min-height:calc(68*var(--u));padding:calc(5*var(--u)) calc(10*var(--u))}
+.loadout .card b{width:100%}
+.loadout .card em{float:right;color:#ffdc91;font:700 calc(14*var(--u))/1.6 system-ui}
+.loadout .aspects .card{min-height:calc(58*var(--u));border-top:2px solid var(--ink)}
+.aspects b{color:var(--ink)}
+.aspects .card.on{background:#281e1d;border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.aspects .on b:before{content:"◆ ";font-size:.7em}
+.tierline,#pips:after,.owners i{font:600 calc(11*var(--u))/1.6 system-ui;letter-spacing:.04em}
+.tierline{display:flex;justify-content:space-between;color:#d6c19e;text-transform:uppercase;margin-bottom:calc(3*var(--u))}
+#pips:after{content:attr(data-aspect);color:var(--ink);text-shadow:0 1px 3px #000;text-transform:uppercase}
+.book .rows{grid-template-columns:auto auto repeat(3,1fr);column-gap:calc(10*var(--u))}
+.book .rows.f{grid-template-columns:auto auto 1fr}
+.owners i{letter-spacing:0}
+.rank.record{animation:record .85s ease-out}
+@keyframes record{35%{box-shadow:inset 0 0 0 1px #ffcd72,0 0 14px #c4203244;background:#a728253b}}
+@media(prefers-reduced-motion:reduce){.rank.record{animation:none}}
