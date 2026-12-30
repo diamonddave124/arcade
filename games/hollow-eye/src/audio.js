@@ -1,8 +1,8 @@
 // Every sound is synthesised. No audio files. Hits, combos and his attacks are drawn by synth.js; menus and music are played live.
 import { BANK, RATE, render } from './synth.js'; import { WORKER } from './worker.gen.js';
 const SCALE = [0, 3, 5, 7, 10, 12, 15, 17]; // E minor pentatonic: the music is in E
-const BUS = { bossSwing: 'warn', erupt: 'warn', bolt: 'warn', handGo: 'warn', slam: 'warn', roar: 'warn', drum: 'warn', clang: 'hits', grind: 'hits', stagger: 'hits' }; for (const n of ['hit', 'hitB', 'hitM', 'hitH', 'punish', 'eye', 'parry', 'block', 'dodge', 'perfect', 'hurt', 'thud', 'swing', 'swingB', 'swingM', 'swingH', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'note', 'chord', 'groan', 'odGo']) BUS[n] = 'hits';
-const WARN = new Set(['chime', 'chimeLow', 'drum', 'flip', 'mark', 'ring', 'spin', 'bossSwing', 'handGo']);
+const BUS = { mirror: 'warn', odachi: 'warn', bossSwing: 'warn', erupt: 'warn', bolt: 'warn', handGo: 'warn', slam: 'warn', roar: 'warn', drum: 'warn', clang: 'hits', grind: 'hits', stagger: 'hits' }; for (const n of ['hit', 'hitB', 'hitM', 'hitH', 'punish', 'eye', 'parry', 'block', 'dodge', 'perfect', 'hurt', 'thud', 'swing', 'swingB', 'swingM', 'swingH', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'note', 'chord', 'groan', 'odGo']) BUS[n] = 'hits';
+const WARN = new Set(['mirror', 'odachi', 'chime', 'chimeLow', 'drum', 'flip', 'mark', 'ring', 'spin', 'bossSwing', 'handGo']);
 // set piece: [sound, side it comes from, seconds its arrival waits]
 export const PIECES = {
   'parry>light:1': ['judgement', .5],
@@ -31,7 +31,7 @@ export const PIECES = {
   'rift>crescent:2': ['moonrise', 0, .05],
 };
 export class Audio {
-  constructor() { this.last = {}; this.turn = {}; this.voices = []; this.row = 0; this.on = true; this.ok = false; this.level = 0; this.playing = false; }
+  constructor() { this.sources = new Set(); this.last = {}; this.turn = {}; this.voices = []; this.row = 0; this.on = true; this.ok = false; this.level = 0; this.playing = false; }
   init() {
     if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -48,10 +48,32 @@ export class Audio {
   setOn(v) { this.on = v; if (this.ctx) this.master.gain.setTargetAtTime(v ? .85 : 0, this.now(), .03); }
   drone() { const c = this.ctx; for (const [f, g] of [[55, .22], [55.4, .2], [82.4, .1], [110.3, .07], [130.8, .035]]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = 420; fl.Q.value = 1.1; const G = c.createGain(); G.gain.value = g; const l = c.createOscillator(); l.frequency.value = .07 + Math.random() * .1; const lg = c.createGain(); lg.gain.value = 170; l.connect(lg); lg.connect(fl.frequency); o.connect(fl); fl.connect(G); G.connect(this.amb); o.start(); l.start(); } }
   ambient(v, t = .6) { if (this.ok) this.amb.gain.setTargetAtTime(v, this.now(), t); }
+  track(source) {
+    this.sources.add(source);
+    source.onended = () => this.sources.delete(source);
+  }
+  reset(duel) {
+    clearTimeout(this.stopTimer);
+    this.duel = duel;
+    this.playing = false;
+    this.bld = this.gT = this.rowT = undefined;
+    this.heat = this.level = this.row = this.step = 0;
+    this.last = {}; this.turn = {};
+    this.voices.length = 0;
+    if (!this.ok) return;
+    const t = this.now();
+    for (const source of this.sources) source.stop(t);
+    this.sources.clear();
+    for (const [param, value] of [[this.music.gain,0],[this.combo.gain,1],[this.amb.gain,0],
+      [this.duckG.gain,1],[this.lp.frequency,18000]]) {
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(value,t);
+    }
+  }
   // building blocks
   env(g, t, a, v, d) { g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d); }
-  tone(type, f0, f1, v, a, d, o = {}) { if (!this.ok || !this.on) return; const c = this.ctx, t = this.now() + (o.at || 0), s = c.createOscillator(), g = c.createGain(); s.type = type; s.frequency.setValueAtTime(f0, t); s.frequency.exponentialRampToValueAtTime(Math.max(8, f1), t + a + d * (o.sl ?? .8)); this.env(g, t, a, v, d); s.connect(g); g.connect(o.to || this.to || this.sfx); if (o.rev) g.connect(this.rev); s.start(t); s.stop(t + a + d + .05); }
-  hiss(type, f0, f1, q, v, a, d, o = {}) { if (!this.ok || !this.on) return; const c = this.ctx, t = this.now() + (o.at || 0), s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + a + d); this.env(g, t, a, v, d); s.connect(f); f.connect(g); g.connect(o.to || this.to || this.sfx); if (o.rev) g.connect(this.rev); s.start(t, Math.random()); s.stop(t + a + d + .05); }
+  tone(type, f0, f1, v, a, d, o = {}) { if (!this.ok || !this.on) return; const c = this.ctx, t = this.now() + (o.at || 0), s = c.createOscillator(), g = c.createGain(); s.type = type; s.frequency.setValueAtTime(f0, t); s.frequency.exponentialRampToValueAtTime(Math.max(8, f1), t + a + d * (o.sl ?? .8)); this.env(g, t, a, v, d); s.connect(g); g.connect(o.to || this.to || this.sfx); if (o.rev) g.connect(this.rev); this.track(s); s.start(t); s.stop(t + a + d + .05); }
+  hiss(type, f0, f1, q, v, a, d, o = {}) { if (!this.ok || !this.on) return; const c = this.ctx, t = this.now() + (o.at || 0), s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + a + d); this.env(g, t, a, v, d); s.connect(f); f.connect(g); g.connect(o.to || this.to || this.sfx); if (o.rev) g.connect(this.rev); this.track(s); s.start(t, Math.random()); s.stop(t + a + d + .05); }
   // ---- drawn sounds: see synth.js
   now() { return this.clock ? this.clock() : this.ctx.currentTime; }
   // Draw every take in a background thread. If the browser will not give us one, a few at a time here instead
@@ -72,7 +94,7 @@ export class Audio {
     let out = g; if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = Math.max(-.85, Math.min(.85, o.pan ?? (Math.random() - .5) * .3)); g.connect(p); out = p; } s.connect(g); out.connect(this[bus]); if (B[3] > .03) { const w = c.createGain(); w.gain.value = B[3]; out.connect(w); w.connect(this.room); }
     const V = this.voices = this.voices.filter(x => x.end > t), e = { s, g, n, pr, t, end: t + s.buffer.duration / s.playbackRate.value };
     if (V.length >= 18) { let low = V[0]; for (const x of V) if (x.pr < low.pr || x.pr === low.pr && x.t < low.t) low = x; this.cut(low, .03); V.splice(V.indexOf(low), 1); }
-    V.push(e); s.start(t); return e;
+    V.push(e); this.track(s); s.start(t); return e;
   }
   cut(e, d = .02) { if (!e) return; const t = this.now(); try { e.g.gain.cancelScheduledValues(t); e.g.gain.setValueAtTime(e.g.gain.value, t); e.g.gain.linearRampToValueAtTime(0, t + d); e.s.stop(t + d + .01); } catch (x) {} }
   // His warnings always win. Combos step back while one is speaking
@@ -132,13 +154,30 @@ export class Audio {
     }
   }
   // music: a small step sequencer, layers follow the boss phase
-  start(level = 0) { if (!this.ok) return; this.level = level; if (!this.playing) { this.playing = true; this.step = 0; this.next = this.now() + .05; } this.music.gain.cancelScheduledValues(this.now()); this.music.gain.setTargetAtTime(.62, this.now(), .04); }
-  stop(t = .3) { if (!this.ok) return; this.music.gain.cancelScheduledValues(this.now()); this.music.gain.setTargetAtTime(0, this.now(), t); setTimeout(() => { if (this.music.gain.value < .02) this.playing = false; }, t * 5000); }
+  start(level = 0) { clearTimeout(this.stopTimer); if (!this.ok) return; this.level = level; if (!this.playing) { this.playing = true; this.step = 0; this.next = this.now() + .05; } this.music.gain.cancelScheduledValues(this.now()); this.music.gain.setTargetAtTime(.62, this.now(), .04); }
+  stop(t = .3) { if (!this.ok) return; this.music.gain.cancelScheduledValues(this.now()); this.music.gain.setTargetAtTime(0, this.now(), t); clearTimeout(this.stopTimer); this.stopTimer = setTimeout(() => { if (this.music.gain.value < .02) this.playing = false; }, t * 5000); }
   duck(v = .25, t = .25) { if (!this.ok) return; const g = this.duckG.gain, n = this.now(); g.cancelScheduledValues(n); g.setTargetAtTime(v, n, .01); g.setTargetAtTime(1, n + t, .12); }
   muffle(on) { if (this.ok) this.lp.frequency.setTargetAtTime(on ? 420 : 18000, this.now(), on ? .03 : .15); }
-  update() { if (!this.ok || !this.playing || !this.on) { if (this.ctx) this.next = this.now() + .05; return; } const c = this.ctx; if (this.next < this.now() - .2) this.next = this.now() + .02; while (this.next < this.now() + .14) { this.seq(this.step, this.next - this.now()); this.step++; this.next += 60 / (this.level >= 2 ? 164 : 152) / 4; } }
+  update() { if (!this.ok || !this.playing || !this.on) { if (this.ctx) this.next = this.now() + .05; return; } const c = this.ctx; if (this.next < this.now() - .2) this.next = this.now() + .02; while (this.next < this.now() + .14) { this.seq(this.step, this.next - this.now()); this.step++; this.next += 60 / (this.duel ? [108,124,150][this.level] : this.level >= 2 ? 164 : 152) / 4; } }
   seq(i, at) {
     if (at < 0) at = 0; const s = i % 16, bar = Math.floor(i / 16), L = this.level, to = this.music; const root = [41.2, 41.2, 43.65, 38.9, 41.2, 41.2, 49, 46.25][bar % 8];
+    if (this.duel) {
+      // Plucked double stops over a slow drum. Mirror the answer in phase
+      // two, then fill the gaps with wind and a quicker low pulse.
+      const bass = [55, 55, 49, 41.2][bar % 4];
+      const degree = [12, null, null, 19, null, null, 13, null, 17, null, 24, null, null, 19, null, null][s];
+      if (s === 0 || s === 10 || (L === 2 && (s === 6 || s === 13))) {
+        this.tone('sine', 166, 43, .95, .003, .45, { at, to });
+        this.tone('triangle', bass*2, bass*2, .32, .015, .68, { at, to });
+      }
+      if (degree != null) {
+        const f = bass * 2 ** ((degree + 12) / 12);
+        this.tone('triangle', f*1.025, f, .21, .002, .64, { at, to, rev:1 });
+        if (L) this.tone('sine', f*1.5, f*1.5, .095, .022, .42, { at:at+.14, to });
+      }
+      if (L === 2 && s%2) this.hiss('bandpass', 3100, 800, 1.2, .19, .016, .13, { at, to });
+      return;
+    }
     const kick = L >= 2 ? [1, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0, 1, 1] : L === 1 ? [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0] : [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0];
     if (kick[s]) { this.tone('sine', 150, 36, 1.05, .001, .2, { at, to }); this.hiss('highpass', 3000, 1500, .5, .16, .001, .015, { at, to }); }
     if (s === 4 || s === 12) { this.hiss('bandpass', 1900, 900, .7, .75, .001, .17, { at, to }); this.tone('triangle', 230, 130, .4, .001, .12, { at, to }); }

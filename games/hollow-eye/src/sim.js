@@ -1,3 +1,4 @@
+import { BLADE, bossOf, stepDuel, duelMultiplier, encounter, hammerHeavy } from './duel.js';
 import { ASPECTS, aspectOf } from './aspects.js';
 import { ARENA, PLAYER as P, ATTACKS as A, BOSS as B, LEVEL, WEAPONS, TIERS, STYLE, MARKS } from './data.js';
 const TAU = Math.PI * 2;
@@ -8,6 +9,9 @@ export class Sim {
   constructor(emit, rng = Math.random) { this.emit = emit; this.rng = rng; this.stats = { str: 0, vit: 0, foc: 0 }; this.practice = null; this.god = false; this.reset(); }
 
   reset(firstTime = false) {
+    this.boss = bossOf(this.stats.boss);
+    this.duel = this.boss === BLADE;
+    if (this.practice && !encounter(this.boss).drills.includes(this.practice.id)) this.practice = null;
     this.aspect = aspectOf(this.stats.aspect);
     this.kit = ASPECTS[this.aspect];
     this.W = WEAPONS[this.stats.weapon] || WEAPONS.sword; this.tier = TIERS[this.stats.tier || 0]; this.style = 0; this.styleT = 0; this.styleL = 0; this.clash = null; this.lastClash = -99; this.pr = { streak: 0, hit: false };
@@ -331,8 +335,14 @@ export class Sim {
   hitBoss(dmg, stag, kind, stop, eye = false, surge = 0, punish = false) {
     const b = this.b, p = this.p; if (b.state === 'dead' || this.over) { this.soft = false; return; }
     if (b.state === 'trans') { this.emit('immune'); return; }
+    if (this.duel && kind === 'heavy' && this.stats.weapon === 'hammer') dmg *= hammerHeavy[this.aspect];
     dmg *= (1 + this.stats.str * LEVEL.str) * (p.od > 0 ? P.overdrive.dmg : 1) * STYLE.dmg[this.styleL]; if (kind !== 'hand') this.addStyle(kind === 'light' ? .8 * 13 / this.W.combo[0].dmg + .5 : 2);
     let rip = false; if (p.rip > 0 && ['light', 'finish', 'heavy'].includes(kind)) { rip = true; p.rip = 0; dmg *= P.parry.riposte; stop = Math.max(stop || 0, 0.09); }
+    if (this.duel) {
+      dmg *= duelMultiplier(this, punish, rip);
+      if (kind === 'heavy') stag *= 1.65;
+      else if (b.guardUntil > this.time) stag *= .35;
+    }
     if (b.state === 'stagger') dmg *= B.staggerMul; else if (eye) dmg *= B.eyeMul;
     if (eye || b.state === 'stagger') { this.s.eyeHits++; eye = true; }
     if (b.m.crack) dmg *= 1 + b.m.crack.k;
@@ -346,7 +356,7 @@ export class Sim {
   }
   clearActs() { const b = this.b; b.act = null; b.y = 0; b.air = false; this.beam = null; this.lateRing = 0; b.queue = []; this.handQ = []; b.headDown = false; this.waves = []; this.zones = []; this.rings = []; if (this.hand.state !== 'rest' && this.hand.state !== 'return') { this.hand.state = 'return'; this.hand.t = 0; this.emit('handReturn'); } this.emit('clear'); }
   phaseShift() {
-    const b = this.b, p = this.p; this.clearActs(); this.clearMarks(); this.wave = null; this.emit('waveGone'); this.pendingStagger = false; b.phase++; b.state = 'trans'; b.t = 0; b.dur = b.phase === 2 ? 3.4 : 2.3; b.stag = 0;
+    const b = this.b, p = this.p; this.clearActs(); this.clearMarks(); this.wave = null; this.emit('waveGone'); this.pendingStagger = false; b.phase++; if (this.duel) b.n = 0; b.state = 'trans'; b.t = 0; b.dur = b.phase === 2 ? 3.4 : 2.3; b.stag = 0;
     const y = this.toBoss(); if (this.dist() < 6 && p.state !== 'dodge') { p.vx = -Math.sin(y) * 13; p.vz = -Math.cos(y) * 13; p.hurtDur = 0.45; this.set('hurt'); } p.inv = b.dur;
     p.flasks = Math.min(P.flasks, p.flasks + P.phaseFlask); this.emit('phase', { n: b.phase });
   }
@@ -361,6 +371,7 @@ export class Sim {
     if (b.state === 'stagger') { b.stag = B.stagger * Math.max(0, 1 - b.t / B.staggerTime); if (b.t >= B.staggerTime) { b.state = 'idle'; b.t = 0; b.gap = 0.7; b.stag = 0; this.emit('staggerEnd'); } this.stepHand(dt); return; }
     if (b.state === 'trans') { if (b.t >= b.dur) { b.state = 'idle'; b.t = 0; b.gap = 0.8; b.fresh = 2; this.emit('phaseGo', { n: b.phase }); } this.stepHand(dt); return; }
     if (p.state === 'dead') { this.stepHand(dt); return; }
+    if (this.duel) return stepDuel(this, dt);
     if (this.lateRing > 0) { this.lateRing -= dt; if (this.lateRing <= 0) { const r = { x: b.x, z: b.z, r: 1.2, n: 0, id: 'leap' }; this.rings.push(r); this.emit('ring', r); } }
     this.stepHand(dt);
     if (b.act) this.stepAct(dt);

@@ -1,0 +1,116 @@
+"""After node build.mjs --test, run python bt/boss2-browser.py with Playwright."""
+from pathlib import Path
+from shutil import which
+
+from playwright.sync_api import sync_playwright
+
+bundle = Path(__file__).resolve().parents[1] / 'the-hollow-eye.html'
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(
+        executable_path=which('chromium'),
+        args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+    )
+    page = browser.new_page(viewport={'width': 844, 'height': 390}, has_touch=True, is_mobile=True)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+    # Isolated browser storage, no server and no external requests.
+    page.route('http://localhost/**', lambda r: r.fulfill(path=bundle, content_type='text/html'))
+    page.add_init_script("""window.__manual = 1;
+        if (!localStorage.getItem('hollow-eye-1')) localStorage.setItem('hollow-eye-1', JSON.stringify({
+          lvl:5, weapon:'hammer', best:91, bestRank:'A', bestGrade:'S', tries:4, wins:1,
+          tierMax:2, xp:51, pts:1, str:2, vit:1, foc:1, looks:['crimson','ashen','dawn'], look:'ashen',
+          selectedAspect:'breaker', aspectBests:{breaker:{1:{grade:'B',time:112}}},
+          book:{star:2}, lay:{light:[26,108,68]}
+        }))""")
+    page.goto('http://localhost/')
+
+    def ready():
+        page.wait_for_function('window.__g', timeout=60000)
+        page.evaluate("""() => {
+          window.G = __g;
+          window.s = G.sim;
+          G.renderer.info.autoReset = false;
+          window.run = n => {
+            while (n--) G.tick(1/60);
+            G.renderer.info.reset();
+            G.draw();
+            const {render, memory} = G.renderer.info;
+            return {calls:render.calls, triangles:render.triangles, ...memory, nodes:G.scene.children.length};
+          };
+          run(50);
+        }""")
+
+    ready()
+    page.tap('#prep')
+    assert page.evaluate("G.sv.aspectBests.warden[0].time===91 && G.sv.aspectBests.warden[0].grade==='S'")
+    for w, h in [(667, 300), (844, 270), (667, 375), (568, 320), (844, 300),
+                 (812, 375), (932, 430), (390, 844), (844, 390)]:
+        page.set_viewport_size(dict(width=w, height=h))
+        page.evaluate('G.layout()')
+        overflow = page.evaluate("""[...document.querySelectorAll('.loadout button')].filter(e => {
+          const r = e.getBoundingClientRect();
+          return r.x<0 || r.y<0 || r.right>innerWidth || r.bottom>innerHeight;
+        }).map(e => e.innerText)""")
+        assert not overflow, (w, h, overflow)
+
+    page.tap('[data-boss="veiled-blade"]')
+    page.tap('[data-t="1"]')
+    page.reload()
+    ready()
+    assert page.evaluate("""s.duel && G.sv.xp===51 && G.sv.weapon==='hammer' &&
+        G.sv.selectedAspect==='breaker' && G.sv.look==='ashen' && G.sv.lay.light[0]===26 &&
+        G.sv.book.star===2 && G.sv.tier===1 && G.sv.str===2""")
+    page.tap('#prep')
+    page.tap('#pr')
+    page.tap('[data-d="step"]')
+    page.evaluate('run(128)')
+    assert page.evaluate("s.b.act.id==='step' && G.audio.duel && G.audio.ok")
+    page.tap('#pause')
+    page.tap('#lv')
+    page.tap('#prep')
+    page.tap('#fg')
+    print('Stance', page.evaluate("run(84); s.god=true; s.p.z=s.b.z+3; run(66)"))
+    page.evaluate("s.hitBoss(90000,0,'light'); run(180)")
+    assert page.evaluate("s.b.phase===1 && G.audio.level===1")
+    print('Unbound', page.evaluate("s.hitBoss(90000,0,'light'); run(250)"))
+    assert page.evaluate("s.b.phase===2 && G.court.blood.value===1 && G.audio.level===2")
+    page.evaluate("s.hitBoss(90000,0,'light'); s.p.z=s.b.z+3; s.tryAction('light'); run(604)")
+    assert page.evaluate("""G.mode==='results' && G.sv.bladeBests.breaker[1].time>0 &&
+        G.sv.aspectBests.breaker[1].time===112 && G.sv.best===91""")
+    page.tap('#ag')
+    page.evaluate('run(5)')
+    assert page.evaluate("""G.mode==='fight' && s.duel && !G.court.blood.value && !G.audio.level &&
+        !s.b.phase && G.blade.root.visible && !G.S.cue""")
+    page.evaluate("s.god=false; s.b.hp=s.b.maxHp/2; s.strike('draw',1000,0,0,false); run(145)")
+    assert page.evaluate("G.mode==='results'")
+    page.tap('#pp')
+    page.tap('[data-boss="hollow-eye"]')
+    page.tap('#bk')
+    assert page.locator('.rank strong').inner_text() == '50%'
+    assert 'The Veiled Blade' in page.locator('.results header').text_content()
+    page.tap('#pp')
+    page.tap('#fg')
+    page.evaluate("run(120)")
+    assert page.evaluate("!s.duel && !G.audio.duel && !G.court.root.visible && s.b.act.id==='sweep'")
+
+    # Warm each rig once before comparing the same frames across switches.
+    samples = page.evaluate("""() => {
+      const samples = [];
+      for (let i=0; i<20; i++) {
+        G.sv.selectedBoss = i%2 ? 'hollow-eye' : 'veiled-blade';
+        G.fight(true);
+        if (G.audio.voices.length || G.audio.level || G.audio.duel !== s.duel) throw Error('audio reset');
+        samples.push(run(1));
+      }
+      return samples;
+    }""")
+    for i in range(4, len(samples)):
+        for field in ['nodes', 'textures', 'geometries']:
+            assert samples[i][field] == samples[i-2][field], (field, samples)
+    print('Blade and Eye', samples[-2:])
+    assert samples[-2]['calls'] <= samples[-1]['calls']
+    assert samples[-2]['triangles'] <= samples[-1]['triangles']
+    assert not errors, errors
+    browser.close()
+    print('PASS: touch layout, migration, practice, phases, rematch, switch and WebGL resources')
