@@ -1,3 +1,4 @@
+import { snap } from './duel.js';
 import { THREE as T, V, patch, canvasTex, glowTex, ease, damp, clamp, lerp } from './gfx.js';
 
 const ink = 0x101226, steel = 0x354760, jade = 0x6dacae, pearl = 0xd9fff5, cord = 0xb32843;
@@ -62,7 +63,7 @@ function bladeStrip(inner,outer,thickness=0) {
   return g;
 }
 
-export function makeBlade(starMap) {
+export function makeBlade(starMap, fx) {
   const root = new T.Group(), body = new T.Group();
   root.name='Veiled Blade'; root.add(body);
   const coat = m => patch(m,{rim:0x29405e, rimPow:3.4, dissolve:true, edge:0xa0fff8});
@@ -236,12 +237,28 @@ export function makeBlade(starMap) {
   const waveGeo=new T.RingGeometry(3.03,3.45,32,1,.7,Math.PI-1.4);
   const wave=new T.Mesh(waveGeo,light);
   wave.rotation.x=Math.PI/2; root.add(wave);
-  const trail=new T.Mesh(new T.PlaneGeometry(1,1,1,6),light.clone());
-  trail.frustumCulled=false; body.add(trail);
-  const path=trail.geometry.attributes.position, v=V(), dir=V(), goal=V();
-  let gait=0, dip=0, recoil=0, walked=0;
+  const segments=27, history=Array.from({length:10},()=>V());
+  const arc=new T.CatmullRomCurve3(history);
+  const collar=V(0,1.36,-.42);
+  const inverse=new T.Quaternion(), geo=new T.BufferGeometry(), indices=[], colors=[];
+  const path=new T.BufferAttribute(new Float32Array((segments+1)*18),3);
+  for(let layer=0;layer<3;layer++) for(let j=0;j<=segments;j++){
+    const i=2*(layer*(segments+1)+j), k=1-j/segments;
+    if(j) indices.push(i-2,i-1,i,i,i-1,i+1);
+    if(!layer) colors.push(.09*k,.74*k,.78*k,0,.035*k,.09*k);
+    else for(let n=0;n<2;n++) colors.push(1.6*k,2*k,2*k);
+  }
+  geo.setIndex(indices);
+  geo.setAttribute('position',path);
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  const trail=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
+  trail.material.forceSinglePass=true;
+  trail.frustumCulled=false; root.add(trail);
+  const v=V(), dir=V(), goal=V();
+  let gait=0, dip=0, recoil=0, walked=0, lateral=0, lastSwing, lastTime;
   function reset() {
-    gait=dip=recoil=walked=0;
+    gait=dip=recoil=walked=lateral=0; lastSwing=null;
     dir.set(Math.sin(-1.32),-.34,Math.cos(-1.32)).normalize();
     blade.position.set(-1.02,3.04,.66);
     steelwork.visible=true;
@@ -254,46 +271,63 @@ export function makeBlade(starMap) {
     const b=s.b, c=b.act, id=c?.id, side=c?.side || 1;
     const low=b.headDown || b.state==='stagger' || b.state==='finish' || b.state==='dead';
     const left=c ? c.tell-c.t : 9, leap=id==='plunge', thrust=id==='thrust'||id==='step';
-    const wind=c ? ease(c.t/.31)*(1-ease((.12-left)/.24)) : 0;
-    const slash=c ? ease((.12-left)/.24)*(1-ease((-left-.15)/.43)) : 0;
-    const drive=thrust ? ease((.2-left)/.2)*(1-ease((-left-.08)/.42)) : 0;
+    // Hold the coil until four frames before contact. The edge crosses
+    // centre at impact, travels past it, then settles before the next link.
+    const snapK=snap(left), block=c?.counter ? 1-ease((c.t-.075)/.12) : 0;
+    const load=c ? ease(c.t/(c.counter ? .23 : .32)) : 0;
+    const wind=load*(1-snapK), settle=ease((-left-.095)/(c?.last ? .43 : .19));
+    const follow=ease(-left/.105), slash=snapK*(1-settle);
+    const drive=thrust ? slash : 0, draw=id==='draw', stab=id==='thrust';
+    const air=leap ? clamp(b.y/4.2) : 0;
+    const crouch=leap ? ease(c.t/.2)*(1-ease((c.t/c.tell-.21)/.12)) : 0;
     const embed=(leap && b.headDown) || (b.state==='stagger' && s.bt-b.plantedAt<2.25);
-    const walk=b.move || 0;
+    const walk=b.move || 0, strafe=c ? 0 : (b.strafe||0);
     walked=damp(walked,walk,14,dt);
+    lateral=damp(lateral,strafe/4,11,dt);
+    const oldGait=gait;
     gait+=dt*walk*9;
     dip=damp(dip,low?1:0,13,dt);
     recoil=damp(recoil,0,13,dt);
     const bow=introTime===null ? 0 : 1-ease((introTime-.18)/.42);
-    const coil=1-clamp(wind+slash+drive+dip);
-    const rise=2.46+.05*Math.sin(t*3)-.8*dip-.27*drive-.23*wind;
+    const coil=1-clamp(wind+slash+dip+block);
+    const twist=side*((.55+.67*follow)*slash-wind)*(stab?.45:1);
+    const rise=2.46+.05*Math.sin(t*3)-.8*dip-.72*crouch
+      -wind*(thrust?.52:draw?.38:.24)-.34*slash-.13*drive-.09*walked*Math.cos(2*gait);
     root.position.set(b.x,0,b.z); root.rotation.y=b.yaw;
     body.position.y=b.y;
-    torso.position.set(.12*coil,rise,drive*.42-.12*coil-.14*recoil);
-    torso.rotation.set(.09+dip*.66+drive*.32-recoil*.18,
-      .32*coil+side*(wind*-.56+slash*.54)-.11*recoil,.04*side*wind+.044*coil);
-    head.rotation.set(.035+.23*bow-dip*.24,-torso.rotation.y*.7,.034*Math.sin(t*2)+.07*wind);
+    body.rotation.y=leap ? side*Math.PI*2*ease((c.t/c.tell-.24)/.59) : 0;
+    torso.position.set(.12*coil+.13*twist,rise,.4*slash+.17*drive-.34*wind-.14*recoil);
+    torso.rotation.set(.09+dip*.66+.36*crouch+.21*slash+.17*drive+.17*wind-recoil*.18,
+      .32*coil+twist-.11*recoil,.15*twist-.12*lateral);
+    head.rotation.set(.035+.23*bow-dip*.24+.13*wind,-torso.rotation.y*.72,.034*Math.sin(t*2)-.09*twist);
     for(let i=0;i<tassels.length;i++) {
       const sway=Math.sin(t*3.6+i*1.4);
-      tassels[i].rotation.set(-head.rotation.x+.09*sway+.17*walked,
-        0,-head.rotation.z+.065*Math.cos(t*4+i)+.09*(2*i-1));
+      tassels[i].rotation.set(-head.rotation.x+.09*sway+.21*walked+.38*air,
+        0,-head.rotation.z+.065*Math.cos(t*4+i)+.09*(2*i-1)-.3*lateral-.16*twist);
     }
-    cloak.rotation.x=-.07-.21*walked-.08*Math.sin(t*3);
-    // One locked attack bearing in sim space. Wind back, cut through +Z,
-    // then recover. Moonfall keeps the point beneath the stones.
-    const sweep=side*(slash-wind), h=leap ? Math.min(1,Math.max(0,left*4)) : 0;
-    const speed=1-Math.exp(-dt*(c?35:14));
-    goal.set(lerp(-1.02,sweep*.74,wind+slash),rise+.58+wind*.91+1.48*h, .66+.94*drive);
-    if(thrust) goal.set(-.42,rise+.63,.39+1.34*drive);
-    if(id==='draw') goal.y-=wind*.91;
+    cloak.rotation.set(.07+.17*walked+.05*Math.sin(t*3)+.67*air+.24*slash,
+      -.24*twist+.24*lateral,.09*lateral);
+    cloak.position.copy(collar).sub(v.copy(collar).applyQuaternion(cloak.quaternion));
+    // Hitstop reduces dt on the contact frame. Sample the authored strike
+    // directly so steel is already on target when the freeze begins.
+    const speed=block===1 || slash ? 1 : 1-Math.exp(-dt*(c?30:14));
+    const sweep=side*(follow*slash-wind);
+    goal.set(-1.02*coil+sweep*.98,rise+.58+wind*(draw?-.28:1.02)-.48*follow*slash,
+      .66+.78*slash);
+    if(stab) goal.set(-.47,rise+.63,.23+1.79*drive);
+    if(leap) goal.set(-.48,rise+.62+1.25*wind, .74+.55*slash);
     if(embed) goal.set(-.61,2.18,.97);
+    goal.lerp(v.set(-.79,2.84,1.19),block);
     blade.position.lerp(goal,speed);
     if(embed) goal.set(-.7,-.8,.39);
-    else if(leap) goal.set(-.38,1.8*h-.72,1-h*1.56);
-    else if(thrust) goal.set(.13,-.08,1);
+    else if(leap) goal.set(-.38,1.8*wind-.72,1-wind*1.56);
+    else if(stab) goal.set(.09,-.1,1);
     else {
-      const angle=lerp(-1.32,1.98*sweep,clamp(wind+slash));
-      goal.set(Math.sin(angle),-.34+wind*(id==='draw'?.14:.78)+slash*.24,Math.cos(angle));
+      const rest=side>0 && left<0 ? 2*Math.PI-1.32 : -1.32;
+      const angle=rest*coil+(draw?2.57:2.12)*sweep;
+      goal.set(Math.sin(angle),-.34+wind*(draw?.2:.97)-.11*slash,Math.cos(angle));
     }
+    goal.normalize().lerp(v.set(.81,.56,.16),block);
     dir.lerp(goal.normalize(),speed).normalize();
     // Draw from the same socket held by the off hand. Reveal steel at
     // the guard as it leaves the sheath, then sweep into the idle pose.
@@ -312,23 +346,48 @@ export function makeBlade(starMap) {
     // Add the impulse after smoothing so hitstop shows it immediately.
     wrist.position.set(-.09*recoil,.17*recoil,-.28*recoil);
     blade.quaternion.setFromUnitVectors(up,v.copy(dir).addScaledVector(up,.31*recoil).normalize());
-    // Six samples of the true sword arc, cleared between swings.
-    const cutting=c && left<.12 && left>-.26 && !s.slowT;
-    const fresh=!trail.visible;
-    trail.visible=!!cutting && !s.over;
-    if(trail.visible) {
-      if(!fresh) path.array.copyWithin(6,0,path.array.length-6);
-      for(let i=0;i<2;i++) {
-        v.set(0,i?4.1:1.5,i?.46:.07).applyQuaternion(blade.quaternion).add(blade.position).add(wrist.position);
-        for(let j=i;j<(fresh?14:2);j+=2) path.setXYZ(j,v.x,v.y,v.z);
+    // Store samples in world space so a dash or spin leaves the edge behind.
+    // Write three tapered strips into a single persistent vertex buffer.
+    const cutting=c && left<(leap?c.tell*.7:.08) && left>-.22 && !s.over;
+    trail.visible=!!cutting;
+    if(cutting) {
+      const fresh=lastSwing!==c;
+      if(fresh || lastTime!==c.t) {
+        for(let i=history.length-1;i>0;i--) history[i].copy(history[i-1]);
+        v.set(0,4.1,.46).applyQuaternion(blade.quaternion).add(blade.position).add(wrist.position);
+        v.applyQuaternion(body.quaternion).add(body.position).applyQuaternion(root.quaternion).add(root.position);
+        history[0].copy(v);
+        if(fresh) for(const point of history) point.copy(v);
+        lastTime=c.t; lastSwing=c;
+      }
+      inverse.copy(root.quaternion).invert();
+      for(let j=0;j<=segments;j++) {
+        const u=j/segments, taper=Math.sin(Math.PI*u)**.55;
+        arc.getPoint(u,v).sub(root.position).applyQuaternion(inverse);
+        for(let layer=0;layer<3;layer++) for(let edge=0;edge<2;edge++) {
+          const i=(layer*(segments+1)+j)*2+edge;
+          if(stab) {
+            const width=(edge-.5)*taper*(layer===0?.48:.086);
+            const z=6.15-u*(4.9+c.distance);
+            path.setXYZ(i,-.47+.09*(z-2)+width,2.6-.1*(z-2)+(layer-1)*.14*taper,z);
+          } else {
+            const r=1-(layer===0?.34*edge:layer===1?.034*edge:.14+.021*edge)*taper;
+            path.setXYZ(i,v.x*r,Math.max(.07,v.y+(2.3+b.y-v.y)*(1-r)),v.z*r);
+          }
+        }
       }
       path.needsUpdate=true;
-      trail.material.opacity=.26*ease((left+.26)/.19);
+      trail.material.opacity=(fx.reduced?.42:.87)*ease((left+.22)/.16)*(stab ? snapK : leap ? .55 : 1);
     }
     for(const {sign,thigh,shin,foot,shade,sleeve,bracer} of limbs) {
       const step=sign*Math.sin(gait)*walked, lift=Math.max(0,sign*Math.cos(gait))*walked;
-      const z=-sign*(.55+.38*drive)+step*.51, y=.26*lift+b.y*(sign===1?.19:.06);
-      foot.position.set(sign*(.48+dip*.14)+(sign>0?.13:0),y,z);
+      const z=-sign*(.55+.22*wind+.33*slash+.34*drive)+step*.51, y=.26*lift+b.y*(sign===1?.19:.06);
+      foot.position.set(sign*(.48+dip*.14)+(sign>0?.13:0)+sign*Math.sin(gait)*lateral*.31,y,z);
+      if(walk && sign*Math.cos(oldGait)>0 && sign*Math.cos(gait)<=0 && !b.y && s.running) {
+        v.copy(foot.position).applyQuaternion(root.quaternion).add(root.position);
+        v.y=.046;
+        fx.shock(v,.85,0x71b5bd,.32,null,.65);
+      }
       foot.rotation.set(lift*.22,sign<0?-.18:.89,0);
       shade.position.set(foot.position.x+.16*Math.sin(foot.rotation.y),.021,z+.13);
       shade.rotation.z=foot.rotation.y;
@@ -351,12 +410,19 @@ export function makeBlade(starMap) {
     const active=!!c && left>0 && !s.over;
     line.visible=active && id==='step' && c.distance!==undefined;
     if(line.visible) {
-      line.scale.y=c.distance+5;
+      const traveled=(b.x-c.x)*c.dx+(b.z-c.z)*c.dz;
+      line.scale.y=c.distance+5-traveled;
       line.position.set(0,.04,line.scale.y/2);
     }
     wave.visible=id==='ink' && c.stage===2 && !c.done && !s.over;
     if(wave.visible) wave.position.set(0,1.16,c.travel-3.23);
-    aura.visible=tell.visible=!!active;
+    const release=introTime===null ? -1 : introTime-.43;
+    const glimmer=release>=0 && release<.16;
+    aura.visible=tell.visible=!!active || glimmer;
+    if(glimmer) {
+      tell.material.color.set(0xe5ffff); aura.material.color.set(0x7ddcea);
+      tell.scale.setScalar(1.6*(1-release/.16)); aura.scale.setScalar(tell.scale.x*1.3);
+    }
     if(active){
       const glint=clamp(1-Math.abs(left-.23)*8);
       tell.material.color.set(id==='draw'||leap?0xff3427:0xfffee9);

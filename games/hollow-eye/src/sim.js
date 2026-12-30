@@ -1,4 +1,4 @@
-import { BLADE, bossOf, stepDuel, duelMultiplier, encounter, hammerHeavy } from './duel.js';
+import { BLADE, bossOf, deflect, stepDuel, duelMultiplier, encounter, hammerHeavy } from './duel.js';
 import { ASPECTS, aspectOf } from './aspects.js';
 import { ARENA, PLAYER as P, ATTACKS as A, BOSS as B, LEVEL, WEAPONS, TIERS, STYLE, MARKS } from './data.js';
 const TAU = Math.PI * 2;
@@ -285,6 +285,7 @@ export class Sim {
       p.did = true;
       const eyeD = this.b.headDown ? Math.hypot(p.x - this.b.headX, p.z - this.b.headZ) : 99;
       if (!this.b.air && d < this.W.reach + (this.rad > 2 ? .6 : 0) + (heavy ? 0.5 : 0) || eyeD < 3.1) {
+        if (this.duel && deflect(this, m, heavy)) return;
         const lk = p.lk, e = this.connect(lk); p.lk = null;
         const kind = heavy ? 'heavy' : p.combo === this.W.combo.length - 1 ? 'finish' : 'light';
         // Reserve the old charged swing's damage per second for actual openings.

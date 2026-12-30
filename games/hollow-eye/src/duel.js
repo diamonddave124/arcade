@@ -1,5 +1,5 @@
 // The two encounter IDs are also the on-disk values. Unknown saves play the Eye.
-import { BOSS, ATTACKS, PRACTICE } from './data.js';
+import { ARENA, BOSS, ATTACKS, PRACTICE } from './data.js';
 export const BLADE = 'veiled-blade';
 export const bossOf = id => id === BLADE ? BLADE : BOSS.id;
 export const bladeMoves = {
@@ -48,6 +48,14 @@ function start(s) {
   if (b.m.slow) { s.unbrand('slow'); s.emit('late', { id }); }
   b.sw = -(b.sw || -1);
   b.act = { id, t: 0, tell, stage: 0, side: b.sw, last: !b.queue.length };
+  // Retreat during the early tell only. The usual line lock and parry
+  // clocks still apply and a hop grants no invulnerability.
+  if (!s.practice && ['step','ink','thrust'].includes(id) && s.dist()<4.6 &&
+      !(s.time < b.hopUntil) && Math.hypot(b.x,b.z)<11) {
+    b.act.hop = true;
+    b.hopUntil = s.time + 7;
+    s.emit('skid');
+  }
   s.emit('tell', { id, parry: !!a.parry, dur: tell });
 }
 
@@ -69,11 +77,14 @@ const counters = {
 const counter = s => counters[s.stats.weapon] ?? counters.sword;
 // Breaker already has Shatter and the full Heavy link set. Compensate
 // for fewer Heavy follow-ups in the other two hammer kits in this duel.
-export const hammerHeavy = { warden: 1.75, breaker: 1, weaver: 1.35 };
+export const hammerHeavy = { warden: 1.7, breaker: 1, weaver: 1.2 };
 export function duelMultiplier(s, punish, rip) {
   if (punish || rip) return counter(s).damage;
   if (s.b.guardUntil > s.time) return .35;
-  return s.b.act?.stage < 2 ? .72 : 1;
+  // Warden sustains pressure with parry heals and rapid blade trades. Keep
+  // exposed hits and ripostes at full value and soften only the windup.
+  if (s.b.act?.stage < 2) return s.stats.weapon === 'blades' && s.aspect === 'warden' ? .66 : .72;
+  return 1;
 }
 
 function strike(s, c) {
@@ -104,13 +115,68 @@ function wave(s, c, dt) {
   if (c.done) c.end = c.t + .35;
 }
 
+// Intercept only a plain chain hit, before connect() can grant on-hit rewards.
+export function deflect(s, move, heavy) {
+  const { b, p, time } = s;
+  if (heavy || p.lk || p.rip > 0 || p.gold > 0 || p.lock > 0 || s.delayed.length ||
+      s.practice || b.state !== 'idle' || b.headDown || s.pendingStagger ||
+      b.stag + move.stag >= BOSS.stagger || time < b.deflectUntil ||
+      p.combo === s.W.combo.length-1 || b.m.drag) {
+    b.pressure = 0;
+    return false;
+  }
+  b.pressure = time - b.lastLight < .82 ? b.pressure + 1 : 1;
+  b.lastLight = time;
+  const threshold = s.stats.weapon === 'blades' ? 4 : s.stats.weapon === 'hammer' ? 2 : 3;
+  if (b.pressure < threshold || b.act || b.queue.length) return false;
+  b.pressure = 0;
+  b.deflectUntil = time + 10;
+  s.hitstop = .085;
+  s.emit('deflect');
+  b.queue.push('cut');
+  start(s);
+  b.act.counter = true;
+  return true;
+}
+
+// Same acceleration profile for the planted foot, wrist and locked root.
+export function snap(left) {
+  const u = Math.max(0, Math.min(1, 1-left/.067));
+  return u*u*(3-2*u);
+}
+
+function contain(b) {
+  const r = Math.hypot(b.x,b.z), limit = ARENA.radius-1.6;
+  if (r>limit) { b.x*=limit/r; b.z*=limit/r; }
+}
+
+function circle(s, dt) {
+  const { b } = s, d = s.dist();
+  const side = b.n%2 ? -1 : 1;
+  const flank = b.n && b.gap < .38 ? Math.sin(Math.PI*b.gap/.38) : 0;
+  const lateral = side * (Math.min(1.9,d*.52)+flank*2.7);
+  const advance = d>4 ? (3.7+flank*2)/s.tempo : Math.min(0,(d-2.7)*1.6);
+  const k = Math.min(1,dt*10);
+  b.strafe = (b.strafe||0)*(1-k)+lateral*k;
+  const x = Math.sin(b.yaw), z = Math.cos(b.yaw);
+  b.x += (x*advance+z*b.strafe)*dt;
+  b.z += (z*advance-x*b.strafe)*dt;
+  b.move = Math.min(1,Math.hypot(advance,b.strafe)/4);
+}
+
 export function stepDuel(s, dt) {
+  advanceBlade(s,dt);
+  contain(s.b);
+}
+
+function advanceBlade(s, dt) {
   const { b, p } = s, c = b.act;
   if (!c) {
     if (b.queue.length) start(s);
     else {
       s.turn(dt, 5);
-      if (s.dist() > 4) s.walk(dt, 3.7 / s.tempo);
+      if (!s.practice) circle(s,dt);
+      else if (s.dist() > 4) s.walk(dt, 3.7 / s.tempo);
       if ((b.gap -= dt) <= 0) pick(s);
     }
     return;
@@ -119,12 +185,26 @@ export function stepDuel(s, dt) {
   const left = c.tell - c.t;
   const dash = c.id === 'step', lunge = dash || c.id === 'thrust', jump = c.id === 'plunge';
   if (c.stage < 2) {
+    if (c.hop) {
+      const u = Math.min(1,c.t/.26);
+      const delta = 1.8*(Math.cos(Math.PI*Math.max(0,(c.t-dt)/.26))-Math.cos(Math.PI*u))*.5;
+      b.y = 1.6*u*(1-u);
+      b.x -= Math.sin(b.yaw)*delta; b.z -= Math.cos(b.yaw)*delta;
+      if (u===1) { c.hop=false; s.emit('skid'); }
+    }
     if (!c.locked) {
       if (!b.air) s.turn(dt, 9);
-      if (!lunge && !jump && c.id !== 'ink' && s.dist() > 3.7) s.walk(dt, 6);
+      if (!lunge && !jump && c.id !== 'ink' && s.dist() > 3.7) {
+        const k = dt*6/s.dist();
+        b.x += (p.x-b.x)*k;
+        b.z += (p.z-b.z)*k;
+        contain(b);
+        b.move = 1;
+      }
       c.dx = Math.sin(b.yaw); c.dz = Math.cos(b.yaw);
       c.x = b.x; c.z = b.z;
       c.distance = Math.max(0, Math.min(dash ? 14 : 6, s.dist() - 2.25));
+      if (!lunge) c.distance = Math.max(0, Math.min(.74, s.dist()-2.1));
       c.locked = left <= (dash ? .48 : jump ? .36 : .29);
     }
     if (jump && left < c.tell * .78) {
@@ -142,11 +222,15 @@ export function stepDuel(s, dt) {
       c.stage = 1;
       s.emit('glint', { x: b.x, z: b.z });
     }
-    if (lunge && left < .16) {
-      const d = c.distance * Math.min(1, 1 - left / .16);
+    if (!jump && c.id !== 'ink' && left < .16) {
+      // Long dashes start with a sliding step so even the longest approach
+      // remains trackable before the four-frame snap.
+      const slide = Math.max(0,c.distance-2.1);
+      const d = slide*Math.min(1,1-left/.16) + (c.distance-slide)*snap(left);
       b.x = c.x + c.dx * d; b.z = c.z + c.dz * d;
     }
     if (left > 0) return;
+    contain(b);
     c.stage = 2;
     c.end = c.t + (c.last ? .68 * s.tempo : .29);
     s.emit('steel', { id: c.id });
@@ -154,6 +238,7 @@ export function stepDuel(s, dt) {
       // Land just behind the point. Leave room for body collision even
       // when the hunter stands perfectly still in the centre of the tell.
       b.x = c.zone.x - c.dx * 1.6; b.z = c.zone.z - c.dz * 1.6; b.y = 0; b.air = false;
+      contain(b);
       if (Math.hypot(p.x-c.zone.x, p.z-c.zone.z) < c.zone.r) strike(s, c);
       b.plantedAt = s.bt;
       expose(s, c, 2.25);
