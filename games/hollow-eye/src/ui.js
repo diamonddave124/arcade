@@ -18,7 +18,15 @@ export class UI {
     $('#hud').prepend(this.target);
     this.healN = this.heal.querySelector('small'); const p = $('#pips'); for (let i = 0; i < 5; i++) p.innerHTML += '<s><i></i></s>'; this.pip = [...p.querySelectorAll('i')]; this.pips = p; this.hp = $('.hp .fill'); this.hpc = $('.hp .chip'); this.st = $('.st .fill'); this.bf = $('.bbar .fill'); this.bc = $('.bbar .chip'); this.sf = $('.sbar .fill'); this.bossE = $('#boss'); this.cueE = $('#cue'); this.hint = $('#hint'); this.last = {}; this.chipP = 1; this.chipB = 1; this.holdP = 0; this.holdB = 0; this.pv = 1; this.bv = 1; }
   lay(id) { return this.app.sv.lay[id] || LAY.find(l => l[0] === id).slice(2); }
-  place(id) { const [r, b, s] = this.lay(id), e = this[id]; e.style.left = e.style.right = 'auto'; e.style[r < 0 ? 'left' : 'right'] = `calc(${Math.abs(r).toFixed(1)}*var(--u) + var(${r < 0 ? '--sl' : '--sr'})*.8)`; e.style.bottom = `calc(${b.toFixed(1)}*var(--u) + var(--sb)*.6)`; e.style.width = e.style.height = `calc(${s}*var(--u))`; }
+  place(id) {
+    const [r, b, size] = this.lay(id), e = this[id];
+    // Clamp older layouts to the current safe rectangle without rewriting the save.
+    const offset = n => `clamp(2*var(--u), ${n.toFixed(1)}*var(--u), 100% - ${size + 2}*var(--u))`;
+    e.style.left = e.style.right = 'auto';
+    e.style[r < 0 ? 'left' : 'right'] = offset(Math.abs(r));
+    e.style.bottom = offset(b);
+    e.style.width = e.style.height = `calc(${size}*var(--u))`;
+  }
   placeAll() { for (const [id] of LAY) this.place(id); }
   pick(id) { this.sel = id; for (const [k] of LAY) this[k].classList.toggle('sel', k === id); }
   link(name, effect, cls = '') {

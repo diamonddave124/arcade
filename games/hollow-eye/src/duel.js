@@ -16,6 +16,14 @@ export const encounters = [
 ];
 export const encounter = id => encounters[Number(id === BLADE)];
 export const stances = ['The Stance', 'The Mirror Step', 'Unbound Moon'];
+// Allow the first tenth of a second of footwork plus the planted step.
+const approachSpeed = 6, snapDistance = .74, thrustDistance = 6, pointRange = 5;
+const cutRange = 5.3, drawRange = 6.2;
+export const bladeReach = {
+  cut: cutRange + snapDistance + approachSpeed * .1,
+  draw: drawRange + snapDistance + approachSpeed * .1,
+  thrust: thrustDistance + pointRange
+};
 const strings = [
   ['cut cut', 'thrust', 'draw', 'cut cut thrust', 'cut draw'],
   ['step cut', 'ink thrust', 'cut draw', 'cut cut thrust', 'ink step'],
@@ -23,7 +31,8 @@ const strings = [
 ];
 
 function pick(s) {
-  const b = s.b, pool = strings[b.phase];
+  const b = s.b, pool = strings[b.phase], band = s.distanceBand();
+  const intro = b.phase ? 2 : 3;
   if (s.practice) {
     if (b.n) {
       s.pr.streak = s.pr.hit ? 0 : s.pr.streak + 1;
@@ -31,9 +40,15 @@ function pick(s) {
     }
     s.pr.hit = false;
     b.queue = [s.practice.id];
+  } else if (band === 'far') {
+    // Mirror Step still closes 14 units even from opposite walls.
+    const dash = b.lastFar ? b.lastFar === 'ink' : s.rng() < .6;
+    b.lastFar = dash ? 'step' : 'ink';
+    b.queue = dash ? ['step', 'cut'] : ['ink'];
+  } else if (band === 'mid' && b.n >= intro) {
+    b.queue = b.phase && s.rng() < .5 ? ['step', 'cut'] : ['thrust'];
   } else {
     // Introduce each new tell before varying the order. Never repeat a string.
-    const intro = b.phase ? 2 : 3;
     const index = b.n < intro ? b.n : (b.lastS + 1 + Math.floor(s.rng() * (pool.length - 1))) % pool.length;
     b.lastS = index;
     b.queue = pool[index].split(' ');
@@ -195,7 +210,7 @@ function advanceBlade(s, dt) {
     if (!c.locked) {
       if (!b.air) s.turn(dt, 9);
       if (!lunge && !jump && c.id !== 'ink' && s.dist() > 3.7) {
-        const k = dt*6/s.dist();
+        const k = dt*approachSpeed/s.dist();
         b.x += (p.x-b.x)*k;
         b.z += (p.z-b.z)*k;
         contain(b);
@@ -203,8 +218,8 @@ function advanceBlade(s, dt) {
       }
       c.dx = Math.sin(b.yaw); c.dz = Math.cos(b.yaw);
       c.x = b.x; c.z = b.z;
-      c.distance = Math.max(0, Math.min(dash ? 14 : 6, s.dist() - 2.25));
-      if (!lunge) c.distance = Math.max(0, Math.min(.74, s.dist()-2.1));
+      c.distance = Math.max(0, Math.min(dash ? 14 : thrustDistance, s.dist() - 2.25));
+      if (!lunge) c.distance = Math.max(0, Math.min(snapDistance, s.dist()-2.1));
       c.locked = left <= (dash ? .48 : jump ? .36 : .29);
     }
     if (jump && left < c.tell * .78) {
@@ -247,8 +262,8 @@ function advanceBlade(s, dt) {
       c.travel = 0; c.end = Infinity;
     } else {
       const x = p.x - b.x, z = p.z - b.z, forward = x * c.dx + z * c.dz;
-      const hit = lunge ? forward > -.4 && forward < 5 && Math.abs(x * c.dz - z * c.dx) < 1.3 :
-        s.dist() < (c.id === 'draw' ? 6.2 : 5.3) && forward > -s.dist() * (c.id === 'draw' ? .88 : .32);
+      const hit = lunge ? forward > -.4 && forward < pointRange && Math.abs(x * c.dz - z * c.dx) < 1.3 :
+        s.dist() < (c.id === 'draw' ? drawRange : cutRange) && forward > -s.dist() * (c.id === 'draw' ? .88 : .32);
       c.done = true;
       if (hit && strike(s, c) === 'parried' && c.last) expose(s, c, 1.45);
     }

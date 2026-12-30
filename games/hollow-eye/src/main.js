@@ -53,11 +53,47 @@ const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(58, 2, .1, 20
 
 // ---------- layout: always landscape, rotating the stage when the phone is upright ----------
 let SW = 1, SH = 1, rot = false, quality = 1; const coarse = matchMedia('(pointer: coarse)').matches; let keys = !coarse;
-function layout() { const w = window.innerWidth, h = window.innerHeight; rot = h > w * 1.05 && (coarse || w < 700); SW = rot ? h : w; SH = rot ? w : h; stage.style.width = SW + 'px'; stage.style.height = SH + 'px'; stage.style.transform = rot ? `translateX(${w}px) rotate(90deg)` : 'none'; stage.classList.toggle('rot', rot); unit = clamp(Math.min(SH / 390, SW / 760), .72, 1.7); stage.style.setProperty('--u', unit.toFixed(3) + 'px');
+function layout() {
+  // Safari updates the layout and visual viewports on different frames.
+  // Avoid rounding a fractional edge down or depending on dynamic vh units.
+  const root = document.documentElement, vv = window.visualViewport;
+  let w = Math.ceil(Math.max(innerWidth, root.clientWidth, vv?.width || 0));
+  let h = Math.ceil(Math.max(innerHeight, root.clientHeight, vv?.height || 0));
+  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
+    // Home Screen WebKit can subtract the status bar or chin even with
+    // viewport-fit=cover. iOS may report screen dimensions in portrait order.
+    const short = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height);
+    const screenW = h > w ? short : long, screenH = h > w ? long : short;
+    if (Math.abs(w - screenW) <= 1 && screenH > h && screenH - h < 100) h = screenH;
+  }
+  const rotate = h > w * 1.05 && (coarse || w < 700);
+  if (rotate !== rot) releasePointers();
+  rot = rotate;
+  SW = rot ? h : w;
+  SH = rot ? w : h;
+  stage.style.width = SW + 'px';
+  stage.style.height = SH + 'px';
+  stage.style.transform = rot ? `translateX(${w}px) rotate(90deg)` : 'none';
+  stage.classList.toggle('rot', rot);
+  const style = getComputedStyle(stage);
+  const inset = edge => parseFloat(style.getPropertyValue('--s' + edge)) || 0;
+  const safeWidth = SW - inset('l') - inset('r'), safeHeight = SH - inset('t') - inset('b');
+  unit = clamp(Math.min(safeHeight / 390, safeWidth / 760), .72, 1.7);
+  stage.style.setProperty('--u', unit.toFixed(3) + 'px');
   // Keep the phone pass close to its original pixel budget, including with Safari chrome visible.
   const phoneHeight = Math.min(360, Math.sqrt(285000 * SH / SW));
-  const H = Math.round((SH < 520 ? phoneHeight : 420) * quality), W = Math.round(H * SW / SH); renderer.setPixelRatio(1); renderer.setSize(W, H, false); post.resize(W, H); if (fx) fx.pm.uniforms.h.value = H; cam.aspect = SW / SH; cam.updateProjectionMatrix(); }
-const toStage = e => rot ? [e.clientY, window.innerWidth - e.clientX] : [e.clientX, e.clientY];
+  const H = Math.round((SH < 520 ? phoneHeight : 420) * quality), W = Math.round(H * SW / SH);
+  if (canvas.width !== W || canvas.height !== H) {
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    post.resize(W, H);
+    if (fx) fx.pm.uniforms.h.value = H;
+  }
+  cam.aspect = SW / SH;
+  cam.updateProjectionMatrix();
+  if (paused) draw();
+}
+const toStage = e => rot ? [e.clientY, SH - e.clientX] : [e.clientX, e.clientY];
 let hall, blade, court;
 let vary = {}, flesh, trail, show, fx, W, B, P, BA, PA, sim, sun, ghosts = [];
 
@@ -66,6 +102,18 @@ const inp = { mx: 0, mz: 0, press: {}, hold: {} }, stick = { id: null, x: 0, y: 
 const press = b => { inp.press[b] = true; held[b] = true; }; const release = b => { held[b] = false; };
 const setKeys = v => { if (keys !== v) { keys = v; stage.classList.toggle('keys', v); } };
 const ptr = new Map();
+function releasePointers() {
+  for (const pointerId of ptr.keys()) up({ pointerId });
+  if (stick.id !== null) up({ pointerId: stick.id });
+  if (edit) up({ pointerId: edit.id });
+}
+// Keep the input origin under the finger. Only the artwork is inset, with
+// space for the knob at full deflection (46 travel + 24 radius).
+function placeStick() {
+  stE.style.left = `clamp(var(--sl) + 72*var(--u), ${stick.ox}px, 100% - var(--sr) - 72*var(--u))`;
+  stE.style.top = `clamp(var(--st) + 72*var(--u), ${stick.oy}px, 100% - var(--sb) - 72*var(--u))`;
+  stE.style.bottom = 'auto';
+}
 for (const gesture of ['pointerdown', 'pointerup', 'touchend', 'click']) {
   window.addEventListener(gesture, () => audio.init(), { capture: true, passive: true });
 }
@@ -80,8 +128,8 @@ stage.addEventListener('pointerdown', e => {
   if (any) { any(e); } if (mode === 'edit') { const b = e.target.closest('#btns [data-b]'); if (b) { const [x, y] = toStage(e); edit = { id: e.pointerId, b: b.dataset.b, x, y, o: ui.lay(b.dataset.b).slice() }; ui.pick(b.dataset.b); } return; } if (mode !== 'fight' || paused) return; if (sim.clash) { e.preventDefault(); if (e.pointerType === 'mouse') setKeys(true); inp.press.light = true; return; } const b = e.target.closest('[data-b]'); if (e.target.closest('#pause')) return; e.preventDefault();
   if (b) { ptr.set(e.pointerId, b); b.classList.add('dn'); press(b.dataset.b); if (navigator.vibrate && !sv.reduced) try { navigator.vibrate(8); } catch (x) {} return; }
   if (e.pointerType === 'mouse') { setKeys(true); press(e.button === 2 ? 'heavy' : 'light'); ptr.set(e.pointerId, e.button === 2 ? 'heavy' : 'light'); return; }
-  const [x, y] = toStage(e); if (x < SW * .48 && stick.id === null) { stick.id = e.pointerId; stick.ox = x; stick.oy = y; stick.x = stick.y = 0; stE.style.left = x + 'px'; stE.style.top = y + 'px'; stE.style.bottom = 'auto'; } });
-window.addEventListener('pointermove', e => { if (edit && e.pointerId === edit.id) { const [x, y] = toStage(e), dx = (x - edit.x) / unit, dy = (y - edit.y) / unit, [r, b, s] = edit.o; const h = clamp(Math.abs(r) + (r < 0 ? dx : -dx), 2, SW / unit - s - 2); sv.lay[edit.b] = [r < 0 ? -h : h, clamp(b - dy, 2, SH / unit - s - 2), s]; ui.place(edit.b); return; } if (e.pointerId !== stick.id) return; const [x, y] = toStage(e), R = 46 * SH / 390; let dx = (x - stick.ox) / R, dy = (y - stick.oy) / R; const n = Math.hypot(dx, dy); if (n > 1) { const k = (n - 1) * R; stick.ox += dx / n * k; stick.oy += dy / n * k; dx /= n; dy /= n; stE.style.left = stick.ox + 'px'; stE.style.top = stick.oy + 'px'; } stick.x = dx; stick.y = dy; stI.style.transform = `translate(${dx * R}px,${dy * R}px)`; });
+  const [x, y] = toStage(e); if (x < SW * .48 && stick.id === null) { stick.id = e.pointerId; stick.ox = x; stick.oy = y; stick.x = stick.y = 0; placeStick(); } });
+window.addEventListener('pointermove', e => { if (edit && e.pointerId === edit.id) { const [x, y] = toStage(e), dx = (x - edit.x) / unit, dy = (y - edit.y) / unit, [r, b, s] = edit.o; const h = clamp(Math.abs(r) + (r < 0 ? dx : -dx), 2, $('#btns').clientWidth / unit - s - 2); sv.lay[edit.b] = [r < 0 ? -h : h, clamp(b - dy, 2, $('#btns').clientHeight / unit - s - 2), s]; ui.place(edit.b); return; } if (e.pointerId !== stick.id) return; const [x, y] = toStage(e), R = 46 * unit; let dx = (x - stick.ox) / R, dy = (y - stick.oy) / R; const n = Math.hypot(dx, dy); if (n > 1) { const k = (n - 1) * R; stick.ox += dx / n * k; stick.oy += dy / n * k; dx /= n; dy /= n; placeStick(); } stick.x = dx; stick.y = dy; stI.style.transform = `translate(${dx * R}px,${dy * R}px)`; });
 const up = e => { if (edit && e.pointerId === edit.id) { edit = null; save(); } if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stI.style.transform = ''; stE.style.left = stE.style.top = stE.style.bottom = ''; } const b = ptr.get(e.pointerId); if (b) { ptr.delete(e.pointerId); if (b.dataset) { b.classList.remove('dn'); release(b.dataset.b); } else release(b); } }; window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 for (const n of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick']) document.addEventListener(n, e => e.preventDefault(), { passive: false }); document.addEventListener('contextmenu', e => e.preventDefault());
 const KM = { Space: 'dodge', ShiftLeft: 'dodge', KeyF: 'guard', KeyL: 'guard', KeyJ: 'light', KeyK: 'heavy', Digit1: 's1', Digit2: 's2', Digit3: 's3', KeyR: 'heal', KeyE: 'exec' };
@@ -91,7 +139,7 @@ window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) ret
     return endBladeIntro();
   }
   if (e.repeat) return; kd[e.code] = 1; if (any && mode !== 'title') any(e); if (e.code === 'Escape' && mode === 'fight') return paused ? resume() : pause(); if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space') && $('#go')) return begin(); if (mode === 'results' && (e.code === 'Enter' || e.code === 'Space') && $('#ag')) return fight(true); if (KM[e.code] && mode === 'fight' && !paused) { setKeys(true); e.preventDefault(); press(KM[e.code]); } });
-window.addEventListener('keyup', e => { kd[e.code] = 0; if (KM[e.code]) release(KM[e.code]); }); window.addEventListener('blur', () => { for (const k in kd) kd[k] = 0; for (const k in held) held[k] = false; });
+window.addEventListener('keyup', e => { kd[e.code] = 0; if (KM[e.code]) release(KM[e.code]); }); window.addEventListener('blur', () => { releasePointers(); for (const k in kd) kd[k] = 0; for (const k in held) held[k] = false; });
 const gpPrev = {}; const GB = { 0: 'dodge', 1: 'heal', 2: 'light', 3: 'heavy', 4: 'guard', 5: 's1', 6: 's2', 7: 's3', 13: 'heal', 11: 'exec' };
 let waitForCenter = false;
 function readInput() { let x = stick.x, y = -stick.y; if (kd.KeyA || kd.ArrowLeft) x -= 1; if (kd.KeyD || kd.ArrowRight) x += 1; if (kd.KeyW || kd.ArrowUp) y += 1; if (kd.KeyS || kd.ArrowDown) y -= 1; const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(g => g) : null;
@@ -344,7 +392,7 @@ function onEvent(n, d = {}) {
     case 'handGo': audio.play('handGo'); break;
     case 'handStuck': audio.play('block'); fx.burst(V(d.x, .3, d.z), 14, CR, { speed: 5 }); fx.scar(d.x, d.z, 1); break;
     case 'handBack': fx.burst(V(b.x, 4.2, b.z), 40, [...GOLD, ...CR], { speed: 8, size: .22, hot: 1.3 }); fx.shock(V(b.x, 4.2, b.z), 4, 0xffd080, .35, cam.quaternion); kick(sx, .4, sz, 8); break;
-    case 'clear': fx.clear(); S.cue = null; ui.cueE.className = ''; break;
+    case 'clear': $('#clash').classList.remove('on'); fx.clear(); S.cue = null; ui.cueE.className = ''; break;
     case 'stagger': audio.play('stagger'); audio.duck(.2, .4); flash(.12, 0xb890ff); C.zoom = .8; fx.burst(V(b.x, 3, b.z), 36, [0xa875ff, 0x7a3ae0, 0xe0c8ff, 0xffb347], { speed: 9, size: .26, up: 3, hot: 1.4 }); fx.shock(V(b.x, .08, b.z), 9, 0x9a5cff, .6); hint('stg', 'He is <b>staggered</b>. Hit him with everything', 2.2); break;
     case 'staggerEnd': audio.play('drum'); break;
     case 'link': if (!d.linked) ui.link(d.id === 'star' ? 'Falling Star' : 'Shatter', EFFECT[d.id]); audio.play('charged'); break;
@@ -433,8 +481,7 @@ function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAs
   $('#pips').style.setProperty('--ink', sim.kit.accent);
   acc = 0;
   waitForCenter = false;
-  for (const pointerId of ptr.keys()) up({ pointerId });
-  if (stick.id !== null) up({ pointerId: stick.id });
+  releasePointers();
   for (const k in held) held[k] = false;
   for (const k in kd) kd[k] = 0;
   inp.mx = inp.mz = 0;
@@ -560,7 +607,7 @@ function finish(win, line) {
   function returnToCard() { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }
   show(true);
 }
-function pause() { if (mode !== 'fight' || paused) return; paused = true; audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, id => { paused = false; drill = { ...drill, id }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
+function pause() { if (mode !== 'fight' || paused) return; paused = true; releasePointers(); audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, id => { paused = false; drill = { ...drill, id }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
 $('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.ctx?.suspend?.()?.catch(() => {}); } else if (audio.ctx) audio.init(); });
 function prepare(back) { const again = () => prepare(back); ui.prepare(sv, stageOf(sv.lvl), { back, save,
@@ -667,7 +714,18 @@ async function boot() {
   scene.add(hall);
   fx = makeFx(scene); fx.reduced = sv.reduced; B = makeBoss(); hall.add(B.root); P = makePlayer(); scene.add(P.root); sun = makeSun(); P.list = []; P.root.traverse(o => { if (!o.isInstancedMesh) P.list.push(o); });
   for (let i = 0; i < 8; i++) { const hidden = P.wings.map(w => { const pr = w.parent; pr.remove(w); return [pr, w]; }); const g = P.root.clone(true); for (const [pr, w] of hidden) pr.add(w); const m = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0, blending: THREE.AdditiveBlending }); const list = []; g.traverse(o => { list.push(o); if (o.isMesh) { o.material = m; o.castShadow = false; } }); g.visible = false; scene.add(g); ghosts.push({ root: g, m, list, t: 0, life: 1 }); }
-  sim = new Sim((n, d) => onEvent(n, d)); BA = new GiantAnim(B, hall); PA = new HunterAnim(P); stage.classList.toggle('keys', keys); layout(); let rz; const relay = () => { layout(); clearTimeout(rz); rz = setTimeout(layout, 350); }; window.addEventListener('resize', relay); window.addEventListener('orientationchange', relay);
+  sim = new Sim((n, d) => onEvent(n, d)); BA = new GiantAnim(B, hall); PA = new HunterAnim(P); stage.classList.toggle('keys', keys); layout();
+  let rz, frame;
+  const relay = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(layout);
+    clearTimeout(rz);
+    rz = setTimeout(layout, 350);
+  };
+  window.addEventListener('resize', relay);
+  window.addEventListener('orientationchange', relay);
+  window.visualViewport?.addEventListener('resize', relay);
+  window.addEventListener('pageshow', relay);
   // Combo effects need only a torso anchor and a reaction sink.
   const anchor = { get torso() { return sim.duel ? blade.torso : B.torso; } };
   const reactions = {
