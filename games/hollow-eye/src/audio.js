@@ -118,6 +118,14 @@ export class Audio {
     n = { rift: 'riftGo', od: 'odGo' }[n] || n; const loud = WARN.has(n); if (loud) this.yield(); if (BANK[n]) return this.say(n, p || {}); this.to = loud ? this.warn : this.sfx; { const t = this.now(), k = n === 'no' ? .7 : .05; if (t - (this.last[n] ?? -9) < k) return; this.last[n] = t; }
     const r = .92 + Math.random() * .16, T = (...a) => this.tone(...a), H = (...a) => this.hiss(...a);
     switch (n) {
+      case 'unsheathe':
+        // Scabbard scrape, ringing steel and a short low title accent.
+        H('bandpass', 1050, 7600, 3, .6, .09, .35);
+        T('sine', 1920, 3200, .09, .045, .31);
+        T('sine', 2780, 2790, .12, .002, .6, { at: .24 });
+        T('sine', 4280, 4270, .05, .002, .38, { at: .24 });
+        T('sine', 142, 42, .84, .005, .52, { at: .24 });
+        break;
       case 'record':
         T('triangle', 440, 880, .22, .003, .12);
         T('sine', 1320, 1320, .18, .006, .34, { at: .085, rev: 1 });
