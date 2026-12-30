@@ -21,7 +21,7 @@ export const PLAYER = {
   web: { window: 1.0, chain: 3.4, clean: 0.2, timed: [-0.06, 0.24], gold: 1.7, starEvery: 5, finEvery: 7, finDelay: 0.78, lock: 0.5, lockDef: 0.26,
     dmg: [0, 3, 6, 6], stag: [0, 0.2, 0.4, 0.4], q: [1, 1.7, 2.6], fin: 34, finStag: 3, finQ: [1, 1.4, 1.9], stop: [0.05, 0.08, 0.12] },
   star: { cost: 1, dur: 1.52, first: 0.1, gap: 0.15, cuts: 5, dmg: 11, stag: 0.9, rise: 0.85, dive: 1.1, end: 1.26, endDmg: 58, endStag: 7, radius: 3.5 },
-  cross: { dmg: 220, stag: 17 },
+  cross: { window: 1.7, dmg: 220, stag: 17 },
   shatter: { dmg: 80, crossDmg: 140, stag: 9 },
 };
 
