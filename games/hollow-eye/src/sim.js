@@ -1,3 +1,4 @@
+import { ASPECTS, aspectOf } from './aspects.js';
 import { ARENA, PLAYER as P, ATTACKS as A, BOSS as B, LEVEL, WEAPONS, TIERS, STYLE, MARKS } from './data.js';
 const TAU = Math.PI * 2;
 export const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
@@ -7,6 +8,8 @@ export class Sim {
   constructor(emit, rng = Math.random) { this.emit = emit; this.rng = rng; this.stats = { str: 0, vit: 0, foc: 0 }; this.practice = null; this.god = false; this.reset(); }
 
   reset(firstTime = false) {
+    this.aspect = aspectOf(this.stats.aspect);
+    this.kit = ASPECTS[this.aspect];
     this.W = WEAPONS[this.stats.weapon] || WEAPONS.sword; this.tier = TIERS[this.stats.tier || 0]; this.style = 0; this.styleT = 0; this.styleL = 0; this.clash = null; this.lastClash = -99; this.pr = { streak: 0, hit: false };
     const maxHp = Math.round(P.hp * (1 + this.stats.vit * LEVEL.vit));
     this.time = 0; this.hitstop = 0; this.slowT = 0; this.over = null; this.running = false;
@@ -51,14 +54,25 @@ export class Sim {
   // called when a move starts. Two different buttons in a row make a link
   link(next) {
     const p = this.p, w = P.web, a = p.pvT > 0 ? p.pv : null; p.lk = null;
-    if (a && a !== next) {
+    if (a && a !== next && this.kit.pairs.has(a + '>' + next)) {
       const id = a + '>' + next, q = p.gold > 0 ? 2 : p.clean && p.clean.a === { light: 'light', heavy: 'heavy', rift: 's1', crescent: 's2' }[next] && p.clean.t - p.hitAt > w.timed[0] && p.clean.t - p.hitAt < w.timed[1] ? 1 : 0;
-      const tier = this.grow(id), v = this.used[id] = ((this.used[id] ?? -1) + 1) % 3; this.sinceStar++;
+      const tier = this.grow(id, this.kit.finishers.includes(next)), v = this.used[id] = ((this.used[id] ?? -1) + 1) % 3; this.sinceStar++;
       if (tier === 3) { p.seen = []; this.finCd = w.finEvery; } p.gold = 0; p.lk = { id, from: a, to: next, tier, q, v }; this.s.links = (this.s.links || 0) + 1; this.emit('combo', p.lk);
     }
     this.mark(next); return p.lk;
   }
-  grow(id) { const p = this.p; if (p.chainT <= 0) p.seen = []; if (!p.seen.includes(id)) p.seen.push(id); p.chainT = P.web.chain; return Math.min(this.finCd > 0 ? 2 : 3, p.seen.length); }
+  grow(id, eligible = false) {
+    const p = this.p;
+    if (p.chainT <= 0) p.seen = [];
+    p.chainT = P.web.chain;
+    if (!p.seen.includes(id)) {
+      if (p.seen.length === 2 && eligible && this.finCd <= 0) return 3;
+      // Keep two diamonds banked until a different, eligible ending.
+      if (p.seen.length === 2) p.seen.shift();
+      p.seen.push(id);
+    }
+    return p.seen.length;
+  }
   // the linked move connected: returns the extra [damage, stagger] and lets the effect go off
   connect(lk, eye) {
     this.p.hitAt = this.time; if (!lk || this.b.state === 'trans' || this.b.state === 'dead' || this.over) return [0, 0]; const w = P.web, k = this.W.link || 1; this.emit('comboHit', { ...lk, eye }); this.soft = true;
@@ -80,13 +94,14 @@ export class Sim {
     if (m.burn && (m.burn.tick -= dt) <= 0) { m.burn.tick += 0.5; this.bleed(m.burn.dps * 0.5, 'burn'); if (!b.m.burn) return; }
     for (const id in m) if ((m[id].t -= dt) <= 0) this.unbrand(id);
   }
-  // damage from a mark. It never staggers him or feeds your Surge
-  bleed(dmg, kind) { const b = this.b; if (b.state === 'dead' || b.state === 'trans' || b.state === 'finish' || this.over) return; const floor = this.floor(), hp0 = b.hp; b.hp = Math.max(b.hp - dmg, floor * b.maxHp); if (this.practice) b.hp = Math.max(b.hp, b.maxHp * .7); this.s.dealt += hp0 - b.hp; this.s[kind] = (this.s[kind] || 0) + hp0 - b.hp; this.emit('bleed', { kind, dmg }); this.turnPoint(floor); }
+  // damage from a mark. Only Weaver recovers Surge from echo damage
+  bleed(dmg, kind) { const b = this.b; if (b.state === 'dead' || b.state === 'trans' || b.state === 'finish' || this.over) return; const floor = this.floor(), hp0 = b.hp; b.hp = Math.max(b.hp - dmg, floor * b.maxHp); if (this.practice) b.hp = Math.max(b.hp, b.maxHp * .7); this.s.dealt += hp0 - b.hp; this.s[kind] = (this.s[kind] || 0) + hp0 - b.hp; if (kind === 'echo' && this.aspect === 'weaver' && b.hp < hp0) this.addSurge(.1); this.emit('bleed', { kind, dmg }); this.turnPoint(floor); }
   floor() { const b = this.b; return b.phase < 2 ? B.phases[b.phase].until : B.finisherAt; }
   turnPoint(floor) { const b = this.b; if (!this.practice && b.hp <= floor * b.maxHp + 0.01) { if (b.phase < 2) this.phaseShift(); else if (b.state !== 'finish') this.finishReady(); } }
   dropCombo() { const p = this.p; p.pv = p.lk = null; p.seen = []; p.gold = 0; p.hold = 0; p.comboT = 0; p.str = 0; p.strT = 0; }
   odCost(c) { const p = this.p; if (p.od > 0) p.od = Math.max(0.01, p.od - c * P.overdrive.pipTime); else p.surge -= c; }
-  get starReady() { return this.p.str >= P.links.hits && this.p.strT > 0 && this.sinceStar >= P.web.starEvery; }
+  get crossReady() { return this.p.riftT > 0 && this.kit.pairs.has('rift>crescent'); }
+  get starReady() { return this.kit.special === 'star' && this.p.str >= P.links.hits && this.p.strT > 0 && this.sinceStar >= P.web.starEvery; }
   set(s) { this.p.state = s; this.p.t = 0; this.p.did = false; }
   spend(cost, attack = false) {
     const p = this.p;
@@ -172,7 +187,7 @@ export class Sim {
       case 'cres':
         p.yaw = this.toBoss();
         if (!p.did && p.t >= P.crescent.at) { p.did = true; const y = p.yaw, d = Math.max(0.05, (this.dist() - 1) / P.crescent.speed); const cr = p.cross, lk = p.lk; this.emit('crescent', { x: p.x, z: p.z, yaw: y, d, cross: cr, lk });
-          this.delayed.push({ t: d, f: () => { if (this.b.air) return; const c = cr ? P.cross : P.crescent, e = this.connect(lk); this.hitBoss(c.dmg + e[0], c.stag + e[1], cr ? 'cross' : 'crescent', cr ? 0.13 : 0.1); if (!this.over && this.b.state !== 'trans') { this.wave = { t: P.links.wave, cross: cr }; this.emit('waveStick', { cross: cr }); } } }); }
+          this.delayed.push({ t: d, f: () => { if (this.b.air) return; const c = cr ? P.cross : P.crescent, e = this.connect(lk); this.hitBoss(c.dmg + e[0], c.stag + e[1], cr ? 'cross' : 'crescent', cr ? 0.13 : 0.1); if (this.kit.special === 'shatter' && !this.over && this.b.state !== 'trans') { this.wave = { t: P.links.wave, cross: cr }; this.emit('waveStick', { cross: cr }); } } }); }
         if (p.t >= P.crescent.dur) this.set('free'); break;
       case 'clash': { const y = this.toBoss(); p.yaw = y; const w = (this.clash ? this.clash.v - .5 : 0) * 1.2, d = 3.1 - w; p.x += (this.b.x - Math.sin(y) * d - p.x) * Math.min(1, dt * 9); p.z += (this.b.z - Math.cos(y) * d - p.z) * Math.min(1, dt * 9); break; }
       case 'exec': {
@@ -227,7 +242,7 @@ export class Sim {
       p.yaw = y; p.inv = Math.max(p.inv, 0.45); this.set('rift'); const lk = this.link('rift'); if (lk && lk.from === 'parry') this.slowT = Math.max(this.slowT, 0.45); this.emit('rift', { hit: through, lk });
       if (through) this.delayed.push({ t: 0.36, f: () => { this.emit('riftCut', { lk }); const e = this.connect(lk); this.hitBoss(P.rift.dmg + e[0], P.rift.stag + e[1], 'rift', 0.09); } });
     } else if (a === 's2') {
-      if (!this.canCancel()) return; if (p.surge < 2 && p.od <= 0) { used(); this.emit('noSurge'); return; } used(); this.odCost(P.crescent.cost); this.keep(P.hold.time); p.cross = p.riftT > 0; this.link('crescent');
+      if (!this.canCancel()) return; if (p.surge < 2 && p.od <= 0) { used(); this.emit('noSurge'); return; } used(); this.odCost(P.crescent.cost); this.keep(P.hold.time); p.cross = this.crossReady; this.link('crescent');
       this.set('cres'); this.emit('swing', { kind: 'crescent' });
     } else if (a === 's3') {
       if (!this.canCancel()) return; if (p.od > 0) { used(); return; } if (p.surge < 5) { used(); this.emit('noSurge'); return; } used(); p.od = P.overdrive.time; p.st = P.stamina; p.inv = Math.max(p.inv, 0.6); this.set('ignite'); this.mark('overdrive'); this.emit('overdrive');
@@ -279,7 +294,7 @@ export class Sim {
     }
     if (p.inv > 0) return 'none';
     if (p.state === 'guard' && parry) {
-      if (p.guardT <= p.win) { this.s.parries++; this.hitstop = P.parry.stop; this.addSurge(P.parry.surge); this.addStyle(22); this.addStag(P.parry.stag); p.st = Math.min(P.stamina, p.st + 25); p.inv = 0.25; p.guardT = 9; p.lastGuard = -9; this.set('guard'); p.t = 0.1; if (this.b.act && id !== 'hand') this.b.act.reel = P.parry.reel; p.rip = P.parry.ripTime; p.gold = P.web.gold; this.mark('parry'); if (p.hold > 0) p.hold = P.hold.parry; p.hp = Math.min(p.maxHp, p.hp + P.parry.heal); this.emit('parry', { id, x: sx, z: sz }); return 'parried'; }
+      if (p.guardT <= p.win) { this.s.parries++; this.hitstop = P.parry.stop; this.addSurge(P.parry.surge); this.addStyle(22); this.addStag(P.parry.stag); p.st = Math.min(P.stamina, p.st + 25); p.inv = 0.25; p.guardT = 9; p.lastGuard = -9; this.set('guard'); p.t = 0.1; if (this.b.act && id !== 'hand') this.b.act.reel = P.parry.reel; p.rip = P.parry.ripTime; p.gold = P.web.gold; this.mark('parry'); if (p.hold > 0) p.hold = P.hold.parry; p.hp = Math.min(p.maxHp, p.hp + P.parry.heal + (this.aspect === 'warden' ? 1 : 0)); this.emit('parry', { id, x: sx, z: sz }); return 'parried'; }
       p.st -= dmg * P.guard.staminaPerDmg; p.stDelay = 0.6; this.takeDamage(dmg * P.guard.chip); this.s.killer = id;
       if (p.st <= 0) { p.st = 0; this.hurt(sx, sz, 0.85, 5); this.emit('guardBreak'); } else { this.hitstop = 0.05; this.emit('block', { x: sx, z: sz }); }
       this.checkDeath(id); return 'blocked';
@@ -320,7 +335,7 @@ export class Sim {
     if (b.stagDelay > 0) b.stagDelay -= dt; else if (b.state !== 'stagger' && b.state !== 'finish') b.stag = Math.max(0, b.stag - dt * 3);
     if (b.state === 'dead' || b.state === 'finish') return;
     if (b.state === 'clash') { this.stepClash(dt); return; }
-    if (this.pendingStagger) { this.pendingStagger = false; this.clearActs(); b.state = 'stagger'; b.t = 0; b.execd = false; this.emit('stagger'); }
+    if (this.pendingStagger) { this.pendingStagger = false; this.clearActs(); b.state = 'stagger'; b.t = 0; b.execd = false; if (this.aspect === 'breaker') this.addSurge(.3); this.emit('stagger'); }
     if (b.state === 'stagger') { b.stag = B.stagger * Math.max(0, 1 - b.t / B.staggerTime); if (b.t >= B.staggerTime) { b.state = 'idle'; b.t = 0; b.gap = 0.7; b.stag = 0; this.emit('staggerEnd'); } this.stepHand(dt); return; }
     if (b.state === 'trans') { if (b.t >= b.dur) { b.state = 'idle'; b.t = 0; b.gap = 0.8; b.fresh = 2; this.emit('phaseGo', { n: b.phase }); } this.stepHand(dt); return; }
     if (p.state === 'dead') { this.stepHand(dt); return; }

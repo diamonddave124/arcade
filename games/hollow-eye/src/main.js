@@ -1,4 +1,5 @@
-import { mastery, bestGrade } from './mastery.js';
+import { aspectOf } from './aspects.js';
+import { mastery, bestGrade, migrateRecords, recordClear } from './mastery.js';
 import { makeWarden } from './warden.js';
 let warden;
 import { THREE, TEX, COL, U, V, loadTextures, clamp, lerp, damp, ease, outC, inC, outBack, NOISE } from './gfx.js';
@@ -8,25 +9,25 @@ import { makeBody } from './body.js'; import { makeTrail } from './moves.js'; im
 
 const stage = $('#stage'), canvas = $('#c'); $('#ltxt').textContent = 'Loading';
 // ---------- save (works without storage) ----------
-const KEY = 'hollow-eye-1', FRESH = { lvl: 1, xp: 0, pts: 0, str: 0, vit: 0, foc: 0, best: 0, bestRank: '', bestGrade: '', wins: 0, tries: 0, trials: {}, seen: {}, sound: true, reduced: false, weapon: 'sword', tier: 0, tierMax: 0, look: 'crimson', looks: ['crimson'], lay: {}, bests: {}, book: {}, fresh: 0 };
+const KEY = 'hollow-eye-1', FRESH = { selectedAspect: 'warden', aspectBests: {}, lvl: 1, xp: 0, pts: 0, str: 0, vit: 0, foc: 0, best: 0, bestRank: '', bestGrade: '', wins: 0, tries: 0, trials: {}, seen: {}, sound: true, reduced: false, weapon: 'sword', tier: 0, tierMax: 0, look: 'crimson', looks: ['crimson'], lay: {}, bests: {}, book: {}, fresh: 0 };
 let sv = { ...FRESH };
 try {
   const old = JSON.parse(localStorage.getItem(KEY));
   if (old && old.lvl) {
     sv = { ...sv, ...old };
-    for (const field of ['lay', 'book', 'seen', 'bests']) {
+    for (const field of ['lay', 'book', 'seen', 'bests', 'aspectBests']) {
       if (!sv[field] || typeof sv[field] !== 'object') sv[field] = {};
     }
   }
 } catch (e) {}
 // Pre-tier saves used the Grasp unlock as a migration flag. Wins and records stand on their own.
-if (sv.wins) {
-  sv.tierMax = Math.max(1, sv.tierMax);
-  if (sv.best && !sv.bests[0]) sv.bests[0] = [sv.best, sv.bestRank];
-}
+if (sv.wins) sv.tierMax = Math.max(1, sv.tierMax);
+if (sv.best && !sv.bests[0]) sv.bests[0] = [sv.best, sv.bestRank];
 // Keep the grade independent of the grade attached to a fastest time.
 sv.bestGrade = Object.values(sv.bests).reduce((grade, record) =>
   bestGrade(grade, record?.[1]), bestGrade(bestGrade('', sv.bestGrade), sv.bestRank));
+sv.selectedAspect = aspectOf(sv.selectedAspect);
+migrateRecords(sv);
 delete sv.arm;
 delete sv.grasp;
 delete sv.s4;
@@ -149,7 +150,8 @@ function onEvent(n, d = {}) {
         P.tip.getWorldPosition(tmp);
         show.M.chips(tmp,5,V(sx,0,sz),2.2,od?chipIce:chipGold,{s:.29});
       }
-      const o = od ? { c: 0x3aa0ff, h: 0xe8f8ff } : {}, w = P.weapon, cut = (dl, y, tilt, dir, x = {}) => !p.lk && later(dl, () => fx.slash(p.x + Math.sin(p.yaw) * .3, y, p.z + Math.cos(p.yaw) * .3, p.yaw, tilt, dir, { ...o, pitch: .72, ...x })), slam = (dl, r, c) => later(dl, () => { const q = V(p.x + Math.sin(p.yaw) * 1.7, .07, p.z + Math.cos(p.yaw) * 1.7); fx.shock(q, r, c, .32); fx.burst(q, 16, [0x5a4c44, 0x8a7a68, 0xffb347], { speed: 6, size: .2, up: 5, g: 15 }); fx.scar(q.x, q.z, r * .5); kick(0, -1, 0, 6); audio.play('thud'); });
+      if (!p.lk) trail.set(chipA.set(sim.kit.ink), chipB.set(sim.kit.hot));
+      const o = { c: sim.kit.ink, h: od ? 0xe8f8ff : sim.kit.hot }, w = P.weapon, cut = (dl, y, tilt, dir, x = {}) => !p.lk && later(dl, () => fx.slash(p.x + Math.sin(p.yaw) * .3, y, p.z + Math.cos(p.yaw) * .3, p.yaw, tilt, dir, { ...o, pitch: .72, ...x })), slam = (dl, r, c) => later(dl, () => { const q = V(p.x + Math.sin(p.yaw) * 1.7, .07, p.z + Math.cos(p.yaw) * 1.7); fx.shock(q, r, c, .32); fx.burst(q, 16, [0x5a4c44, 0x8a7a68, 0xffb347], { speed: 6, size: .2, up: 5, g: 15 }); fx.scar(q.x, q.z, r * .5); kick(0, -1, 0, 6); audio.play('thud'); });
       if (d.kind === 'light') { const M = sim.W.combo[d.n], dl = M.hit * .45 / sim.rate;
         if (w === 'blades') { audio.play(d.last ? 'swingH' : 'quick'); const T = [[1.35, .6, 1], [1.35, -.6, -1], [1.5, -1.1, 1], [1.5, 1.1, -1]][d.n]; if (T) cut(dl, ...T, { size: .92, life: .2 }); else if (d.last) { cut(dl, 1.2, .12, 1, { size: 1.35, life: .34, pitch: .3 }); cut(dl + .05, 1.5, -.2, -1, { size: 1.2, life: .32, pitch: .35 }); } else { cut(dl, 1.4, .8, 1, { size: 1.1 }); cut(dl, 1.4, -.8, -1, { size: 1.1 }); } }
         else if (w === 'hammer') { audio.play('swingH'); if (d.last) { cut(M.hit * .6 / sim.rate, 1.8, 1.15, -1, { size: 1.75, life: .4, pitch: .5, hot: 1.5 }); slam(M.hit / sim.rate, 4.2, od ? 0x8fdcff : 0xffa040); } else cut(M.hit * .55 / sim.rate, 1.35, d.n ? -.3 : .3, d.n ? -1 : 1, { size: 1.5, life: .34, pitch: .6 }); }
@@ -195,7 +197,7 @@ function onEvent(n, d = {}) {
     case 'heal': audio.play('heal'); for (let i = 0; i < 22; i++) { const a = i / 22 * 6.28; fx.p(p.x + Math.cos(a) * .7, .1 + Math.random(), p.z + Math.sin(a) * .7, 0, 2 + Math.random() * 1.6, 0, .1, i % 2 ? 0xd0383c : 0xffc9a0, .8, { g: 0, hot: 1.4 }); } break;
     case 'rift': audio.play('rift'); for (let i = 0; i < (d.lk?2:4); i++) later(i * .045, () => ghost(od ? 0x4aa8ff : 0xffa040, .42)); C.zoom = .38; break;
     // the sim always starts each combo at its first version. Start somewhere new every fight, so all of them get seen
-    case 'combo': if (!__TEST__ || !window.__fixv) d.v = (d.v + (vary[d.id] ??= Math.random() * 3 | 0)) % 3; show.press(d); PA.begin(d); { const c = od ? [0x3aa0ff, 0xe8f8ff] : d.q === 2 ? [0xffcf80, 0xffffff] : [0xff7a1e, 0xfff0c0]; trail.set(chipA.set(c[0]), chipB.set(c[1])); } if (d.tier > 1 || d.q > 1) ghost(od ? 0x1f5cb0 : 0xa8401c, .2); if (d.q) audio.play('charged'); break;
+    case 'combo': if (!__TEST__ || !window.__fixv) d.v = (d.v + (vary[d.id] ??= Math.random() * 3 | 0)) % 3; show.press(d); PA.begin(d); trail.set(chipA.set(sim.kit.ink), chipB.set(d.q === 2 ? 0xffffff : sim.kit.hot)); if (d.tier > 1 || d.q > 1) ghost(sim.kit.ink, .2); if (d.q) audio.play('charged'); break;
     case 'comboHit':
       if (d.tier < 3) {
         const key = keyOf(d.id, d.v);
@@ -207,7 +209,7 @@ function onEvent(n, d = {}) {
       voicedContact = d.tier < 3;
       if (d.to !== 'heavy' || !sim.wave) show.hit(d);
       PA.glow = d.tier > 1 ? 1 : .6; break;
-    case 'finStart': ui.link(FINISHERS[d.to][1], EFFECT[d.to], 'fin' + (sv.book['fin:' + d.to] ? '' : ' new')); found('fin:' + d.to, d.q); show.fin(d); PA.finish(d.to, PD.web.finDelay); ghost(od ? 0x1f5cb0 : 0xa8501c, .26); break;
+    case 'finStart': ui.link(FINISHERS[d.to][1], EFFECT[d.to], 'fin' + (sv.book['fin:' + d.to] ? '' : ' new')); found('fin:' + d.to, d.q); show.fin(d); PA.finish(d.to, PD.web.finDelay); ghost(sim.kit.ink, .26); break;
     case 'finHit': show.finHit(d); PA.glow = 1; break;
     case 'riftCut': { audio.play('riftCut'); if (d.lk) break; const q = V(b.x, 3.3, b.z); for (const a of [.75, -.75, .1]) fx.cut(q, cam, a + Math.random() * .2, 5.2, od ? 0x9fe0ff : 0xffd890, .34); break; }
     case 'crescent': audio.play('crescent', { pan: 0 }); if (d.cross) audio.play('riftCut'); else fx.crescent(d.x, d.z, d.yaw, d.d, od); kick(-sx, .1, -sz, 5); break;
@@ -273,8 +275,12 @@ function resetWorld() {
   S.beam = S.perf = 0;
   S.brk = false;
   warden?.clear(); flesh?.reset(); ui.noMarks(); voicedContact=false; B.headIn.quaternion.identity(); U.reveal.value = 0; U.paper.value = 0; tearT = -1; W.force = false; W.skyM.uniforms.uDim.value = .36; W.shaftM.uniforms.c.value.setRGB(.1, .092, .083); W.hole.material.color.set(0xd8cbb0); W.dark = 0; Q.length = 0; for (const m of [...B.mats]) m.userData.u.uDis.value = 0; B.sev.visible = B.eye.visible = true; B.root.visible = true; BA.over = BA.hlOver = PA.over = null; BA.snap(); P.root.scale.setScalar(1); P.root.position.y = 0; P.bladeM.emissiveMap = P.crack; show && show.clear(); fx.stick(false); S.starP = null; S.starV = undefined; S.dimT = S.dimV = 0; fx.comet(headW, headW, 0, 0); for (let i = 0; i < 5; i++) fx.twinkle(i, headW, 0); fx.beam(headW, 0, 0, 0, 0); audio.heat = 0; ui.style(0); $('#clash').classList.remove('on'); $('#brk').classList.remove('on'); P.J.head.visible = true; Object.assign(S, { flash: 0, hurt: 0, desat: 0, cue: null, star: 0, inv: 0, bossF: 0, plF: 0 }); C.kick.set(0, 0, 0); C.kv.set(0, 0, 0); C.zoom = 0; for (const g of ghosts) { g.t = 0; g.root.visible = false; } fx.clear(); ui.bigOff(); ui.hush(); $('#fin').classList.remove('on'); audio.muffle(false); ui.resetBars(); }
-function wings(on) { PA.size = on ? 1 : 0; P.cape.visible = !on; P.capeM.userData.u.uDis.value = 0; P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = on && P.stage >= 2; P.bladeM.emissiveIntensity = on ? P.glow : 0; P.visor.material.color.set(on ? P.eye : 0x6a4a28); }
-function startSim() { sim.stats = { str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drill ? A[drill.id].name : '', 0); sim.reset();
+function wings(on) { PA.size = on ? 1 : 0; P.cape.visible = !on; P.capeM.userData.u.uDis.value = 0; P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = on && P.stage >= 2; P.bladeM.emissiveIntensity = on ? P.glow : 0; P.visor.material.color.set(on ? sim.kit.ink : 0x6a4a28); }
+function startSim() { sim.stats = { aspect: sv.selectedAspect, str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drill ? A[drill.id].name : '', 0); sim.reset();
+  trail.clear();
+  trail.set(chipA.set(sim.kit.ink), chipB.set(sim.kit.hot));
+  $('#pips').dataset.aspect = sim.kit.name;
+  $('#pips').style.setProperty('--ink', sim.kit.accent);
   acc = 0;
   for (const pointerId of ptr.keys()) up({ pointerId });
   if (stick.id !== null) up({ pointerId: stick.id });
@@ -335,14 +341,13 @@ function finish(win, line) {
   hudOn(false);
   const s = sim.s, time = Math.round(sim.time), phase = sim.b.phase + 1;
   const { rank, tip } = win ? mastery(s, time) : {};
-  const previous = sv.bests[sv.tier]?.[0];
+  const aspect = sim.kit.name;
+  const previous = sv.aspectBests[sv.selectedAspect]?.[sv.tier]?.time;
+  const newGrade = win && recordClear(sv, time, rank);
   const delta = previous ? time - previous : null;
   sv.tries++;
   if (win) {
     sv.wins++;
-    sv.bestGrade = bestGrade(sv.bestGrade, rank);
-    if (!previous || time < previous) sv.bests[sv.tier] = [time, rank];
-    if (sv.tier === 0) [sv.best, sv.bestRank] = sv.bests[0];
     const nw = [];
     if (sv.tierMax < 2 && sv.tier >= sv.tierMax) {
       sv.tierMax = Math.min(2, sv.tier + 1);
@@ -357,7 +362,20 @@ function finish(win, line) {
   }
   if (earned.length) { line = earned.join(' · '); earned = []; } const fresh = sv.fresh; sv.fresh = 0;
   let gain = Math.round(s.dealt / sim.b.maxHp * 190 + s.parries * 7 + s.perfects * 5 + sim.b.phase * 22 + s.execs * 6 + s.clashes * 12 + (win ? 130 : 10)); gain = Math.round(gain * TIERS[sv.tier].xp) + fresh * 2; for (const t of TRIALS) if (!sv.trials[t.id] && t.test(s)) { sv.trials[t.id] = 1; gain += t.xp; } let l0 = sv.lvl, x0 = sv.xp; if (sv.lvl < LEVEL.max) { sv.xp += gain; while (sv.lvl < LEVEL.max && sv.xp >= LEVEL.need(sv.lvl)) { sv.xp -= LEVEL.need(sv.lvl); sv.lvl++; sv.pts++; } if (sv.lvl >= LEVEL.max) sv.xp = 0; } save(); audio.play('slide'); audio.ambient(.45);
-  const show = () => ui.results({ win, line, rank, tip, phase, previous, delta, left: Math.ceil(sim.b.hp / sim.b.maxHp * 100), time, s, l0, x0, gain, found: fresh }, sv, { book: () => { audio.play('ui'); ui.book(sv, () => { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }); }, again: () => { audio.play('ui'); fight(true); }, prep: () => { audio.play('ui'); prepare(show); }, save, how: () => ui.how(() => { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }, keys) }); show(); }
+  const celebrate = win && (newGrade || !previous || delta < 0);
+  if (celebrate) audio.play('record');
+  const show = (firstView = false) => ui.results({
+    aspect, newGrade, celebrate: firstView === true && celebrate, win, line, rank, tip, phase, previous, delta,
+    left: Math.ceil(sim.b.hp / sim.b.maxHp * 100), time, s, l0, x0, gain, found: fresh
+  }, sv, {
+    book: () => { audio.play('ui'); ui.book(sv, returnToCard); },
+    again: () => { audio.play('ui'); fight(true); },
+    prep: () => { audio.play('ui'); prepare(returnToCard); },
+    save, how: () => ui.how(returnToCard, keys)
+  });
+  function returnToCard() { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }
+  show(true);
+}
 function pause() { if (mode !== 'fight' || paused) return; paused = true; audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, id => { paused = false; drill = { ...drill, id }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
 $('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.ctx && audio.ctx.suspend && audio.ctx.suspend(); } else audio.ctx && audio.ctx.resume(); });
@@ -408,7 +426,7 @@ function visuals(dt, wdt, realDt=dt) {
   S.bossF = Math.max(0, S.bossF - dt * 9); const st = gone ? .1 + .05 * Math.sin(T * 7) : 0; for (const m of B.mats) m.userData.u.uFlash.value.setRGB(S.bossF * .62 + st * .8, S.bossF * .55 + st * .25, S.bossF * .42 + st * 1.6); S.plF = Math.max(0, S.plF - dt * 5); const od = p.od > 0 ? .16 + .06 * Math.sin(T * 16) : 0, ch = p.rip > 0 ? .13 + .08 * Math.sin(T * 34) : p.state === 'heavy' && !p.did ? clamp(p.t / sim.W.heavy.hit) * .22 : 0, glo = PA.glow * (S.cue ? .15 : .34), gb = p.od > 0; S.perf = damp(S.perf || 0, PA.cur && mode === 'fight' ? 1 : 0, PA.cur ? 26 : 7, dt); for (const m of P.mats) { const w = m === P.wingM, r = m.userData.u.uRim.value; if (!m.userData.rim0) m.userData.rim0 = r.clone(); r.copy(m.userData.rim0); if (!w) { const k = S.perf * (S.cue ? .4 : 1); r.r += .85 * k * (gb ? .4 : 1); r.g += .5 * k * (gb ? 1.2 : 1); r.b += .2 * k * (gb ? 4 : 1); } const gl = w ? 0 : glo; m.userData.u.uFlash.value.setRGB(S.plF * .9 + ch + od * .3 + gl * (gb ? .4 : 1), S.plF * .7 + ch * .5 + od * .9 + gl * (gb ? .8 : .62), S.plF * .45 + od * 1.8 + gl * (gb ? 1.3 : .28)); }
   if (gone && Math.random() < dt * 40) fx.p(b.x + (Math.random() - .5) * 3.4, Math.random() * 1.2, b.z + (Math.random() - .5) * 3.4, 0, 2 + Math.random() * 2, 0, .08 + Math.random() * .16, [0x9a5cff, 0xc79bff][Math.random() * 2 | 0], 1, { g: 0, hot: 1.3 });
   // sword light and embers
-  if (P.bladeM.emissiveIntensity > .3 && !sun.on) { if (P.stage && PA.size > .9 && Math.random() < dt * [0, 7, 18, 38][P.stage]) { const a = Math.random() * 6.28; fx.p(p.x + Math.cos(a) * .7, .1 + Math.random() * 1.5, p.z + Math.sin(a) * .7, 0, .9 + Math.random(), 0, .035 + Math.random() * .06, sv.look === 'ashen' ? 0xa06aff : [0xffb050, 0xff6a30][Math.random() * 2 | 0], .9, { g: -.4, hot: 1.6 }); } P.tip.getWorldPosition(tmp); P.base.getWorldPosition(tmp2); const sw = p.state === 'atk' || p.state === 'heavy'; if (Math.random() < dt * (sw ? 160 : 34)) { const u = Math.random(); fx.embers(tmp2.clone().lerp(tmp, u), 1, p.od > 0 ? 0x8fdcff : 0xffb050, .5); } W.sword.position.copy(tmp2).lerp(tmp, .5); W.sword.color.set(p.od > 0 ? 0x4aa8ff : 0xff8a30); W.sword.intensity = damp(W.sword.intensity, sw ? 9 : 2.5, 12, dt); } else W.sword.intensity = 0; { const l = show.M.light; if (l.k > .4) { W.sword.position.copy(l.p); W.sword.color.copy(l.c); W.sword.intensity = l.k * show.dim; W.sword.distance = 13; } else W.sword.distance = 9; }
+  if (P.bladeM.emissiveIntensity > .3 && !sun.on) { if (P.stage && PA.size > .9 && Math.random() < dt * [0, 7, 18, 38][P.stage]) { const a = Math.random() * 6.28; fx.p(p.x + Math.cos(a) * .7, .1 + Math.random() * 1.5, p.z + Math.sin(a) * .7, 0, .9 + Math.random(), 0, .035 + Math.random() * .06, sv.look === 'ashen' ? 0xa06aff : [0xffb050, 0xff6a30][Math.random() * 2 | 0], .9, { g: -.4, hot: 1.6 }); } P.tip.getWorldPosition(tmp); P.base.getWorldPosition(tmp2); const sw = p.state === 'atk' || p.state === 'heavy'; if (Math.random() < dt * (sw ? 160 : 34)) { const u = Math.random(); fx.embers(tmp2.clone().lerp(tmp, u), 1, p.od > 0 ? 0x8fdcff : sim.kit.ink, .5); } W.sword.position.copy(tmp2).lerp(tmp, .5); W.sword.color.set(p.od > 0 ? 0x4aa8ff : sim.kit.ink); W.sword.intensity = damp(W.sword.intensity, sw ? 9 : 2.5, 12, dt); } else W.sword.intensity = 0; { const l = show.M.light; if (l.k > .4) { W.sword.position.copy(l.p); W.sword.color.copy(l.c); W.sword.intensity = l.k * show.dim; W.sword.distance = 13; } else W.sword.distance = 9; }
   if (p.od > 0) { if (Math.random() < dt * 26) fx.p(p.x + (Math.random() - .5) * .8, Math.random() * 1.8, p.z + (Math.random() - .5) * .8, 0, 2.5, 0, .05 + Math.random() * .1, ICE[Math.random() * 3 | 0], .6, { g: 0, hot: 1.8 }); S.gt = (S.gt || 0) - dt; if (S.gt <= 0 && (p.move > .2 || p.state !== 'free')) { S.gt = .13; ghost(0x1f66ac, .2); } }
   for (const g of ghosts) if (g.t > 0) { g.t -= dt; const q = g.t / g.life; g.m.opacity = q * .55; if (g.t <= 0) g.root.visible = false; }
   for (const f of W.flames) if (f.on && Math.random() < dt * 5) fx.p(f.x + (Math.random() - .5) * .3, f.y + .2, f.z + (Math.random() - .5) * .3, 0, 1.4 + Math.random(), 0, .05 + Math.random() * .1, Math.random() < .5 ? 0xff5a30 : 0xffb080, 1.3, { g: -.5, hot: 1.5 });

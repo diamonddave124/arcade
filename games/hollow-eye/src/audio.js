@@ -96,6 +96,11 @@ export class Audio {
     n = { rift: 'riftGo', od: 'odGo' }[n] || n; const loud = WARN.has(n); if (loud) this.yield(); if (BANK[n]) return this.say(n, p || {}); this.to = loud ? this.warn : this.sfx; { const t = this.now(), k = n === 'no' ? .7 : .05; if (t - (this.last[n] ?? -9) < k) return; this.last[n] = t; }
     const r = .92 + Math.random() * .16, T = (...a) => this.tone(...a), H = (...a) => this.hiss(...a);
     switch (n) {
+      case 'record':
+        T('triangle', 440, 880, .22, .003, .12);
+        T('sine', 1320, 1320, .18, .006, .34, { at: .085, rev: 1 });
+        T('sine', 1760, 1760, .12, .004, .46, { at: .16, rev: 1 });
+        break;
       case 'flip': T('sawtooth', 660, 92, .32, .002, .3, { rev: 1 }); T('sine', 100, 40, .9, .002, .3); break;
       case 'beam': T('sawtooth', 92, 100, .26, .04, 1.2); T('sawtooth', 138, 150, .18, .04, 1.2); H('bandpass', 900, 2600, 1.2, .5, .05, 1.25, { rev: 1 }); break;
       case 'absorb': T('sine', 50, 300, .5, 1.4, .5, { rev: 1 }); T('sawtooth', 80, 480, .1, 1.5, .4, { rev: 1 }); H('bandpass', 300, 4200, 1, .5, 1.5, .3, { rev: 1 }); break;
