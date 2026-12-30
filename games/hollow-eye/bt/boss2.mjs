@@ -63,6 +63,73 @@ for (const tier of [0,1,2]) {
   }
 }
 sim.stats.tier = 0;
+// Use real buffered light swings against a neutral opponent. A clash spends
+// that strike exactly once and offers both normal white-tell answers.
+for (const weapon of weapons) for (const defense of ['guard','dodge']) {
+  sim.stats.weapon = weapon;
+  reset();
+  sim.b.gap = 3;
+  sim.p.z = sim.b.z+2.6;
+  for (let i=0; i<120 && !sim.b.act; i++) {
+    sim.step(1/60, {...input,press:{light:true}});
+  }
+  const c = sim.b.act;
+  assert.ok(c?.counter && c.last && sim.hitstop>0,weapon);
+  assert.equal(events.filter(([e])=>e==='deflect').length,1);
+  assert.equal(events.filter(([e])=>e==='hit').length,weapon==='hammer'?1:weapon==='blades'?3:2);
+  assert.ok(events.find(([e,d])=>e==='tell' && d.parry && d.dur>=.56));
+  assert.equal(sim.s.links||0,0);
+  advance(()=>c.tell-c.t<.1);
+  sim.tryAction(defense,{mx:1,mz:0},1);
+  advance(()=>c.done);
+  assert.equal(sim.p.hp,sim.p.maxHp);
+  if (defense==='guard') assert.ok(sim.b.headDown && sim.s.parries===1);
+  else assert.equal(sim.s.perfects,1);
+}
+sim.stats.weapon='sword';
+for (const protect of ['pending','break','planted','riposte','finisher','cooldown','linked']) {
+  reset();
+  const {b,p,W}=sim;
+  p.z=b.z+2.5;
+  sim.tryAction('light');
+  b.pressure=5; b.lastLight=sim.time;
+  if (protect==='pending') sim.pendingStagger=true;
+  if (protect==='break') b.stag=BOSS.stagger-1;
+  if (protect==='planted') b.headDown=true;
+  if (protect==='riposte') p.rip=.5;
+  if (protect==='finisher') sim.delayed.push({t:.5,f:()=>{}});
+  if (protect==='cooldown') b.deflectUntil=1;
+  if (protect==='linked') p.lk={tier:1,from:'heavy',to:'light',id:'heavy>light',q:1,v:0};
+  p.t=W.combo[0].hit;
+  sim.stepAttack(1/60,W.combo[0],false);
+  assert.ok(b.hp<b.maxHp && !b.act,protect);
+  if (protect==='break') assert.ok(sim.pendingStagger);
+}
+reset();
+sim.p.z=sim.b.z+3;
+advance(()=>sim.time>.55);
+assert.ok(Math.abs(sim.b.x)>.5 && sim.b.move>0);
+for (const id of ['step','ink','thrust']) {
+  reset();
+  sim.p.z=sim.b.z+3;
+  sim.b.queue=[id];
+  advance(()=>sim.b.y>.25);
+  assert.ok(!sim.b.air && sim.b.act.hop);
+  advance(()=>sim.b.act.locked);
+  assert.ok(sim.dist()>4.6 && sim.b.y===0);
+  assert.equal(events.filter(([e])=>e==='skid').length,2);
+  const locked=sim.b.yaw;
+  advance(()=>sim.b.act.stage===2);
+  assert.equal(sim.b.yaw,locked);
+  if(id!=='ink') assert.ok(sim.dist()<2.5);
+}
+reset();
+sim.b.z=14.8; sim.p.z=15.8; sim.b.gap=4;
+advance(()=>{
+  assert.ok(Math.hypot(sim.b.x,sim.b.z)<=14.901);
+  return sim.time>3;
+});
+console.log('PASS: pressure deflect, counter parry/dodge, protected hits, orbit, hop, lock and boundary');
 sim.practice = { id:'hand', speed:1 };
 reset();
 assert.equal(sim.practice,null);

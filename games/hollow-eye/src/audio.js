@@ -118,6 +118,13 @@ export class Audio {
     n = { rift: 'riftGo', od: 'odGo' }[n] || n; const loud = WARN.has(n); if (loud) this.yield(); if (BANK[n]) return this.say(n, p || {}); this.to = loud ? this.warn : this.sfx; { const t = this.now(), k = n === 'no' ? .7 : .05; if (t - (this.last[n] ?? -9) < k) return; this.last[n] = t; }
     const r = .92 + Math.random() * .16, T = (...a) => this.tone(...a), H = (...a) => this.hiss(...a);
     switch (n) {
+      case 'deflect':
+        H('bandpass', 5800, 1700, 2, .83, .001, .063);
+        T('triangle', 510, 140, .4, .001, .08);
+        T('sine', 1485, 1478, .23, .001, .48, { rev:1 });
+        T('sine', 2344, 2330, .14, .001, .33);
+        T('sine', 3960, 3956, .08, .001, .19);
+        break;
       case 'unsheathe':
         // Scabbard scrape, ringing steel and a short low title accent.
         H('bandpass', 1050, 7600, 3, .6, .09, .35);
