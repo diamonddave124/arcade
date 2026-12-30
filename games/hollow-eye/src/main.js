@@ -66,8 +66,10 @@ const inp = { mx: 0, mz: 0, press: {}, hold: {} }, stick = { id: null, x: 0, y: 
 const press = b => { inp.press[b] = true; held[b] = true; }; const release = b => { held[b] = false; };
 const setKeys = v => { if (keys !== v) { keys = v; stage.classList.toggle('keys', v); } };
 const ptr = new Map();
+for (const gesture of ['pointerdown', 'pointerup', 'touchend', 'click']) {
+  window.addEventListener(gesture, () => audio.init(), { capture: true, passive: true });
+}
 stage.addEventListener('pointerdown', e => {
-  audio.init();
   if (e.pointerType !== 'mouse') setKeys(false);
   if (mode === 'bladeIntro') {
     e.preventDefault();
@@ -80,7 +82,7 @@ stage.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') { setKeys(true); press(e.button === 2 ? 'heavy' : 'light'); ptr.set(e.pointerId, e.button === 2 ? 'heavy' : 'light'); return; }
   const [x, y] = toStage(e); if (x < SW * .48 && stick.id === null) { stick.id = e.pointerId; stick.ox = x; stick.oy = y; stick.x = stick.y = 0; stE.style.left = x + 'px'; stE.style.top = y + 'px'; stE.style.bottom = 'auto'; } });
 window.addEventListener('pointermove', e => { if (edit && e.pointerId === edit.id) { const [x, y] = toStage(e), dx = (x - edit.x) / unit, dy = (y - edit.y) / unit, [r, b, s] = edit.o; const h = clamp(Math.abs(r) + (r < 0 ? dx : -dx), 2, SW / unit - s - 2); sv.lay[edit.b] = [r < 0 ? -h : h, clamp(b - dy, 2, SH / unit - s - 2), s]; ui.place(edit.b); return; } if (e.pointerId !== stick.id) return; const [x, y] = toStage(e), R = 46 * SH / 390; let dx = (x - stick.ox) / R, dy = (y - stick.oy) / R; const n = Math.hypot(dx, dy); if (n > 1) { const k = (n - 1) * R; stick.ox += dx / n * k; stick.oy += dy / n * k; dx /= n; dy /= n; stE.style.left = stick.ox + 'px'; stE.style.top = stick.oy + 'px'; } stick.x = dx; stick.y = dy; stI.style.transform = `translate(${dx * R}px,${dy * R}px)`; });
-const up = e => { if (edit && e.pointerId === edit.id) { edit = null; save(); } if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stI.style.transform = ''; stE.style.left = stE.style.top = stE.style.bottom = ''; } const b = ptr.get(e.pointerId); if (b) { ptr.delete(e.pointerId); if (b.dataset) { b.classList.remove('dn'); release(b.dataset.b); } else release(b); } }; for (const n of ['pointerup', 'touchend', 'click']) window.addEventListener(n, () => audio.init(), true); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+const up = e => { if (edit && e.pointerId === edit.id) { edit = null; save(); } if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stI.style.transform = ''; stE.style.left = stE.style.top = stE.style.bottom = ''; } const b = ptr.get(e.pointerId); if (b) { ptr.delete(e.pointerId); if (b.dataset) { b.classList.remove('dn'); release(b.dataset.b); } else release(b); } }; window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 for (const n of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick']) document.addEventListener(n, e => e.preventDefault(), { passive: false }); document.addEventListener('contextmenu', e => e.preventDefault());
 const KM = { Space: 'dodge', ShiftLeft: 'dodge', KeyF: 'guard', KeyL: 'guard', KeyJ: 'light', KeyK: 'heavy', Digit1: 's1', Digit2: 's2', Digit3: 's3', KeyR: 'heal', KeyE: 'exec' };
 window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) return; audio.init();
@@ -560,7 +562,7 @@ function finish(win, line) {
 }
 function pause() { if (mode !== 'fight' || paused) return; paused = true; audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, id => { paused = false; drill = { ...drill, id }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
-$('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.ctx && audio.ctx.suspend && audio.ctx.suspend(); } else audio.ctx && audio.ctx.resume(); });
+$('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.ctx?.suspend?.()?.catch(() => {}); } else if (audio.ctx) audio.init(); });
 function prepare(back) { const again = () => prepare(back); ui.prepare(sv, stageOf(sv.lvl), { back, save,
     switchBoss() {
       if (mode === 'title') title();

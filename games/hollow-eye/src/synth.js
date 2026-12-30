@@ -1,3 +1,4 @@
+import { arcade } from './zzfx.js';
 // The sound workshop. Every sound is modelled from its material, drawn into memory once, then simply played back.
 // Pure maths: no Web Audio in this file, so tools/listen.mjs can render and measure the same sounds.
 export const RATE = 32000;
@@ -60,29 +61,17 @@ const groan = (k, t, d, g, f = 62) => { const c = new K(d + .05, k.u(1, 99) | 0)
 const boom = (k, t, g, d = 1.1, f = 1) => { k.thump(t, 150 * f, 38 * f, d, g, 4.5, .06); k.noise(t, .003, d * .7, g * .8, 'lp', 1300, 130, .7); k.noise(t + .03, .05, d, g * .22, 'bp', 700, 260, .7, { am: [22, .7, .01] }); };
 
 // ---------- the bank ----------  name: [seconds, level in dB, versions, reverb send, how it is made]
+const combat = arcade(RATE);
 export const BANK = {
+  ...combat,
   // --- your weapons
-  swing: [.24, -25, 3, .05, k => { whoosh(k, 0, .22, 1, 700, 2500, .55, 1.8); shing(k, .05, .09, .35, 1.1); }],
-  swingB: [.15, -26, 3, .03, k => { whoosh(k, 0, .13, 1, 1300, 4200, .5, 1.6); shing(k, .02, .06, .3, 1.5); }],
   swingM: [.38, -22, 3, .08, k => { whoosh(k, 0, .34, 1.2, 190, 900, .68, 1.8); k.tone(0, .1, .2, .22, 78, 60, 1, { bell: 1, lp: 700 }); }],
   swingH: [.36, -21, 3, .1, k => { whoosh(k, 0, .32, 1.2, 320, 1900, .66, 2); shing(k, .12, .14, .55, .85); }],
-  hit: [.30, -17, 4, .08, k => { click(k, 0, 1); k.noise(0, .0006, .075, 1.2, 'bp', 2300, 800, .9); k.thump(0, 230, 72, .17, .95, 3); k.ring(.001, parts(k, 1480, BLADE, .16, .5), .22); rubble(k, .02, .14, 5, .22, 1.2); }],
-  hitB: [.22, -18, 4, .05, k => { click(k, 0, 1, 5200); k.noise(0, .0005, .05, 1.2, 'bp', 3200, 1300, 1); k.thump(0, 300, 110, .11, .7, 2.5); k.ring(.001, parts(k, 2210, BLADE, .13, .5), .24); }],
   hitM: [.42, -15, 4, .12, k => { click(k, 0, .8, 2600); k.noise(0, .001, .11, 1.2, 'bp', 1200, 380, .8); k.thump(0, 185, 50, .32, 1.15, 4); k.ring(.001, parts(k, 415, PLATE, .3, .6), .3); rubble(k, .03, .24, 9, .3, .8); }],
-  // Heavy punish: a short bass drop followed by a bright, double metal strike.
-  punish: [.56, -12, 1, .14, k => {
-    k.thump(0, 280, 55, .25, 1.2, 4);
-    click(k, 0, 1.3, 3300);
-    k.ring(.006, parts(k, 780, PLATE, .25, .7), .46);
-    k.ring(.065, parts(k, 1560, BLADE, .42, .7), .58);
-  }],
-  hitH: [.55, -14, 3, .16, k => { click(k, 0, 1.1, 3000); k.noise(0, .0006, .13, 1.3, 'bp', 1900, 420, .8); k.thump(0, 200, 44, .42, 1.2, 4.2); k.ring(.002, parts(k, 880, BLADE, .4, .55), .28, { beat: 5 }); rubble(k, .03, .32, 12, .3); }],
   eye: [.42, -16, 3, .2, k => { wet(k, 0, .8, 1.5); k.ring(.004, [[1318, .5, .3], [1976, .34, .25], [2637, .2, .2]], .7, { bend: -.12 }); k.tone(.02, .004, .22, .3, 900, 320, 0, { vib: .05, vr: 26 }); }],
-  parry: [1.25, -11, 3, .34, k => { click(k, 0, 1.5, 4600); k.noise(0, .0005, .05, 1.1, 'hp', 3600, 5200); k.thump(0, 260, 70, .22, 1, 3.4); k.ring(0, parts(k, E * 2, PLATE, 1.1, .8), .34, { bend: .01, beat: 5 }); k.ring(.004, parts(k, E * 4.5, BLADE, .8, .55), .24, { beat: 7 }); }],
   block: [.32, -17, 3, .08, k => { click(k, 0, .8, 2200); k.noise(0, .001, .09, 1, 'bp', 1300, 520, 1.3); k.ring(0, parts(k, 310, PLATE, .16, .62), .5); k.thump(0, 170, 70, .17, .8, 3); }],
   dodge: [.28, -24, 3, .06, k => { whoosh(k, 0, .24, 1, 1700, 420, .25, 1.3); k.noise(.02, .01, .12, .25, 'lp', 700, 260, .8, { am: [70, .8, .1] }); }],
   perfect: [1.2, -15, 1, .4, k => { k.noise(0, .001, .3, .5, 'hp', 5000, 1300, .7); whoosh(k, 0, .5, .8, 2600, 260, .08, 1.2); k.thump(0, 130, 42, .55, .9, 3.4, .09); glassy(k, .02, 1.0, .8, [2, 3, 4], .02); k.tone(.0, .01, .5, .25, E * 4, E * 2); }],
-  hurt: [.42, -13, 3, .1, k => { k.noise(0, .0008, .12, 1.3, 'lp', 2100, 320, .9); wet(k, 0, .7, .9); k.thump(0, 210, 58, .34, 1.2, 5); for (const e of [1, 1.06]) k.tone(0, .002, .3, .42, 466 * e, 196 * e, 1, { lp: 1900 }); k.noise(.06, .03, .2, .4, 'bp', 1500, 700, 2.2); }],
   riftGo: [.44, -19, 2, .26, k => { k.noise(0, 0, .16, .8, 'bp', 600, 5200, 1, { bell: 2.4, peak: .92 }); rend(k, .1, .16, .7, 1.2); k.tone(.1, .002, .24, .5, 640, 105, 0); }],
   riftCut: [.42, -16, 3, .26, k => { click(k, 0, 1.2, 6000); rend(k, 0, .1, .8, 1.6); k.ring(.002, parts(k, 2489, BLADE, .35, .6), .32, { bend: -.02 }); k.thump(0, 220, 80, .13, .5, 2.4); }],
   crescent: [.62, -18, 2, .3, k => { whoosh(k, 0, .5, 1, 480, 2700, .2, 1.2); glassy(k, 0, .55, .9, [1.5, 2, 3], .04); k.noise(.08, .05, .3, .3, 'hp', 4500, 6800); }],
@@ -175,13 +164,9 @@ export const BANK = {
 
   // --- finishers. The build stops a breath before the blow
   finSwordsIn: [.76, -17, 1, .34, k => { for (let i = 0; i < 11; i++) { const t = .12 + i * .052; k.tone(t - .08, .06, .03, .2, 5200, 2100); click(k, t, .9, 3800); k.ring(t, parts(k, E * [1, 1.189, 1.335, 1.5, 1.782, 2, 2.378, 2.67, 3, 3.564, 4][i], BLADE, .24, .58), .34); k.thump(t, 240, 110, .07, .4, 3); } k.noise(0, 0, .72, .35, 'hp', 1800, 6200, .8, { bell: 2.4, peak: .97 }); }],
-  finSwords: [2.2, -7, 1, .5, k => { boom(k, 0, 1.1, 1.4); boulder(k, 0, .7); k.ring(.004, parts(k, E, BLADE, 2, .76), .5, { bend: .012, beat: 5 }); k.ring(.004, parts(k, E * 1.5, BELL, 1.6, .74), .3, { beat: 4 }); shing(k, 0, .3, 1); }],
   finSunIn: [.77, -16, 1, .4, k => { k.tone(0, .7, .05, .7, 55, 165, 1, { lp: 700 }); k.tone(0, .7, .05, .4, 82, 247, 1, { lp: 1100 }); k.noise(0, 0, .74, .9, 'bp', 240, 3200, 1, { bell: 2.6, peak: .97, am: [18, .5, .02] }); choir(k, .1, .6, .05, .6, E * .5); }],
-  finSun: [2.6, -6, 1, .5, k => { boom(k, 0, 1.4, 2.1, .85); boulder(k, 0, .9, .7); k.noise(0, .001, .2, 1, 'bp', 1300, 300, .7); k.ring(.01, [[82.4, 1, 2.2], [123.6, .8, 1.9], [165, .7, 1.6], [247, .5, 1.3], [370, .3, 1]], .5, { beat: 2.4 }); flame(k, .03, 1.2, .7); rubble(k, .2, 1.6, 36, .26, .7); }],
   finHorizonIn: [.76, -21, 1, .5, k => { k.tone(0, .55, .15, .25, E * 8, E * 8.03, 0, { vib: .002 }); k.tone(0, .55, .15, .2, E * 6, E * 6.02, 0); shing(k, .05, .3, .7, 1.1); k.tone(.0, .6, .1, .3, 98, 92, 0); }],
-  finHorizon: [2.3, -7, 1, .5, k => { click(k, 0, 1.8, 6000); shing(k, 0, .16, 2, 1.1); k.ring(0, parts(k, E * 4, BLADE, 1, .66), .3, { bend: -.01 }); rend(k, .05, .4, .8, .8); boom(k, .13, 1.2, 1.5, .95); glassy(k, .02, 1.6, .5, [1, 1.5, 2], .05); rubble(k, .3, 1.2, 18, .18); }],
   finWingIn: [.76, -16, 1, .28, k => { whoosh(k, 0, .4, 1, 160, 760, .6, 1.5); goo(k, .05, .5, .5, .7); whoosh(k, .4, .34, 1.5, 200, 1700, .9, 2.2); for (let i = 0; i < 14; i++) k.noise(.42 + i * .02, 0, .03, .4, 'bp', k.u(900, 2200), 1200, 1.2, { bell: 1 }); }],
-  finWing: [2.0, -7, 1, .42, k => { boom(k, 0, 1.1, 1.2, 1.1); whoosh(k, 0, .9, 1.4, 1900, 260, .06, 1.1); wet(k, 0, .9, .7); k.noise(.02, .02, .8, .5, 'lp', 1600, 300, .8, { am: [24, .8, .02] }); glassy(k, 0, 1, .5, [1.5, 3], .004); }],
   starCut: [.42, -14, 1, .28, k => { click(k, 0, 1.3, 5200); shing(k, 0, .1, .8, 1.1); k.ring(0, parts(k, E * 2, BLADE, .4, .6), .4); k.thump(0, 260, 86, .14, .8, 3); }],
   shatterHit: [1.7, -8, 1, .45, k => { boom(k, 0, 1, 1); k.grains(0, 1, 70, .4, 1700, 7600, .13, { early: 2 }); click(k, 0, 1.6, 4600); k.ring(0, parts(k, E * 2, BELL, 1.3, .78), .3, { beat: 4 }); boulder(k, 0, .6); }],
 
@@ -209,6 +194,14 @@ const loud = b => { // loudest twentieth of a second, as heard through a phone: 
   const c = exp(-TAU * 250 / RATE); let x1 = 0, y = 0, x2 = 0, z = 0; const W = RATE / 20 | 0; let s = 0, m = 0; const q = new Float32Array(b.length); for (let i = 0; i < b.length; i++) { const x = b[i]; y = c * (y + x - x1); x1 = x; z = c * (z + y - x2); x2 = y; q[i] = z * z; s += q[i]; if (i >= W) s -= q[i - W]; if (s > m) m = s; } return Math.sqrt(max(1e-12, m / W)); };
 export function render(name, v = 0) {
   const [sec, db, , , f] = BANK[name]; let h = 0; for (const c of name) h = h * 31 + c.charCodeAt(0) | 0; const k = new K(sec, abs(h) % 9973 + v * 131 + 1); f(k); k.hp(42); k.shelf(210, .72);
-  const b = k.b, g = pow(10, db / 20) / loud(b); for (let i = 0; i < b.length; i++) { const x = b[i] * g; b[i] = abs(x) < .6 ? x : (x < 0 ? -1 : 1) * (.6 + .38 * tanh((abs(x) - .6) / .38)); }
+  const b = k.b;
+  let g = pow(10, db / 20) / loud(b);
+  // Leave transient headroom for simultaneous contacts without flattening peaks.
+  if (combat[name]) {
+    let peak = 0;
+    for (const x of b) peak = max(peak, abs(x));
+    g = min(g, .48 / peak);
+  }
+  for (let i = 0; i < b.length; i++) { const x = b[i] * g; b[i] = abs(x) < .6 ? x : (x < 0 ? -1 : 1) * (.6 + .38 * tanh((abs(x) - .6) / .38)); }
   const F = min(b.length >> 2, RATE * .03 | 0); for (let i = 0; i < F; i++) b[b.length - 1 - i] *= i / F; return b;
 }

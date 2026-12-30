@@ -1,7 +1,7 @@
 // Every sound is synthesised. No audio files. Hits, combos and his attacks are drawn by synth.js; menus and music are played live.
 import { BANK, RATE, render } from './synth.js'; import { WORKER } from './worker.gen.js';
 const SCALE = [0, 3, 5, 7, 10, 12, 15, 17]; // E minor pentatonic: the music is in E
-const BUS = { mirror: 'warn', odachi: 'warn', bossSwing: 'warn', erupt: 'warn', bolt: 'warn', handGo: 'warn', slam: 'warn', roar: 'warn', drum: 'warn', clang: 'hits', grind: 'hits', stagger: 'hits' }; for (const n of ['hit', 'hitB', 'hitM', 'hitH', 'punish', 'eye', 'parry', 'block', 'dodge', 'perfect', 'hurt', 'thud', 'swing', 'swingB', 'swingM', 'swingH', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'note', 'chord', 'groan', 'odGo']) BUS[n] = 'hits';
+const BUS = { deflect: 'hits', mirror: 'warn', odachi: 'warn', bossSwing: 'warn', erupt: 'warn', bolt: 'warn', handGo: 'warn', slam: 'warn', roar: 'warn', drum: 'warn', clang: 'hits', grind: 'hits', stagger: 'hits' }; for (const n of ['hit', 'hitB', 'hitM', 'hitH', 'punish', 'eye', 'parry', 'block', 'dodge', 'perfect', 'hurt', 'thud', 'swing', 'swingB', 'swingM', 'swingH', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'note', 'chord', 'groan', 'odGo']) BUS[n] = 'hits';
 const WARN = new Set(['mirror', 'odachi', 'chime', 'chimeLow', 'drum', 'flip', 'mark', 'ring', 'spin', 'bossSwing', 'handGo']);
 // set piece: [sound, side it comes from, seconds its arrival waits]
 export const PIECES = {
@@ -32,11 +32,27 @@ export const PIECES = {
 };
 export class Audio {
   constructor() { this.sources = new Set(); this.last = {}; this.turn = {}; this.voices = []; this.row = 0; this.on = true; this.ok = false; this.level = 0; this.playing = false; }
-  init() {
-    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  // WebKit may accept the release gesture only. Retry after interruptions
+  // and start a silent frame synchronously, before any async work.
+  unlock(c) {
     try {
-      const c = this.ctx = this.testCtx || new AC(); c.resume && c.resume().catch(() => {});
+      c.resume?.()?.catch(() => {});
+      const source = c.createBufferSource();
+      source.buffer = c.createBuffer(1, 1, c.sampleRate);
+      source.connect(c.destination);
+      source.start();
+    } catch {}
+  }
+  init() {
+    if (this.ctx) {
+      if (this.ctx.state !== 'running') this.unlock(this.ctx);
+      return;
+    }
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!AC && !this.testCtx) return;
+    try {
+      const c = this.ctx = this.testCtx || new AC();
+      this.unlock(c);
       this.master = c.createGain(); this.master.gain.value = this.on ? .85 : 0; const comp = c.createDynamicsCompressor(); comp.threshold.value = -9; comp.knee.value = 8; comp.ratio.value = 9; comp.attack.value = .002; comp.release.value = .13; this.master.connect(comp); { const g = c.createGain(), w = this.comp = c.createWaveShaper(), v = new Float32Array(2049); g.gain.value = .5; for (let i = 0; i < 2049; i++) { const x = (i / 1024 - 1) * 2, a = Math.abs(x); v[i] = Math.sign(x) * (a < .7 ? a : .7 + .28 * Math.tanh((a - .7) / .28)); } w.curve = v; comp.connect(g); g.connect(w); w.connect(c.destination); }
       this.sfx = c.createGain(); this.sfx.gain.value = .9; this.sfx.connect(this.master); for (const n of ['hits', 'combo', 'warn']) { this[n] = c.createGain(); this[n].connect(this.master); } this.warn.gain.value = 1.12; this.music = c.createGain(); this.music.gain.value = 0; this.duckG = c.createGain(); this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 18000; this.music.connect(this.lp); this.lp.connect(this.duckG); this.duckG.connect(this.master); this.amb = c.createGain(); this.amb.gain.value = 0; this.amb.connect(this.master);
       const n = c.sampleRate * 2, b = this.noise = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
@@ -78,13 +94,20 @@ export class Audio {
   now() { return this.clock ? this.clock() : this.ctx.currentTime; }
   // Draw every take in a background thread. If the browser will not give us one, a few at a time here instead
   prepare() {
-    if (this.raw) return; this.raw = {}; const first = ['hit', 'hitB', 'hitM', 'swing', 'swingB', 'swingM', 'swingH', 'dodge', 'parry', 'block', 'hurt', 'hitH', 'punish', 'eye', 'bossSwing', 'slam', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'note'], q = [], names = [...first, ...Object.keys(BANK).filter(n => !first.includes(n))];
+    if (this.raw || typeof AudioBuffer !== 'function' ||
+        !(globalThis.AudioContext || globalThis.webkitAudioContext || this.testCtx)) return;
+    this.raw = {}; const first = ['hit', 'hitB', 'hitM', 'swing', 'swingB', 'swingM', 'swingH', 'dodge', 'parry', 'block', 'hurt', 'hitH', 'punish', 'eye', 'bossSwing', 'slam', 'cLight', 'cHeavy', 'cRift', 'cCrescent', 'note'], q = [], names = [...first, ...Object.keys(BANK).filter(n => !first.includes(n))];
     for (let v = 0; v < 4; v++) for (const n of names) if (v < BANK[n][2]) q.push([n, v]);
     const go = () => { if (q.length) this.take(...q.shift()); if (q.length) setTimeout(go, 30); else this.ready = true; }; let alive = false, slow = false; const here = () => { if (!slow && !alive) { slow = true; go(); } };
     try { const w = new Worker(URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' }))); w.onerror = here; w.onmessage = e => { alive = true; if (!e.data) { this.ready = true; w.terminate(); return; } const [n, v, x] = e.data; this.raw[n + v] ||= this.wrap(x); }; w.postMessage(q); setTimeout(here, 4000); } catch (e) { here(); }
   }
   take(n, v) { const k = n + v; let b = this.raw[k]; if (b) return b; return this.raw[k] = this.wrap(render(n, v)); }
-  wrap(x) { const b = new AudioBuffer({ length: x.length, numberOfChannels: 1, sampleRate: RATE }); b.copyToChannel(x, 0); return b; }
+  wrap(x) {
+    const b = this.ctx ? this.ctx.createBuffer(1, x.length, RATE)
+      : new AudioBuffer({ length: x.length, numberOfChannels: 1, sampleRate: RATE });
+    b.getChannelData(0).set(x);
+    return b;
+  }
   say(n, o = {}) {
     if (!this.ok || !this.on) return; const B = BANK[n], c = this.ctx, t = this.now() + (o.at || 0); if (!this.raw) this.raw = {};
     if (t - (this.last[n] ?? -9) < (o.gap ?? .04)) return; this.last[n] = t;
@@ -118,13 +141,6 @@ export class Audio {
     n = { rift: 'riftGo', od: 'odGo' }[n] || n; const loud = WARN.has(n); if (loud) this.yield(); if (BANK[n]) return this.say(n, p || {}); this.to = loud ? this.warn : this.sfx; { const t = this.now(), k = n === 'no' ? .7 : .05; if (t - (this.last[n] ?? -9) < k) return; this.last[n] = t; }
     const r = .92 + Math.random() * .16, T = (...a) => this.tone(...a), H = (...a) => this.hiss(...a);
     switch (n) {
-      case 'deflect':
-        H('bandpass', 5800, 1700, 2, .83, .001, .063);
-        T('triangle', 510, 140, .4, .001, .08);
-        T('sine', 1485, 1478, .23, .001, .48, { rev:1 });
-        T('sine', 2344, 2330, .14, .001, .33);
-        T('sine', 3960, 3956, .08, .001, .19);
-        break;
       case 'unsheathe':
         // Scabbard scrape, ringing steel and a short low title accent.
         H('bandpass', 1050, 7600, 3, .6, .09, .35);
