@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ASPECTS, aspectOf, owns } from '../src/aspects.js';
-import { BOOK, COMBOS, FINISHERS, keyOf, pageOf } from '../src/combos.js';
+import { BOOK, COMBOS, FINISHERS, keyOf, nextVariant, pageOf } from '../src/combos.js';
 import { PLAYER } from '../src/data.js';
 import { migrateRecords, recordClear } from '../src/mastery.js';
 import { Sim } from '../src/sim.js';
@@ -129,3 +129,153 @@ assert.deepEqual(sv.aspectBests.breaker[1], { time: 120, grade: 'A' });
 assert.deepEqual(sv.bests[0], [80, 'C']);
 assert.equal(sv.bestGrade, 'S');
 console.log('Legacy records, independent improvements and tier isolation passed.');
+
+// Every starting offset must find each distinct name before repeating one.
+for (const id of Object.keys(COMBOS)) {
+  const names = new Set([0, 1, 2].map(v => keyOf(id, v)));
+  for (let start = 0; start < 3; start++) {
+    const book = {};
+    let cursor = start;
+    for (let i = 0; i < names.size; i++) {
+      const v = nextVariant(id, book, cursor);
+      const key = keyOf(id, v);
+      assert.ok(!book[key], key);
+      book[key] = i ? 1 : 2;
+      cursor = (v + 1) % 3;
+    }
+    for (let i = 0; i < 3; i++) assert.equal(nextVariant(id, book, i), i);
+  }
+}
+console.log('Undiscovered variants and completed book rotations passed.');
+
+// Advance gameplay frames, excluding hitstop just as the link timers do.
+function setup(aspect, weapon = 'hammer') {
+  const s = new Sim(() => {});
+  Object.assign(s.stats, { aspect, weapon });
+  s.reset();
+  s.b.gap = 10;
+  s.p.z = 1;
+  s.p.surge = 5;
+  s.running = true;
+  return s;
+}
+function advance(s, frames, button) {
+  const input = { press: button ? { [button]: true } : {}, hold: {}, mx: 0, mz: -1 };
+  for (let i = 0; i < frames; i++) {
+    while (s.hitstop > 0) s.step(1 / 60, { ...input, press: {} });
+    s.step(1 / 60, input);
+    input.press = {};
+  }
+}
+
+for (const weapon of ['sword', 'blades', 'hammer']) {
+  for (const [aspect, starter, next] of [
+    ['breaker', 'heavy', 'light'], ['breaker', 'light', 'heavy'],
+    ['breaker', 's3', 'heavy'], ['weaver', 's3', 'light'], ['weaver', 's3', 'heavy'],
+    ['warden', 's1', 'light'], ['breaker', 's2', 'heavy']
+  ]) {
+    const s = setup(aspect, weapon);
+    // Exercise the slowest light-chain swing, including the hammer's .74s recovery.
+    if (starter === 'light') {
+      s.p.comboT = 1;
+      s.p.combo = s.W.combo.length - 2;
+    }
+    advance(s, 1, starter);
+    for (let i = 0; i < 90 && !s.canAttack(); i++) advance(s, 1);
+    assert.ok(s.canAttack());
+    assert.equal(s.linkTime(next), 1);
+    advance(s, 58);
+    assert.ok(s.linkTime(next) > 0 && s.linkTime(next) < .04);
+    advance(s, 1, next);
+    assert.equal(s.p.lk?.to, next, [weapon, aspect, starter, next].join(' '));
+  }
+}
+
+// Weaver can cancel ignition into a skill before a weapon is available.
+const ignition = setup('weaver');
+advance(ignition, 1, 's3');
+advance(ignition, 25);
+assert.ok(ignition.linkTime('rift') < 1);
+assert.equal(ignition.linkTime('light'), 1);
+advance(ignition, 53);
+assert.equal(ignition.linkTime('rift'), 0);
+assert.ok(ignition.linkTime('light') > 0);
+
+for (const aspect of ['breaker', 'weaver']) {
+  for (const frames of [99, 104]) {
+    const s = setup(aspect);
+    s.p.surge = 3;
+    advance(s, 1, 's1');
+    advance(s, frames);
+    assert.equal(s.linkTime('heavy'), 0);
+    assert.equal(s.crossReady, frames === 99);
+    advance(s, 1, 's2');
+    assert.equal(s.p.cross, frames === 99);
+    assert.equal(s.p.lk?.id, frames === 99 ? 'rift>crescent' : undefined);
+  }
+}
+
+for (const aspect of Object.keys(ASPECTS)) {
+  const s = setup(aspect);
+  const cost = s.W.heavy.cost;
+  s.p.st = cost + PLAYER.dodge.cost;
+  s.p.stDelay = PLAYER.regenDelay;
+  advance(s, 1, 'dodge');
+  advance(s, 17);
+  assert.equal(s.p.st, cost);
+  advance(s, 1, 'heavy');
+  if (aspect === 'weaver') {
+    assert.equal(s.p.st, cost);
+    assert.equal(s.p.lk, null);
+  } else {
+    assert.equal(s.p.st, 0);
+    assert.equal(s.p.lk.id, 'dodge>heavy');
+    advance(s, 30);
+    assert.ok(s.s.dealt > 0);
+  }
+}
+for (const next of ['light', 'heavy']) {
+  const s = setup('breaker');
+  const cost = next === 'light' ? s.W.combo[0].cost : s.W.heavy.cost;
+  s.p.st = cost + PLAYER.reserve - 1;
+  s.tryAction(next);
+  assert.equal(s.p.state, 'free');
+  s.mark(next);
+  s.tryAction(next);
+  assert.equal(s.p.state, 'free');
+  s.mark(next === 'light' ? 'heavy' : 'light');
+  advance(s, 61);
+  s.p.st = cost;
+  s.tryAction(next);
+  assert.equal(s.p.state, 'free');
+  s.mark(next === 'light' ? 'heavy' : 'light');
+  s.p.st = cost - 1;
+  s.tryAction(next);
+  assert.equal(s.p.state, 'free');
+  assert.equal(s.linkTime(next), 0);
+  s.mark(next === 'light' ? 'heavy' : 'light');
+  s.p.st = cost;
+  s.tryAction(next);
+  assert.equal(s.p.st, 0);
+  assert.equal(s.p.lk.to, next);
+}
+// A third button consumed between the two moves closes the starter, even
+// when the skill fails. The previous link still counts toward a finisher.
+const interrupted = setup('breaker');
+interrupted.mark('light');
+interrupted.tryAction('heavy');
+advance(interrupted, 50);
+interrupted.p.surge = 0;
+advance(interrupted, 1, 's2');
+assert.deepEqual(interrupted.p.seen, ['light>heavy']);
+assert.equal(interrupted.linkTime('light'), 0);
+interrupted.p.st = interrupted.W.combo[0].cost;
+interrupted.tryAction('light');
+assert.equal(interrupted.p.state, 'heavy');
+
+// A buffered press during the hammer's recovery still gets the link.
+const buffered = setup('breaker');
+advance(buffered, 40, 'heavy');
+advance(buffered, 10, 'light');
+assert.equal(buffered.p.lk?.id, 'heavy>light');
+console.log('Actionable weapon windows, Crossmoon, Dodge → Heavy, neutral reserves and interrupted inputs passed.');

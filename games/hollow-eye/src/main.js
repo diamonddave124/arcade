@@ -5,7 +5,7 @@ let warden;
 import { THREE, TEX, COL, U, V, loadTextures, clamp, lerp, damp, ease, outC, inC, outBack, NOISE } from './gfx.js';
 import { Sim, angDiff } from './sim.js'; import { PLAYER as PD, ATTACKS as A, BOSS, LEVEL, TRIALS, ARENA, WEAPONS, TIERS, STYLE } from './data.js';
 import { makeBoss, makePlayer } from './models.js'; import { makeWorld } from './world.js'; import { makeFx } from './fx.js'; import { makePost } from './post.js';
-import { makeBody } from './body.js'; import { makeTrail } from './moves.js'; import { HunterAnim, GiantAnim, POSES } from './anim.js'; import { Audio } from './audio.js'; import { UI, $ } from './ui.js'; import { Bot, SKILL } from './bot.js'; import { makeShow } from './show.js'; import { COMBOS, FINISHERS, EFFECT, NAMES, BOOK, WINGS, keyOf, pageOf } from './combos.js';
+import { makeBody } from './body.js'; import { makeTrail } from './moves.js'; import { HunterAnim, GiantAnim, POSES } from './anim.js'; import { Audio } from './audio.js'; import { UI, $ } from './ui.js'; import { Bot, SKILL } from './bot.js'; import { makeShow } from './show.js'; import { COMBOS, FINISHERS, EFFECT, NAMES, BOOK, WINGS, keyOf, nextVariant, pageOf } from './combos.js';
 
 const stage = $('#stage'), canvas = $('#c'); $('#ltxt').textContent = 'Loading';
 // ---------- save (works without storage) ----------
@@ -196,8 +196,13 @@ function onEvent(n, d = {}) {
     case 'drink': audio.play('drink'); break;
     case 'heal': audio.play('heal'); for (let i = 0; i < 22; i++) { const a = i / 22 * 6.28; fx.p(p.x + Math.cos(a) * .7, .1 + Math.random(), p.z + Math.sin(a) * .7, 0, 2 + Math.random() * 1.6, 0, .1, i % 2 ? 0xd0383c : 0xffc9a0, .8, { g: 0, hot: 1.4 }); } break;
     case 'rift': audio.play('rift'); for (let i = 0; i < (d.lk?2:4); i++) later(i * .045, () => ghost(od ? 0x4aa8ff : 0xffa040, .42)); C.zoom = .38; break;
-    // the sim always starts each combo at its first version. Start somewhere new every fight, so all of them get seen
-    case 'combo': if (!__TEST__ || !window.__fixv) d.v = (d.v + (vary[d.id] ??= Math.random() * 3 | 0)) % 3; show.press(d); PA.begin(d); trail.set(chipA.set(sim.kit.ink), chipB.set(d.q === 2 ? 0xffffff : sim.kit.hot)); if (d.tier > 1 || d.q > 1) ghost(sim.kit.ink, .2); if (d.q) audio.play('charged'); break;
+    // Pick the visual before staging so the hit records the same version.
+    case 'combo':
+      if (!__TEST__ || !window.__fixv) {
+        d.v = nextVariant(d.id, sv.book, vary[d.id] ?? Math.floor(Math.random() * 3));
+        vary[d.id] = (d.v + 1) % 3;
+      }
+      show.press(d); PA.begin(d); trail.set(chipA.set(sim.kit.ink), chipB.set(d.q === 2 ? 0xffffff : sim.kit.hot)); if (d.tier > 1 || d.q > 1) ghost(sim.kit.ink, .2); if (d.q) audio.play('charged'); break;
     case 'comboHit':
       if (d.tier < 3) {
         const key = keyOf(d.id, d.v);

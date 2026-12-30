@@ -74,16 +74,20 @@ export class UI {
     this.cls(this.target, 'on', punish, 'target');
     this.cls(this.heavy, 'quiet', this.app.sv.reduced, 'quiet');
 
-    // pvT is the current starter's deadline. chainT separately remembers
-    // earned diamonds, including when the next link window has already closed.
-    const open = live && p.pvT > 0 && s.kit.starters.has(p.pv);
-    const urgent = !!open && p.pvT <= .28;
+    // Warn once as the last available follow-up expires. chainT separately
+    // remembers earned diamonds after the starter's window closes.
+    const left = live && s.kit.starters.has(p.pv) ? Math.max(
+      s.linkTime('light'), s.linkTime('heavy'),
+      p.od > 0 || p.surge >= P.rift.cost ? s.linkTime('rift') : 0,
+      p.od > 0 || p.surge >= P.crescent.cost ? s.linkTime('crescent') : 0
+    ) : 0;
+    const urgent = left > 0 && left <= .28;
     if (urgent && !this.last.urgent) this.app.audio.play('linkTick');
     const count = p.chainT > 0 ? p.seen.length : 0;
     const ready = count >= 2 && s.finCd <= 0;
-    this.cls(this.chain, 'on', !!open || count > 0, 'chain');
+    this.cls(this.chain, 'on', left > 0 || count > 0, 'chain');
     this.cls(this.chain, 'urgent', urgent, 'urgent');
-    if (urgent) this.chain.style.setProperty('--left', (p.pvT / .28).toFixed(2));
+    if (urgent) this.chain.style.setProperty('--left', (left / .28).toFixed(2));
     if (this.last.count !== count || this.last.ready !== ready) {
       this.last.count = count;
       this.last.ready = ready;
