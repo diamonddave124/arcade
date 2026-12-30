@@ -1,7 +1,8 @@
-import { BLADE, bossOf, deflect, stepDuel, duelMultiplier, encounter, hammerHeavy } from './duel.js';
+import { BLADE, bossOf, bladeReach, deflect, stepDuel, duelMultiplier, encounter, hammerHeavy } from './duel.js';
 import { ASPECTS, aspectOf } from './aspects.js';
 import { ARENA, PLAYER as P, ATTACKS as A, BOSS as B, LEVEL, WEAPONS, TIERS, STYLE, MARKS } from './data.js';
 const TAU = Math.PI * 2;
+const hammerReach = 8.6;
 export const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -30,6 +31,10 @@ export class Sim {
   get tempo() { return this.practice ? this.practice.speed : B.phases[this.b.phase].tempo * this.tier.tempo; }
   get rate() { return this.p.od > 0 ? P.overdrive.rate : 1; }
   dist() { return Math.hypot(this.p.x - this.b.x, this.p.z - this.b.z); }
+  distanceBand(d = this.dist()) {
+    if (d >= 10) return 'far';
+    return d < (this.duel ? bladeReach.cut : A.sweep.range) ? 'close' : 'mid';
+  }
   toBoss() { return Math.atan2(this.b.x - this.p.x, this.b.z - this.p.z); }
 
   step(dt, inp) {
@@ -355,7 +360,21 @@ export class Sim {
     { const e = b.m.echo; if (e && kind !== 'star' && kind !== 'fin' && e.at !== this.time) { e.n--; const d = dmg * e.k; this.delayed.push({ t: MARKS.rift.wait, f: () => this.bleed(d, 'echo') }); if (e.n <= 0) this.unbrand('echo'); } }
     this.turnPoint(floor);
   }
-  clearActs() { const b = this.b; b.act = null; b.y = 0; b.air = false; this.beam = null; this.lateRing = 0; b.queue = []; this.handQ = []; b.headDown = false; this.waves = []; this.zones = []; this.rings = []; if (this.hand.state !== 'rest' && this.hand.state !== 'return') { this.hand.state = 'return'; this.hand.t = 0; this.emit('handReturn'); } this.emit('clear'); }
+  clearActs() {
+    const b = this.b;
+    // A delayed hit can interrupt Grinding Arm during the clash itself.
+    // Release its input capture before entering a transition or END IT.
+    if (this.clash) {
+      this.clash = null;
+      if (this.p.state === 'clash') this.set('free');
+    }
+    b.act = null; b.y = 0; b.air = false; this.beam = null; this.lateRing = 0;
+    b.queue = []; this.handQ = []; b.headDown = false; this.waves = []; this.zones = []; this.rings = [];
+    if (this.hand.state !== 'rest' && this.hand.state !== 'return') {
+      this.hand.state = 'return'; this.hand.t = 0; this.emit('handReturn');
+    }
+    this.emit('clear');
+  }
   phaseShift() {
     const b = this.b, p = this.p; this.clearActs(); this.clearMarks(); this.wave = null; this.emit('waveGone'); this.pendingStagger = false; b.phase++; if (this.duel) b.n = 0; b.state = 'trans'; b.t = 0; b.dur = b.phase === 2 ? 3.4 : 2.3; b.stag = 0;
     const y = this.toBoss(); if (this.dist() < 6 && p.state !== 'dodge') { p.vx = -Math.sin(y) * 13; p.vz = -Math.cos(y) * 13; p.hurtDur = 0.45; this.set('hurt'); } p.inv = b.dur;
@@ -379,22 +398,53 @@ export class Sim {
     else if (b.queue.length) this.startAct(b.queue.shift());
     else {
       this.turn(dt, 3.2); const d = this.dist();
-      if (d > 5.2) this.walk(dt, B.walk * (d > 10 ? 1.7 : 1) / this.tempo);
+      if (d > 5.2) this.walk(dt, B.walk * (this.distanceBand(d) === 'far' ? (this.practice ? 1.7 : 2.4) : 1) / this.tempo);
       b.gap -= dt; if (b.gap <= 0 && !this.handQ.length && (this.hand.state === 'rest' || b.phase > 0)) this.pick();
     }
   }
   turn(dt, k) { const y = Math.atan2(this.p.x - this.b.x, this.p.z - this.b.z); this.b.yaw += clamp(angDiff(y, this.b.yaw), -k * dt, k * dt); }
   walk(dt, v) { const b = this.b, y = Math.atan2(this.p.x - b.x, this.p.z - b.z); b.x += Math.sin(y) * v * dt; b.z += Math.cos(y) * v * dt; const r = Math.hypot(b.x, b.z); if (r > 11) { b.x *= 11 / r; b.z *= 11 / r; } b.move = 1; }
   pick() {
-    const b = this.b, ph = B.phases[b.phase], pool = this.tier.add ? ph.strings.concat(this.tier.add[b.phase]) : ph.strings; let s;
+    const b = this.b, ph = B.phases[b.phase], band = this.distanceBand();
+    const base = !this.practice && !this.stats.tier;
+    const blades = base && this.stats.weapon === 'blades';
+    let s;
     if (this.practice) { if (b.n) { this.pr.streak = this.pr.hit ? 0 : this.pr.streak + 1; this.emit('drill', { streak: this.pr.streak }); } this.pr.hit = false; const id = this.practice.id; s = id === 'hand' ? { b: [], h: [0] } : { b: [id] }; }
+    else if (band === 'far') {
+      // Keep Falling Eye exclusive to the higher tiers. Both ground attacks
+      // target the hunter even across the full diameter of the arena.
+      const moves = this.tier.add ? ['erupt', 'lightning', 'leap'] : ['erupt', 'lightning'];
+      const choices = moves.filter(id => id !== b.lastFar);
+      b.lastFar = choices[Math.floor(this.rng() * choices.length)];
+      s = { b: [b.lastFar] };
+    }
+    else if (band === 'mid') {
+      s = { b: [this.rng() < .6 ? 'hammer' : 'erupt'] };
+    }
     else if (b.phase === 0 && b.n < B.opening.length) s = B.opening[b.n];
     else if (b.fresh > 0 && ph.intro) s = ph.intro[2 - b.fresh--];
     else {
-      const c = pool.map((s, i) => ({ s, i, w: i === b.lastS || (s.cool && this.bt - this.lastClash < s.cool) ? 0 : (s.below && b.hp / b.maxHp > s.below ? 0 : s.w) })); let tot = c.reduce((a, x) => a + x.w, 0), r = this.rng() * tot; let k = c[0]; for (const x of c) { r -= x.w; if (r <= 0) { k = x; break; } } s = k.s; b.lastS = k.i;
+      const pool = this.tier.add ? ph.strings.concat(this.tier.add[b.phase]) : ph.strings;
+      // Fast blade chains get more pressure from the existing paired Hand strings.
+      const weights = pool.map((move, i) => {
+        if (i === b.lastS || (move.cool && this.bt - this.lastClash < move.cool) ||
+            (move.below && b.hp / b.maxHp > move.below)) return 0;
+        return blades && move.h && move.b.length ? move.w * 2 : move.w;
+      });
+      let roll = this.rng() * weights.reduce((sum, w) => sum + w, 0);
+      b.lastS = weights.findIndex(w => (roll -= w) < 0);
+      s = pool[b.lastS];
     }
-    b.n++; b.queue = s.b.slice(); b.delay = s.delay || 0; this.handQ = (s.h || []).map(t => this.bt + t); b.gap = this.practice ? 1 : (ph.gap[0] + this.rng() * (ph.gap[1] - ph.gap[0])) * this.tier.gap;
+    b.n++;
+    b.queue = s.b.slice();
+    b.delay = s.delay || 0;
+    this.handQ = (s.h || []).map(t => this.bt + t);
+    b.gap = this.practice ? 1 : (ph.gap[0] + this.rng() * (ph.gap[1] - ph.gap[0])) * this.tier.gap;
     if (!b.queue.length) b.gap += 2.4;
+    // Tune only the neutral pause. Warden's hammer has long committed
+    // swings and relies on defensive starters for its Heavy links.
+    if (blades) b.gap *= .62;
+    if (base && this.stats.weapon === 'hammer' && this.aspect === 'warden') b.gap += .25;
   }
   tellOf(id) { return Math.max(id === 'erupt' ? 0.35 : 0.55, A[id].tell * this.tempo); }
   startAct(id) {
@@ -402,7 +452,17 @@ export class Sim {
     if (id === 'sweep' || id === 'lie' || id === 'beam') act.side = (b.sw = -(b.sw || -1)); b.delay = 0;
     act.impact = this.bt + act.tell; this.emit('tell', { id, parry: a.parry || id === 'lie', dur: act.tell }); if (id === 'lie') act.flip = Math.min(act.tell * .5, act.tell - .42); if (id === 'clash') this.lastClash = this.bt;
   }
-  endAct() { const b = this.b; b.act = null; b.headDown = false; b.y = 0; b.air = false; this.beam = null; this.emit('actEnd'); }
+  endAct() {
+    const b = this.b, next = b.queue[0];
+    // Decide at the chain boundary, after recovery. Keep the rolled neutral
+    // gap, independent Hand clock and any already telegraphed hazards.
+    if (next && !this.practice) {
+      const reach = this.duel ? bladeReach[next] : next === 'hammer' ? hammerReach + A.hammer.radius : A[next].range;
+      if (reach != null && this.dist() >= reach) b.queue.length = 0;
+    }
+    b.act = null; b.headDown = false; b.y = 0; b.air = false; this.beam = null;
+    this.emit('actEnd');
+  }
   stepAct(dt) {
     const b = this.b, p = this.p, c = b.act, a = A[c.id], ph = B.phases[b.phase]; if (c.reel > 0 && c.stage >= 3) { c.reel -= dt; return; } c.t += dt; const t = c.t;
     if (c.pose === 'sweep') {
@@ -431,7 +491,7 @@ export class Sim {
       if (c.stage === 1 && t >= c.tell) { c.stage = 2; b.y = 0; b.air = false; b.x = c.zone.x; b.z = c.zone.z; this.emit('leapLand', { x: b.x, z: b.z }); if (Math.hypot(p.x - b.x, p.z - b.z) < a.radius) this.strike('leap', a.dmg, b.x, b.z, false); if (b.act !== c) return; this.lateRing = 0.3; if (c.last) { b.headDown = true; b.headX = b.x + Math.sin(b.yaw) * 3; b.headZ = b.z + Math.cos(b.yaw) * 3; } }
       if (c.stage === 2 && t >= c.tell + a.rec - 0.35) b.headDown = false; if (t >= c.tell + (c.last ? a.rec : a.chain)) this.endAct();
     } else if (c.id === 'hammer') {
-      if (t < c.tell - a.lock) { this.turn(dt, 5); if (this.dist() > a.reach) this.walk(dt, 6); const d = clamp(this.dist(), 2.4, 8.6), y = Math.atan2(p.x - b.x, p.z - b.z); b.headX = b.x + Math.sin(y) * d; b.headZ = b.z + Math.cos(y) * d; }
+      if (t < c.tell - a.lock) { this.turn(dt, 5); if (this.dist() > a.reach) this.walk(dt, 6); const d = clamp(this.dist(), 2.4, hammerReach), y = Math.atan2(p.x - b.x, p.z - b.z); b.headX = b.x + Math.sin(y) * d; b.headZ = b.z + Math.cos(y) * d; }
       if (c.stage === 0 && t >= c.tell - 0.5) { c.stage = 1; c.zone = { x: b.headX, z: b.headZ, r: a.radius }; this.emit('zone', { kind: 'slam', z: c.zone, warn: 0.5, follow: true }); }
       if (c.stage === 1) { c.zone.x = b.headX; c.zone.z = b.headZ; if (t >= c.tell) { c.stage = 2; this.emit('slam', { x: b.headX, z: b.headZ }); if (Math.hypot(p.x - b.headX, p.z - b.headZ) < a.radius) this.strike('hammer', a.dmg, b.headX, b.headZ, false); b.headDown = true; } }
       if (b.act === c && c.stage === 2 && t >= c.tell + (c.last ? a.rec : a.chain) - 0.35) b.headDown = false;
