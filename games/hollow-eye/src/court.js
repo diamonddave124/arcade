@@ -1,4 +1,4 @@
-import { THREE as T, TEX, NOISE, rnd, ease } from './gfx.js';
+import { THREE as T, TEX, canvasTex, NOISE, rnd, ease } from './gfx.js';
 import { batch } from './blade.js';
 
 // No reflection target or extra scene pass. The moon in the sky and the
@@ -7,17 +7,33 @@ export function makeCourt(W, scene) {
   const root=new T.Group(), blood={value:0}, clock={value:0};
   root.name='Moonlit Flooded Courtyard';
   scene.add(root);
-  const uniforms={blood,clock,paint:{value:TEX.sky},slab:{value:W.floorM.map}};
+  // Crossfade the last quarter of the painting into its first quarter.
+  // Both ends of the tile meet at the same interior column of the source.
+  const paint=canvasTex(512,1024,(g,w,h)=>{
+    const span=w/3;
+    g.drawImage(TEX.sky.image,-span,0,w+span,h);
+    const fade=g.createLinearGradient(w-span,0,w,0);
+    fade.addColorStop(0,'black'); fade.addColorStop(1,'transparent');
+    g.globalCompositeOperation='destination-in';
+    g.fillStyle=fade; g.fillRect(0,0,w,h);
+    g.globalCompositeOperation='destination-over';
+    g.drawImage(TEX.sky.image,w-span,0,w+span,h);
+  });
+  paint.wrapS=T.RepeatWrapping;
+  paint.wrapT=T.MirroredRepeatWrapping;
+  paint.magFilter=T.LinearFilter;
+  const uniforms={blood,clock,paint:{value:paint},slab:{value:W.floorM.map}};
   const sky=new T.Mesh(new T.SphereGeometry(86,36,18),new T.ShaderMaterial({
     uniforms,side:T.BackSide,depthWrite:false,
-    vertexShader:`varying vec3 ray;void main(){
-      ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    vertexShader:`varying vec3 ray; varying float longitude;void main(){
+      longitude=-4.*uv.x; ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
     }`,
-    fragmentShader:`varying vec3 ray; uniform sampler2D paint;uniform float blood,clock;
+    fragmentShader:`varying vec3 ray; varying float longitude; uniform sampler2D paint;uniform float blood,clock;
     ${NOISE}
     void main(){
       vec3 d=normalize(ray);
-      vec2 uv=vec2(atan(d.x,-d.z)*.63662,d.y);
+      // Sphere UVs keep mip derivatives local across the longitude cut.
+      vec2 uv=vec2(longitude,d.y);
       float r=length(d-normalize(vec3(.21,.29,-1.)));
       float sky=texture2D(paint,uv+vec2(clock*.002,.25)).g;
       float haze=1.-smoothstep(-.08,.54,d.y);
@@ -27,10 +43,10 @@ export function makeCourt(W, scene) {
       vec3 c=mix(deep,fog,haze*(.34+.66*sky));
       c+=fog*(.15+.44*haze)*sky;
       c+=moon*.44*exp(-r*6.);
-      float wash=vn(uv*vec2(8.,64.)+clock*.014);
+      float wash=vn(d.xz*5.1+vec2(clock*.014,d.y*64.));
       c=mix(c,moon*(.84+.12*sky+.06*wash),1.-smoothstep(.134,.138,r));
       c=mix(c,deep,smoothstep(.73,.94,wash)*.48);
-      float ridge=vn(uv.xx*12.)*.095+vn(uv.xx*31.)*.048;
+      float ridge=vn(d.xz*8.)*.095+vn(d.xz*20.)*.048;
       c=mix(c,deep*.5+fog*.16,1.-smoothstep(ridge-.01,ridge,d.y));
       gl_FragColor=vec4(c,1.);
     }`
@@ -128,6 +144,8 @@ export function makeCourt(W, scene) {
     W.hemi.color.setRGB(.51,.72-.5*k,.91); W.hemi.groundColor.setRGB(.11,.12,.26);
     W.hemi.intensity=1.32;
     W.key.intensity=2.65; W.key.color.setRGB(.65+.35*k,.92-.57*k,1-.45*k);
+    // Keep the mask's point light below the brim, including during the bow.
+    W.evil.position.y-=.65;
     W.evil.color.lerpColors(frost,red,k); W.evil.intensity=5;
     for(let i=0;i<mist.length;i++){
       const a=i*Math.PI/4+.07*Math.sin(t*.25+i);
