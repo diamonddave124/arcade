@@ -40,6 +40,13 @@ export function makeFx(scene) {
   // ---- ground warnings
   const zoneP = pool(26, () => { const m = new Mesh(new THREE.CircleGeometry(1.12, 40), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { k: { value: 0 }, t: U.time, pa: U.paper, sl: { value: 0 } }, vertexShader: 'varying vec2 v;void main(){v=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 v;uniform float k,t,pa,sl;${NOISE} void main(){float r=length(v),a=atan(v.y,v.x);float ring=smoothstep(.055,.03,abs(r-1.));float ed=k+(vn(vec2(a*3.,k*4.))-.5)*.07;float fill=step(r,ed)*step(r,1.);float ln=step(.84,fract(a*3.8197+t*.3))*step(.78,r)*step(r,.96);float sp=step(.5,fract(r*2.6-a/6.283+t*.6))*step(r,1.);float al=ring+fill*(.42+.16*sp)+ln*.8+step(r,1.)*.12;vec3 c=mix(vec3(1.5,.12,.12),vec3(.75,.0,.03),pa);c=mix(c,vec3(2.2,1.5,1.1)*(1.-pa*.6),ring*.55+smoothstep(.85,1.,k)*fill*.7);if(al<.03)discard;gl_FragColor=vec4(c,min(.95,al));}` })); m.rotation.x = -Math.PI / 2; m.renderOrder = 2; return m; });
   F.zones = []; F.zone = (z, warn, follow) => { const m = zoneP(); const e = run(m, warn + .06, (k, t) => { m.position.set(z.x, .035, z.z); m.scale.setScalar(z.r * (.75 + .25 * outC(t / .15))); m.material.uniforms.k.value = clamp(t / warn); }); e.world = true; e.zone = z; };
+  F.reset = () => {
+    for (const e of live) e.o.visible = false;
+    live.length = head = 0;
+    for (const p of P) p.l = 0;
+    col.fill(0);
+    ac.needsUpdate = true;
+  };
   F.clear = () => { for (const e of live) if (e.zone || e.isRing) { e.t = 1e9; } };
   // ---- lightning
   const bolt = pool(12, () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(14 * 6 * 3 * 2), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(14 * 6 * 3 * 2), 3)); const m = new Mesh(g, new THREE.ShaderMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,

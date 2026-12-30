@@ -146,8 +146,9 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 #punishTarget::after{content:"";position:absolute;top:100%;left:30%;width:40%;height:26%;background:#ffd37c;clip-path:polygon(0 0,100% 0,50% 100%)}
 
 /* Keep three choices per row and the action bar in one landscape viewport. */
-.loadout .cards{margin-bottom:calc(6*var(--u))}
-.loadout .card{min-height:calc(68*var(--u));padding:calc(5*var(--u)) calc(10*var(--u))}
+.loadout{width:calc(814*var(--u))}
+.loadout .cards{margin-bottom:calc(5*var(--u))}
+.loadout .card{min-height:calc(54*var(--u));padding:calc(4*var(--u)) calc(9*var(--u))}
 .loadout .card b{width:100%}
 .loadout .card em{float:right;color:#ffdc91;font:700 calc(14*var(--u))/1.6 system-ui}
 .loadout .aspects .card{min-height:calc(58*var(--u));border-top:2px solid var(--ink)}
@@ -163,3 +164,28 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .rank.record{animation:record .85s ease-out}
 @keyframes record{35%{box-shadow:inset 0 0 0 1px #ffcd72,0 0 14px #c4203244;background:#a728253b}}
 @media(prefers-reduced-motion:reduce){.rank.record{animation:none}}
+
+.bossPick{display:flex;align-items:center;gap:calc(8*var(--u));margin-bottom:calc(6*var(--u));color:#e4cca1;font:600 calc(12*var(--u)) system-ui;text-transform:uppercase;letter-spacing:.09em}
+.bossPick button{flex:1;min-height:max(36px,calc(42*var(--u)));border:1px solid #775b39;background:#130f14dd;color:#dfd1b8;font:700 calc(21*var(--u)) 'Cormorant Garamond',serif}
+.bossPick i{display:inline-block;margin-right:.45em;font:normal 1em serif;color:#ff9070}
+.bossPick [aria-pressed=true]{color:#fff0cc;border-color:#ffb050;background:linear-gradient(110deg,#421318,#77252a,#341219);box-shadow:inset 0 -2px #ffb050}
+.bossPick button:last-child i{color:#9ffff1}
+.bossPick button:last-child[aria-pressed=true]{border-color:#94e1d8;color:#dafffa;background:linear-gradient(110deg,#10202c,#25515b,#151826);box-shadow:inset 0 -2px #94e1d8}
+.loadout .pow{margin-bottom:calc(4*var(--u))}
+.duel #hint{top:3%;font-size:calc(16*var(--u))}
+
+@media(max-height:340px),(max-width:340px){
+  .loadout .cards{margin-bottom:3px}
+  .loadout .tierline{margin:0}
+  .loadout .card{min-height:39px;padding:2px 6px}
+  .loadout .card span{margin-top:1px}
+  .loadout .pow{margin:0 0 2px}
+  .loadout .bossPick{margin-bottom:2px}
+}
+@media(max-height:285px),(max-width:285px){
+  .loadout .cards .card{min-height:36px}
+  .loadout .card span{font-size:calc(13*var(--u))}
+  .loadout .card b{font-size:calc(18*var(--u))}
+  .loadout footer .b{min-height:30px;padding-block:3px}
+  .loadout .bossPick button{min-height:32px}
+}

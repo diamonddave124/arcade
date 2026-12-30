@@ -1,10 +1,11 @@
+import { BLADE } from './duel.js';
 // Results only. Use the same whole seconds as the per-tier time records.
 const grades = ['C', 'B', 'A', 'S'];
 export function bestGrade(a, b) {
   return grades.indexOf(b) > grades.indexOf(a) ? b : a;
 }
 
-export function mastery(s, seconds) {
+export function mastery(s, seconds, boss) {
   const damage = Math.round(s.damageTaken);
   const speed = seconds <= 80 ? 3 : seconds <= 110 ? 2 : seconds <= 150 ? 1 : 0;
   const defense = s.hits <= 1 && damage <= 30 ? 3 : s.hits <= 4 && damage <= 100 ? 2 :
@@ -17,7 +18,7 @@ export function mastery(s, seconds) {
   let tip = '';
   if (rank !== 'S') {
     // Suggest a reachable scoring step, prioritizing unused combat options.
-    if (!heavy) tip = 'Tap Heavy when the eye drops.';
+    if (!heavy) tip = boss === BLADE ? 'Tap Heavy when the blade drops.' : 'Tap Heavy when the eye drops.';
     else if (!parry) tip = 'Parry two white flashes.';
     else if (defense < 2) tip = 'Dodge red attacks to cut damage.';
     else if (speed < 2) tip = 'Aim for a clear in 110s or less.';
@@ -43,11 +44,18 @@ export function migrateRecords(sv) {
   }
 }
 
+// Eye records stay in place for older builds. A Blade clear must never
+// populate the legacy global grade or fastest-time tuples.
+export function recordsFor(sv) {
+  return sv.selectedBoss === BLADE ? sv.bladeBests : sv.aspectBests;
+}
+
 export function recordClear(sv, time, rank) {
-  const records = sv.aspectBests[sv.selectedAspect] ??= {};
+  const records = recordsFor(sv)[sv.selectedAspect] ??= {};
   const old = records[sv.tier] || {};
   const grade = bestGrade(old.grade, rank);
   records[sv.tier] = { time: Math.min(old.time || time, time), grade };
+  if (sv.selectedBoss === BLADE) return grade !== old.grade;
   sv.bestGrade = bestGrade(sv.bestGrade, rank);
   if (!sv.bests[sv.tier]?.[0] || time < sv.bests[sv.tier][0]) sv.bests[sv.tier] = [time, rank];
   if (sv.tier === 0) [sv.best, sv.bestRank] = sv.bests[0];

@@ -1,3 +1,4 @@
+import { bladeMoves, inkSpeed } from '../src/duel.js';
 import { Sim, angDiff } from '../src/sim.js'; import { WEAPONS, PLAYER as P, ATTACKS as A, BOSS as B, TIERS } from '../src/data.js';
 const L=(a,b,k)=>a+(b-a)*k; export const rngOf=q=>()=>(q=(q*16807)%2147483647)/2147483647;
 // q = skill 0..1. o = style overrides
@@ -5,7 +6,10 @@ export function human(q,o={}){ return { sd:L(.15,.035,q), miss:L(.34,.015,q), re
 export class H { constructor(s,h,r){this.pend=null;Object.assign(this,{s,h,r,seen:new Map(),g:0,cd:0,hv:0,rise:0});}
  n(){let x=0;for(let i=0;i<6;i++)x+=this.r();return (x-3)*1.41*this.h.sd;}
  threats(){const s=this.s,b=s.b,p=s.p,o=[],c=b.act,d=s.dist();
-  if(c&&!c.done){const rel=angDiff(Math.atan2(p.x-b.x,p.z-b.z),b.yaw); if(c.pose==='sweep'&&c.stage<3&&(d<7.6||c.t<c.tell-.2))o.push({k:c,id:c.id,parry:c.id==='sweep',t:c.tell-c.t+.13,age:c.t}); if((c.id==='hammer'||c.id==='clash')&&c.stage<2)o.push({k:c,id:c.id,parry:c.id==='clash',t:c.tell-c.t,age:c.t}); if(c.id==='leap'&&c.stage<2)o.push({k:c,id:c.id,t:c.tell-c.t,age:c.t}); if(c.id==='beam'&&c.stage<3)o.push({k:c,id:c.id,t:c.stage<2?c.tell-c.t+.6:Math.max(0,(rel-s.beam.rel)*c.side/2.5),age:c.t});}
+  if(s.duel && c && !c.done) {
+    const flight = c.id === 'ink' ? (d - .55 - (c.travel || 0)) / inkSpeed : 0;
+    o.push({ k:c, id:c.id, parry:bladeMoves[c.id].parry, t:Math.max(0,c.tell-c.t)+flight, age:c.t });
+  } else if(c&&!c.done){const rel=angDiff(Math.atan2(p.x-b.x,p.z-b.z),b.yaw); if(c.pose==='sweep'&&c.stage<3&&(d<7.6||c.t<c.tell-.2))o.push({k:c,id:c.id,parry:c.id==='sweep',t:c.tell-c.t+.13,age:c.t}); if((c.id==='hammer'||c.id==='clash')&&c.stage<2)o.push({k:c,id:c.id,parry:c.id==='clash',t:c.tell-c.t,age:c.t}); if(c.id==='leap'&&c.stage<2)o.push({k:c,id:c.id,t:c.tell-c.t,age:c.t}); if(c.id==='beam'&&c.stage<3)o.push({k:c,id:c.id,t:c.stage<2?c.tell-c.t+.6:Math.max(0,(rel-s.beam.rel)*c.side/2.5),age:c.t});}
   const h=s.hand; if(h.state==='aim'||(h.state==='stab'&&!h.done))o.push({k:'h'+s.handN,id:'hand',parry:true,t:(h.state==='aim'?h.tell-h.t:-h.t)+.14,age:h.state==='aim'?h.t:9});
   for(const z of s.zones){const m=Math.hypot(p.x-z.x,p.z-z.z)-z.r;if(m<.25)o.push({k:z,id:z.id,zone:z,t:z.warn-z.t,age:z.t,m});}
   for(const r of s.rings)if(!r.done)o.push({k:r,id:'ring',t:(d-r.r)/A.gaze.speed,age:9}); return o.sort((a,b)=>a.t-b.t);}
