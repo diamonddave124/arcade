@@ -2,6 +2,7 @@
 from pathlib import Path
 from shutil import which
 
+from phone import check_controls, check_edges, positions
 from playwright.sync_api import sync_playwright
 
 bundle = Path(__file__).resolve().parents[1] / 'the-hollow-eye.html'
@@ -64,19 +65,21 @@ with sync_playwright() as pw:
         resize(w, h, insets)
         safe('#arcade')
         page.evaluate('G.fight(true); G.tick(1/60)')
-        safe('#tl,#boss,#stick,#pause,#btns button,#btns .od small')
-        assert page.locator('#btns').bounding_box() == dict(
-            x=left, y=top, width=w-left-right, height=h-top-bottom)
-        # Verify actual scene pixels on every outer row and column.
-        assert page.evaluate("""() => {
-          G.draw();
-          const gl=G.renderer.getContext(), w=gl.drawingBufferWidth, h=gl.drawingBufferHeight;
-          return [[0,0,w,1],[0,h-1,w,1],[0,0,1,h],[w-1,0,1,h]].every(([x,y,a,b])=>{
-            const data=new Uint8Array(a*b*4);
-            gl.readPixels(x,y,a,b,gl.RGBA,gl.UNSIGNED_BYTE,data);
-            return new Set(data.filter((_,i)=>i%4===0)).size>2;
-          });
-        }""")
+        safe('#tl,#boss,#stick,#btns [data-b=heal]')
+        check_edges(page, cdp)
+        check_controls(page)
+        if max(w,h) == 852:
+            hud = positions(page)
+            if w > h:
+                reference = hud
+                print('Landscape centers and sizes', hud, flush=True)
+            else:
+                assert hud == reference, (hud, reference)
+            for name in ['guard','dodge','pause']:
+                x,y,d,_ = hud[name]
+                assert 24 <= 852-x-d/2 <= 38, (name,hud[name])
+            assert hud['pause'][1] < 34
+            assert hud['heavy'][0]-hud['heavy'][2]/2 > hud['boss'][0]+hud['boss'][2]/2+10
         # Drag from beside the cutout while holding Attack, then cancel both.
         point = (lambda x,y: (w-y,x)) if h>w else (lambda x,y: (x,y))
         attack = page.locator('[data-b=light]').first.bounding_box()
@@ -117,20 +120,44 @@ with sync_playwright() as pw:
     assert page.evaluate("G.mode==='fight'")
     print('PASS live rotation, paused rotation and fresh touch', flush=True)
 
-    # Simulate a Home Screen window reporting a short height. The screen
-    # dimensions stay portrait-ordered across rotation on some iOS versions.
-    page.evaluate("Object.defineProperty(navigator,'standalone',{value:true}); G.fight(true)")
-    for w, h, chin, insets in [(393,852,34,(0,59,0,34)), (852,393,21,(59,0,59,21))]:
-        cdp.send('Emulation.setDeviceMetricsOverride', dict(width=w, height=h-chin,
-                 mobile=True, deviceScaleFactor=3, screenWidth=393, screenHeight=852))
-        left, top, right, bottom = insets
-        width, height = w, h
-        cdp.send('Emulation.setSafeAreaInsetsOverride', dict(
-            insets=dict(left=left, top=top, right=right, bottom=bottom)))
-        check_frame(w, h)
-        safe('#tl,#boss,#stick,#pause,#btns button')
-        assert page.evaluate("Math.abs(G.cam.aspect-852/393)<.0001")
-        print('PASS standalone', w, h, 'short by', chin, flush=True)
+    # Portrait-ordered screen even when landscape. Exercise both browser
+    # modes, with short viewports and with a nonzero visual viewport origin.
+    for standalone in (False, True):
+        page.evaluate("""flag => {
+          Object.defineProperty(navigator,'standalone',{value:flag,configurable:true});
+          G.fight(true); G.tick(1/60);
+        }""", standalone)
+        for w, h, chin, insets in [(393,852,34,(0,59,0,34)), (852,393,21,(59,0,59,21))]:
+            left, top, right, bottom = insets
+            width, height = w, h
+            cdp.send('Emulation.setDeviceMetricsOverride', dict(width=w, height=h-chin,
+                     mobile=True, deviceScaleFactor=3, screenWidth=393, screenHeight=852))
+            cdp.send('Emulation.setSafeAreaInsetsOverride', dict(
+                insets=dict(left=left, top=top, right=right, bottom=bottom)))
+            page.evaluate('G.layout()')
+            check_frame(w,h)
+            safe('#tl,#boss,#stick,#btns [data-b=heal]')
+            assert page.evaluate("Math.abs(G.cam.aspect-852/393)<.0001")
+            assert positions(page) == reference, positions(page)
+            check_controls(page)
+            check_edges(page, cdp)
+            # Capture the whole display with the top offset inside the
+            # layout viewport. Screen-space top is game left when rotated.
+            cdp.send('Emulation.setDeviceMetricsOverride', dict(width=w, height=h,
+                     mobile=True, deviceScaleFactor=3, screenWidth=393, screenHeight=852))
+            page.evaluate("""offset => {
+              Object.defineProperties(visualViewport,{
+                offsetTop:{value:offset,configurable:true},height:{value:innerHeight-offset,configurable:true}
+              });
+              visualViewport.dispatchEvent(new Event('scroll'));
+            }""", 59 if h>w else 8)
+            check_frame(w,h)
+            check_edges(page, cdp)
+            check_controls(page)
+            assert positions(page) == reference, positions(page)
+            page.evaluate("delete visualViewport.offsetTop; delete visualViewport.height; G.layout()")
+            assert positions(page) == reference
+            print('PASS', 'standalone' if standalone else 'Safari', w, h, 'edge pixels and parity', flush=True)
     # Same-frame burn during Grinding Arm must leave END IT tappable.
     page.evaluate("""() => {
       const s = G.sim;

@@ -1,3 +1,4 @@
+import { controls, readControls, encode, fit, arrange, resize } from './controls.js';
 import { BLADE, encounter, encounters } from './duel.js';
 import { bestGrade, recordsFor, bossRecord } from './mastery.js';
 import { ASPECTS, owns } from './aspects.js';
@@ -6,10 +7,8 @@ const MK = { burn: 'M12 2c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 2-4 3-7 2 1 2 3 2 5 2-
 const $ = s => document.querySelector(s); export { $ };
 const ARCADE = '<a id="arcade" href="../../">Arcade</a>';
 const I = { light: 'M5 19 16 8M14 6l4 4M19 3l2 2-5 5-3-3 5-5zM4 15l5 5', heavy: 'M12 2v12M8 4l4-3 4 3v9l-4 4-4-4zM6 17h12M12 17v5', dodge: 'M3 8h9a4 4 0 1 0-4-4M3 13h15a3.5 3.5 0 1 1-3.5 3.5M3 18h6', guard: 'M12 2.5 20 6v6c0 5-3.5 8-8 9.8C7.500 20 4 17 4 12V6z', s1: 'M3 21 21 3M8 21 21 8M3 14 14 3', s2: 'M4 5c9 0 15 6 15 15-3-7-7-11-15-15z', s3: 'M13 2 5 13h6l-1 9 9-12h-6z', heal: 'M10 2h4M10.500 2v6L6 15a5 5 0 0 0 4.500 7h3A5 5 0 0 0 18 15l-4.500-7V2M7 15h10' };
-// id, label, right, bottom, size
-const LAY = [['light', 'ATTACK', 88, 62, 88], ['dodge', 'DODGE', 22, 18, 68], ['guard', 'PARRY', 20, 112, 70], ['heavy', 'HEAVY', 188, 34, 62], ['s1', 'RIFT', 106, 164, 50], ['s2', 'CRESCENT', 170, 128, 50], ['s3', 'OVERDRIVE', 30, 194, 56], ['heal', 'HEAL', -34, 158, 56]];
 export class UI {
-  constructor(app) { this.app = app; const w = $('#btns'); for (const [id, lb, r, b, s] of LAY) { const e = document.createElement('button'); e.dataset.b = id; e.setAttribute('aria-label', lb); e.innerHTML = `<svg viewBox="0 0 24 24"><path d="${I[id]}"/></svg><small>${lb}</small>`; if (/^s\d/.test(id)) e.className = 'sk' + (id === 's3' ? ' od' : ''); w.appendChild(e); this[id] = e; } this.placeAll(); this.dots = $('#dots'); $('.bar.st s').style.left = P.reserve / P.stamina * 100 + '%'; this.stE = $('#style');
+  constructor(app) { this.app = app; const w = $('#btns'); for (const [id, lb] of controls) { const e = document.createElement('button'); e.dataset.b = id; e.setAttribute('aria-label', lb); e.innerHTML = `<svg viewBox="0 0 24 24"><path d="${I[id]}"/></svg><small>${lb}</small>`; if (/^s\d/.test(id)) e.className = 'sk' + (id === 's3' ? ' od' : ''); w.appendChild(e); this[id] = e; } this.dots = $('#dots'); $('.bar.st s').style.left = P.reserve / P.stamina * 100 + '%'; this.stE = $('#style');
     { const e = document.createElement('div'); e.id = 'marks'; e.innerHTML = Object.keys(MK).map(k => `<i data-m="${k}"><svg viewBox="0 0 24 24"><path d="${MK[k]}"/></svg></i>`).join(''); $('#boss').appendChild(e); this.mk = Object.fromEntries([...e.children].map(x => [x.dataset.m, x])); }
     this.chain = $('#chain');
     this.target = document.createElement('div');
@@ -17,18 +16,55 @@ export class UI {
     this.target.innerHTML = `<svg viewBox="0 0 24 24"><path d="${I.heavy}"/></svg>`;
     $('#hud').prepend(this.target);
     this.healN = this.heal.querySelector('small'); const p = $('#pips'); for (let i = 0; i < 5; i++) p.innerHTML += '<s><i></i></s>'; this.pip = [...p.querySelectorAll('i')]; this.pips = p; this.hp = $('.hp .fill'); this.hpc = $('.hp .chip'); this.st = $('.st .fill'); this.bf = $('.bbar .fill'); this.bc = $('.bbar .chip'); this.sf = $('.sbar .fill'); this.bossE = $('#boss'); this.cueE = $('#cue'); this.hint = $('#hint'); this.last = {}; this.chipP = 1; this.chipB = 1; this.holdP = 0; this.holdB = 0; this.pv = 1; this.bv = 1; }
-  lay(id) { return this.app.sv.lay[id] || LAY.find(l => l[0] === id).slice(2); }
-  place(id) {
-    const [r, b, size] = this.lay(id), e = this[id];
-    // Clamp older layouts to the current safe rectangle without rewriting the save.
-    const offset = n => `clamp(2*var(--u), ${n.toFixed(1)}*var(--u), 100% - ${size + 2}*var(--u))`;
-    e.style.left = e.style.right = 'auto';
-    e.style[r < 0 ? 'left' : 'right'] = offset(Math.abs(r));
-    e.style.bottom = offset(b);
-    e.style.width = e.style.height = `calc(${size}*var(--u))`;
+  placeAll(frame = this.frame) {
+    this.frame = frame;
+    const saved = readControls(this.app.sv.lay, frame.width);
+    // A collection of oversized legacy controls may not fit on a smaller phone.
+    // Fall back for this viewport only, without overwriting the original save.
+    this.buttons = arrange(saved, frame) || arrange(readControls({}, frame.width), frame);
+    this.paintControls();
   }
-  placeAll() { for (const [id] of LAY) this.place(id); }
-  pick(id) { this.sel = id; for (const [k] of LAY) this[k].classList.toggle('sel', k === id); }
+  paintControls() {
+    const length = n => `calc(${n} * var(--u))`;
+    for (const c of this.buttons) {
+      const el = this[c.id];
+      el.style.left = length(c.x - c.radius);
+      el.style.bottom = length(c.y - c.radius);
+      el.style.setProperty('--diameter', length(2 * c.radius));
+    }
+    if (this.sel) this.pick(this.sel);
+  }
+  selected() { return this.buttons.find(c => c.id === this.sel); }
+  replaceButton(next) {
+    const others = this.buttons.filter(c => c.id !== next.id);
+    const position = fit(next, this.frame, others);
+    if (position) {
+      this.buttons = this.buttons.map(c => c.id === next.id ? position : c);
+      this.paintControls();
+    }
+  }
+  storeControls() {
+    for (const c of this.buttons) this.app.sv.lay[c.id] = encode(c, this.frame.width);
+    this.app.save();
+  }
+  resizeControls(delta, all) {
+    const next = resize(this.buttons, delta, this.frame, all ? null : this.sel);
+    if (!next) return;
+    this.buttons = next;
+    this.paintControls();
+    this.storeControls();
+  }
+  pick(id) {
+    this.sel = id;
+    for (const [k] of controls) this[k].classList.toggle('sel', k === id);
+    if (!id) return;
+    const scale = this.selected().scale;
+    $('#ebar output').textContent = `${this[id].getAttribute('aria-label')} · ${scale.toFixed(2)}×`;
+    for (const b of document.querySelectorAll('#ebar [data-step]')) {
+      const limit = +b.dataset.step > 0 ? 1.35 : .75;
+      b.disabled = b.hasAttribute('data-all') ? this.buttons.every(c => c.scale === limit) : scale === limit;
+    }
+  }
   link(name, effect, cls = '') {
     const e = $('#link');
     e.className = '';
@@ -41,14 +77,22 @@ export class UI {
   unmark(id) { this.mk[id].className = ''; }
   style(l, up) { this.stE.innerHTML = l ? `<b>${STYLE.names[l]}</b> +${Math.round((STYLE.dmg[l] - 1) * 100)}%<u><i></i></u>` : ''; this.stE.className = 's' + l + (up ? ' up' : ''); this.stB = $('#style i'); }
   drill(name, n) { $('#drill').innerHTML = name ? `Practice: ${name}<b>${n} clean in a row</b>` : ''; }
-  editBar(size, reset, done) {
+  editBar(reset, done) {
     const d = document.createElement('div');
     d.id = 'ebar';
-    d.innerHTML = `<p>Drag a button to move it</p>
-      <button class="b s" data-e="-">Smaller</button><button class="b s" data-e="+">Bigger</button>
-      <button class="b s" data-e="r">Reset Layout</button><button class="b s p" data-e="d">Done</button>`;
+    const stepper = (label, all = false) => `<div role="group" aria-label="${label}">
+      <button data-e="${all ? 'all-' : '-'}" data-step="-.05" ${all ? 'data-all' : ''} aria-label="Decrease ${label}">−</button>
+      <span>${label}${all ? '' : '<output></output>'}</span>
+      <button data-e="${all ? 'all+' : '+'}" data-step=".05" ${all ? 'data-all' : ''} aria-label="Increase ${label}">+</button></div>`;
+    d.innerHTML = `<p>Tap to select<br>Drag to move</p>${stepper('Size')}${stepper('Scale All', true)}
+      <button data-e="r">Reset Layout</button><button data-e="d">Done</button>`;
     $('#stage').appendChild(d);
-    this.tap('#ebar button', b => ({ '-': () => size(-6), '+': () => size(6), r: reset, d: done })[b.dataset.e]());
+    this.tap('#ebar button', b => {
+      if (b.dataset.e === 'd') done();
+      else if (b.dataset.e === 'r') reset();
+      else this.resizeControls(+b.dataset.step, b.hasAttribute('data-all'));
+    });
+    this.pick('light');
   }
   prepare(sv, stage, on) {
     const selected = ASPECTS[sv.selectedAspect], records = recordsFor(sv);

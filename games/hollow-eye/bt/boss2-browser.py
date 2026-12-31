@@ -2,6 +2,7 @@
 from pathlib import Path
 from shutil import which
 
+from phone import check_controls, check_edges, positions
 from playwright.sync_api import sync_playwright
 
 bundle = Path(__file__).resolve().parents[1] / 'the-hollow-eye.html'
@@ -67,6 +68,25 @@ with sync_playwright() as playwright:
     page.tap('[data-d="step"]')
     page.evaluate('run(128)')
     assert page.evaluate("s.b.act.id==='step' && G.audio.duel && G.audio.ok")
+    # This legacy Attack overlaps the old Parry. Resolve on screen but
+    # leave the original save intact until an explicit edit.
+    cdp = page.context.new_cdp_session(page)
+    for width,height,insets in [(844,390,(47,0,47,21)),(390,844,(0,47,0,34))]:
+        page.set_viewport_size(dict(width=width,height=height))
+        cdp.send('Emulation.setSafeAreaInsetsOverride',
+                 dict(insets=dict(zip(['left','top','right','bottom'],insets))))
+        page.evaluate('G.layout()')
+        check_edges(page, cdp)
+        check_controls(page)
+        assert page.evaluate("G.ui.buttons.every(c=>c.scale===1) && G.sv.lay.light.join()==='26,108,68'")
+        if width>height:
+            native = positions(page)
+        else:
+            assert positions(page)==native
+    print('PASS Blade edge pixels and legacy control parity', flush=True)
+    page.set_viewport_size(dict(width=844,height=390))
+    cdp.send('Emulation.setSafeAreaInsetsOverride',dict(insets={}))
+    page.evaluate('G.layout()')
     page.tap('#pause')
     page.tap('#lv')
     page.tap('#prep')
