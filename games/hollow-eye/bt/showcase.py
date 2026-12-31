@@ -3,6 +3,7 @@ from pathlib import Path
 from shutil import which
 from time import time
 
+from phone import check_controls
 from playwright.sync_api import sync_playwright
 
 bundle = Path(__file__).resolve().parents[1] / 'the-hollow-eye.html'
@@ -138,6 +139,81 @@ with sync_playwright() as pw:
     assert page.evaluate("""G.sv.xp===45 && G.sv.weapon==='hammer' && G.sv.lay.light[0]===100 &&
       G.sv.book.star===2 && G.sv.look==='ashen' && G.sv.aspectBests.warden[0].time===98 &&
       G.sv.bestRank==='B' && G.sv.bestGrade==='A' && G.sv.bladeBests.weaver[0].grade==='S'""")
+    def drag_button(name, to):
+        x,y,_,_ = check_controls(page)[name]
+        for phase,(a,b) in [('Start',(x,y)),('Move',to),('End',to)]:
+            if height > width:
+                a,b = width-b,a
+            cdp.send('Input.dispatchTouchEvent', dict(type='touch'+phase,
+                     touchPoints=[] if phase=='End' else [dict(id=1,x=a,y=b)]))
+
+    for w,h,insets in [(390,844,(0,47,0,34)), (844,390,(47,0,47,21))]:
+        size(w,h,insets)
+        page.tap('#prep')
+        page.tap('#ed')
+        fits()
+        check_controls(page)
+        assert '1.00×' in page.locator('#ebar output').text_content()
+        if h>w:
+            # The old third field is an absolute diameter, not a scale.
+            assert page.evaluate("G.ui.selected().base===72 && G.sv.lay.light.length===3")
+        page.tap('[data-e="r"]')
+        defaults = check_controls(page)
+        # Attack starts surrounded by neighbors. Grow it through contact
+        # without losing the selection or resizing the other controls.
+        for _ in range(7):
+            page.tap('[data-e="+"]')
+        large = check_controls(page)
+        assert 'ATTACK · 1.35×' == page.locator('#ebar output').text_content()
+        assert abs(large['light'][2] - defaults['light'][2]*1.35) < .05
+        assert all(large[k][2] == defaults[k][2] for k in large if k!='light')
+        assert abs(large['light'][0] - defaults['light'][0]) < 35
+        page.tap('[data-e="-"]')
+        assert '1.30×' in page.locator('#ebar output').text_content()
+        page.tap('[data-e="r"]')
+        page.tap('#btns [data-b=heavy]')
+        assert page.locator('#btns .sel').get_attribute('data-b')=='heavy'
+        assert page.locator('#btns .sel').evaluate("el=>getComputedStyle(el).boxShadow!=='none'")
+        page.tap('[data-e="+"]')
+        single = check_controls(page)
+        assert all(single[k]==defaults[k] for k in single if k!='heavy')
+        assert abs(single['heavy'][2]-defaults['heavy'][2]*1.05)<.05
+        page.tap('#ebar [data-all][data-step=".05"]')
+        group = check_controls(page)
+        for k in group:
+            assert abs(group[k][2]-defaults[k][2]*(1.1 if k=='heavy' else 1.05))<.05
+        drag_button('heavy', (460,185))
+        moved = check_controls(page)
+        assert abs(moved['heavy'][0]-460)<1 and abs(moved['heavy'][1]-185)<1
+        page.tap('[data-e="d"]')
+        saved = page.evaluate("JSON.parse(localStorage.getItem('hollow-eye-1')).lay")
+        assert saved['heavy'][3]==1.1 and saved['heal'][3]==1.05
+        page.reload()
+        ready()
+        size(w,h,insets)
+        page.tap('#prep')
+        page.tap('#ed')
+        assert check_controls(page)==moved
+        assert page.evaluate("G.sv.lvl===7 && G.sv.xp===45 && G.sv.book.star===2")
+        drag_button('heavy',(4,4))
+        check_controls(page)
+        # Exercise both stops, including collisions in the default cluster.
+        page.tap('[data-e="r"]')
+        for step, count, scale in [('.05',7,1.35),('-.05',12,.75)]:
+            selector = f'#ebar [data-all][data-step="{step}"]'
+            for i in range(count):
+                page.tap(selector)
+            assert page.locator(selector).is_disabled()
+            for k,r in check_controls(page).items():
+                assert abs(r[2]-defaults[k][2]*scale)<.05
+        page.tap('[data-e="r"]')
+        reset = check_controls(page)
+        assert reset==defaults, (reset,defaults)
+        assert page.evaluate("!Object.keys(JSON.parse(localStorage.getItem('hollow-eye-1')).lay).length")
+        page.tap('[data-e="d"]')
+        page.tap('#bk')
+        print('PASS select, scale, drag, reload, bounds and reset',w,h,flush=True)
+
     page.evaluate('for(let i=0;i<5;i++) for(const k of G.keys(i)) G.sv.book[k]=2')
     print('PASS gamepad edges, legacy save, independent boss records and reload',flush=True)
 
@@ -165,7 +241,7 @@ with sync_playwright() as pw:
         }""")
         page.tap('[data-e="+"]')
         page.tap('[data-e="r"]')
-        assert page.evaluate("""G.ui.lay('light').join() === '88,62,88' &&
+        assert page.evaluate("""G.ui.buttons.every(c=>c.scale===1) && G.ui.selected().base===88 &&
           !Object.keys(JSON.parse(localStorage.getItem('hollow-eye-1')).lay).length""")
         page.tap('[data-e="d"]')
         page.tap('#bk')

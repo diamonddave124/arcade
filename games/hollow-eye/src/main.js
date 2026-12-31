@@ -20,7 +20,7 @@ try {
   if (old && old.lvl) {
     sv = { ...sv, ...old };
     for (const field of ['lay', 'book', 'seen', 'bests', 'aspectBests', 'bladeBests']) {
-      if (!sv[field] || typeof sv[field] !== 'object') sv[field] = {};
+      if (!sv[field] || typeof sv[field] !== 'object' || (field === 'lay' && Array.isArray(sv[field]))) sv[field] = {};
     }
   }
 } catch (e) {}
@@ -55,32 +55,62 @@ const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(58, 2, .1, 20
 // ---------- layout: always landscape, rotating the stage when the phone is upright ----------
 let SW = 1, SH = 1, rot = false, quality = 1; const coarse = matchMedia('(pointer: coarse)').matches; let keys = !coarse;
 function layout() {
-  // Safari updates the layout and visual viewports on different frames.
-  // Avoid rounding a fractional edge down or depending on dynamic vh units.
+  // Anchor the scene to the document, not WebKit's moving fixed-position
+  // viewport. A positive visual offset is already inside that document.
   const root = document.documentElement, vv = window.visualViewport;
-  let w = Math.ceil(Math.max(innerWidth, root.clientWidth, vv?.width || 0));
-  let h = Math.ceil(Math.max(innerHeight, root.clientHeight, vv?.height || 0));
-  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
-    // Home Screen WebKit can subtract the status bar or chin even with
-    // viewport-fit=cover. iOS may report screen dimensions in portrait order.
-    const short = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height);
-    const screenW = h > w ? short : long, screenH = h > w ? long : short;
-    if (Math.abs(w - screenW) <= 1 && screenH > h && screenH - h < 100) h = screenH;
-  }
+  const top = vv?.offsetTop || 0, left = vv?.offsetLeft || 0;
+  const w = Math.ceil(Math.max(innerWidth, root.clientWidth, document.body.offsetWidth, left + (vv?.width || 0)));
+  let h = Math.ceil(Math.max(innerHeight, root.clientHeight, document.body.offsetHeight, top + (vv?.height || 0)));
   const rotate = h > w * 1.05 && (coarse || w < 700);
+  // iOS can keep screen in portrait order. Only use it for full-width
+  // phones, never expand a desktop window or split view to the monitor.
+  const short = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height);
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if ((coarse || standalone) && short < 520 && Math.abs(w - (rotate ? short : long)) <= 1) {
+    h = Math.max(h, rotate ? long : short);
+  }
   if (rotate !== rot) releasePointers();
   rot = rotate;
   SW = rot ? h : w;
   SH = rot ? w : h;
   stage.style.width = SW + 'px';
   stage.style.height = SH + 'px';
-  stage.style.transform = rot ? `translateX(${w}px) rotate(90deg)` : 'none';
   stage.classList.toggle('rot', rot);
+
+  // Only interactive content avoids cutouts and visible browser chrome.
+  // Map physical edges once, then normalize the two iPhone home-indicator
+  // clearances (34 portrait, 21 landscape) in landscape coordinates.
   const style = getComputedStyle(stage);
-  const inset = edge => parseFloat(style.getPropertyValue('--s' + edge)) || 0;
-  const safeWidth = SW - inset('l') - inset('r'), safeHeight = SH - inset('t') - inset('b');
-  unit = clamp(Math.min(safeHeight / 390, safeWidth / 760), .72, 1.7);
-  stage.style.setProperty('--u', unit.toFixed(3) + 'px');
+  const inset = edge => parseFloat(style.getPropertyValue('--safe-' + edge)) || 0;
+  const cutout = rot ? inset('top') : inset('left');
+  const end = rot ? inset('bottom') : inset('right');
+  const bottom = rot ? inset('left') : inset('bottom');
+  const chin = Math.max(0, h - top - (vv?.height || innerHeight));
+  const sl = Math.max(cutout, rot ? top : left);
+  // Small visual viewport shifts already fit in the HUD's top margin.
+  const st = Math.max(rot ? inset('right') : inset('top'), !rot && top > 9 ? top : 0);
+  const sr = Math.max(end, rot ? chin : 0);
+  const sb = Math.max(bottom, cutout || end ? 21 : 0, rot ? left : chin);
+  // Landscape WebKit mirrors the Island inset. Reserve it on the right
+  // only when the device is actually turned with the camera on that end.
+  const angle = screen.orientation?.angle ?? window.orientation;
+  const rightCutout = !rot && (angle === 270 || angle === -90 || end > cutout);
+  // The outer button has another 12 HUD units of padding. Keep the full
+  // browser inset when toolbars occupy more than the home indicator.
+  const right = rightCutout ? sr : Math.max(cutout || end ? 22 : 0, rot && chin > 34 ? chin : 0);
+  const width = SW - sl - right, height = SH - st - sb;
+  if (width <= 0 || height <= 0) return; // transient during a WebKit rotation
+  unit = Math.min(1.7, height / 390, width / 780);
+  for (const [key, n] of Object.entries({ sl, sr, st, sb, right, u: unit })) {
+    stage.style.setProperty('--' + key, n + 'px');
+  }
+  const bossCenter = (SW * .45 - sl) / unit, half = Math.min(SW * .23 / unit, 200);
+  // The delayed WebKit resize notification can arrive mid-drag.
+  if (edit && (ui.frame.width !== width / unit || ui.frame.height !== height / unit - 72)) {
+    up({ pointerId: edit.id });
+  }
+  if (!edit) ui.placeAll({ width: width / unit, height: height / unit - 72,
+    bossLeft: bossCenter - half, bossRight: bossCenter + half });
   // Keep the phone pass close to its original pixel budget, including with Safari chrome visible.
   const phoneHeight = Math.min(360, Math.sqrt(285000 * SH / SW));
   const H = Math.round((SH < 520 ? phoneHeight : 420) * quality), W = Math.round(H * SW / SH);
@@ -94,7 +124,10 @@ function layout() {
   cam.updateProjectionMatrix();
   if (paused) draw();
 }
-const toStage = e => rot ? [e.clientY, SH - e.clientX] : [e.clientX, e.clientY];
+function toStage(e) {
+  const box = stage.getBoundingClientRect();
+  return rot ? [e.clientY - box.top, box.right - e.clientX] : [e.clientX - box.left, e.clientY - box.top];
+}
 const carousel = showcase($('#screen'), sv, toStage, selectBoss);
 app.cancelDrag = carousel.cancel;
 let hall, blade, court;
@@ -129,12 +162,31 @@ stage.addEventListener('pointerdown', e => {
     if (e.isTrusted) stage.setPointerCapture(e.pointerId);
     return endBladeIntro();
   }
-  if (any) { any(e); } if (mode === 'edit') { const b = e.target.closest('#btns [data-b]'); if (b) { const [x, y] = toStage(e); edit = { id: e.pointerId, b: b.dataset.b, x, y, o: ui.lay(b.dataset.b).slice() }; ui.pick(b.dataset.b); } return; } if (mode !== 'fight' || paused) return; if (sim.clash) { e.preventDefault(); if (e.pointerType === 'mouse') setKeys(true); inp.press.light = true; return; } const b = e.target.closest('[data-b]'); if (e.target.closest('#pause')) return; e.preventDefault();
+  if (any) any(e);
+  if (mode === 'edit') {
+    const b = e.target.closest('#btns [data-b]');
+    if (b && !edit) {
+      const [x, y] = toStage(e);
+      ui.pick(b.dataset.b);
+      edit = { id: e.pointerId, x, y, start: ui.selected() };
+      b.setPointerCapture(e.pointerId);
+    }
+    return;
+  }
+  if (mode !== 'fight' || paused) return; if (sim.clash) { e.preventDefault(); if (e.pointerType === 'mouse') setKeys(true); inp.press.light = true; return; } const b = e.target.closest('[data-b]'); if (e.target.closest('#pause')) return; e.preventDefault();
   if (b) { ptr.set(e.pointerId, b); b.classList.add('dn'); press(b.dataset.b); if (navigator.vibrate && !sv.reduced) try { navigator.vibrate(8); } catch (x) {} return; }
   if (e.pointerType === 'mouse') { setKeys(true); press(e.button === 2 ? 'heavy' : 'light'); ptr.set(e.pointerId, e.button === 2 ? 'heavy' : 'light'); return; }
   const [x, y] = toStage(e); if (x < SW * .48 && stick.id === null) { stick.id = e.pointerId; stick.ox = x; stick.oy = y; stick.x = stick.y = 0; placeStick(); } });
-window.addEventListener('pointermove', e => { if (edit && e.pointerId === edit.id) { const [x, y] = toStage(e), dx = (x - edit.x) / unit, dy = (y - edit.y) / unit, [r, b, s] = edit.o; const h = clamp(Math.abs(r) + (r < 0 ? dx : -dx), 2, $('#btns').clientWidth / unit - s - 2); sv.lay[edit.b] = [r < 0 ? -h : h, clamp(b - dy, 2, $('#btns').clientHeight / unit - s - 2), s]; ui.place(edit.b); return; } if (e.pointerId !== stick.id) return; const [x, y] = toStage(e), R = 46 * unit; let dx = (x - stick.ox) / R, dy = (y - stick.oy) / R; const n = Math.hypot(dx, dy); if (n > 1) { const k = (n - 1) * R; stick.ox += dx / n * k; stick.oy += dy / n * k; dx /= n; dy /= n; placeStick(); } stick.x = dx; stick.y = dy; stI.style.transform = `translate(${dx * R}px,${dy * R}px)`; });
-const up = e => { if (edit && e.pointerId === edit.id) { edit = null; save(); } if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stI.style.transform = ''; stE.style.left = stE.style.top = stE.style.bottom = ''; } const b = ptr.get(e.pointerId); if (b) { ptr.delete(e.pointerId); if (b.dataset) { b.classList.remove('dn'); release(b.dataset.b); } else release(b); } }; window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+window.addEventListener('pointermove', e => {
+  if (edit && e.pointerId === edit.id) {
+    const [x, y] = toStage(e), { start } = edit;
+    if (!edit.moved && Math.hypot(x - edit.x, y - edit.y) < 3) return;
+    edit.moved = true;
+    ui.replaceButton({ ...start, x: start.x + (x - edit.x) / unit, y: start.y - (y - edit.y) / unit });
+    return;
+  }
+  if (e.pointerId !== stick.id) return; const [x, y] = toStage(e), R = 46 * unit; let dx = (x - stick.ox) / R, dy = (y - stick.oy) / R; const n = Math.hypot(dx, dy); if (n > 1) { const k = (n - 1) * R; stick.ox += dx / n * k; stick.oy += dy / n * k; dx /= n; dy /= n; placeStick(); } stick.x = dx; stick.y = dy; stI.style.transform = `translate(${dx * R}px,${dy * R}px)`; });
+const up = e => { if (edit && e.pointerId === edit.id) { if (edit.moved) ui.storeControls(); edit = null; } if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stI.style.transform = ''; stE.style.left = stE.style.top = stE.style.bottom = ''; } const b = ptr.get(e.pointerId); if (b) { ptr.delete(e.pointerId); if (b.dataset) { b.classList.remove('dn'); release(b.dataset.b); } else release(b); } }; window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 for (const n of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick']) document.addEventListener(n, e => { if (e.cancelable) e.preventDefault(); }, { passive: false }); document.addEventListener('contextmenu', e => e.preventDefault());
 const KM = { Space: 'dodge', ShiftLeft: 'dodge', KeyF: 'guard', KeyL: 'guard', KeyJ: 'light', KeyK: 'heavy', Digit1: 's1', Digit2: 's2', Digit3: 's3', KeyR: 'heal', KeyE: 'exec' };
 window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) return; audio.init();
@@ -648,7 +700,34 @@ function practice(back) {
 }
 function prepare(back) { const again = () => prepare(back); ui.prepare(sv, stageOf(sv.lvl), { back, save,
     switchBoss: selectBoss, sfx: () => audio.play('ui'), fight: () => { drill = null; fight(false, true); }, practice: () => practice(again), edit: () => editor(again), look: () => { if (mode === 'title') { P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = false; } } }); }
-function editor(back) { const pm = mode; mode = 'edit'; ui.screen(''); hudOn(true); stage.classList.add('edit'); setKeys(false); for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; ui.bossE.style.opacity = .25; ui.pick('light'); ui.editBar(d => { const id = ui.sel, [r, b, s] = ui.lay(id), n = clamp(s + d, 38, 130); sv.lay[id] = [r, b, n]; ui.place(id); save(); }, () => { edit = null; sv.lay = {}; ui.pick('light'); ui.placeAll(); save(); audio.play('ui'); }, () => { mode = pm; stage.classList.remove('edit'); hudOn(false); ui.bossE.style.opacity = 1; $('#ebar').remove(); ui.pick(null); audio.play('ui'); back(); }); }
+function editor(back) {
+  const pm = mode;
+  mode = 'edit';
+  ui.screen('');
+  hudOn(true);
+  stage.classList.add('edit');
+  setKeys(false);
+  for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = '';
+  ui.bossE.style.opacity = .45;
+  ui.editBar(() => {
+    edit = null;
+    sv.lay = {};
+    ui.placeAll();
+    ui.pick('light');
+    save();
+    audio.play('ui');
+  }, () => {
+    releasePointers();
+    mode = pm;
+    stage.classList.remove('edit');
+    hudOn(false);
+    ui.bossE.style.opacity = 1;
+    $('#ebar').remove();
+    ui.pick(null);
+    audio.play('ui');
+    back();
+  });
+}
 // Both menus use the same selection, rig cache and save path. Leave a
 // results card's original encounter and earned records intact on Back.
 function selectBoss(id, direction = 0) {
@@ -809,6 +888,7 @@ async function boot() {
   window.addEventListener('resize', relay);
   window.addEventListener('orientationchange', relay);
   window.visualViewport?.addEventListener('resize', relay);
+  window.visualViewport?.addEventListener('scroll', relay);
   window.addEventListener('pageshow', relay);
   // Combo effects need only a torso anchor and a reaction sink.
   const anchor = { get torso() { return sim.duel ? blade.torso : B.torso; } };
