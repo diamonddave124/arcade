@@ -1,3 +1,4 @@
+import { stingMoves, waveSpeed } from '../src/sting.js';
 import { bladeMoves, inkSpeed } from '../src/duel.js';
 import { Sim, angDiff } from '../src/sim.js'; import { WEAPONS, PLAYER as P, ATTACKS as A, BOSS as B, TIERS } from '../src/data.js';
 const L=(a,b,k)=>a+(b-a)*k; export const rngOf=q=>()=>(q=(q*16807)%2147483647)/2147483647;
@@ -6,7 +7,14 @@ export function human(q,o={}){ return { sd:L(.15,.035,q), miss:L(.34,.015,q), re
 export class H { constructor(s,h,r){this.pend=null;Object.assign(this,{s,h,r,seen:new Map(),g:0,cd:0,hv:0,rise:0});}
  n(){let x=0;for(let i=0;i<6;i++)x+=this.r();return (x-3)*1.41*this.h.sd;}
  threats(){const s=this.s,b=s.b,p=s.p,o=[],c=b.act,d=s.dist();
-  if(s.duel && c && !c.done) {
+  if(s.sting && c) {
+    if (c.wave) {
+      const w = c.wave;
+      o.push({k:w,id:c.id,t:Math.max(0,w.start-c.t)+(Math.hypot(p.x-w.x,p.z-w.z)-w.r-.38)/waveSpeed,age:c.t});
+    } else if (!c.done && c.id!=='acid') {
+      o.push({k:c,id:c.id,parry:stingMoves[c.id].parry,t:c.tell-c.t,age:c.t});
+    }
+  } else if(s.duel && c && !c.done) {
     const flight = c.id === 'ink' ? (d - .55 - (c.travel || 0)) / inkSpeed : 0;
     o.push({ k:c, id:c.id, parry:bladeMoves[c.id].parry, t:Math.max(0,c.tell-c.t)+flight, age:c.t });
   } else if(c&&!c.done){const rel=angDiff(Math.atan2(p.x-b.x,p.z-b.z),b.yaw); if(c.pose==='sweep'&&c.stage<3&&(d<7.6||c.t<c.tell-.2))o.push({k:c,id:c.id,parry:c.id==='sweep',t:c.tell-c.t+.13,age:c.t}); if((c.id==='hammer'||c.id==='clash')&&c.stage<2)o.push({k:c,id:c.id,parry:c.id==='clash',t:c.tell-c.t,age:c.t}); if(c.id==='leap'&&c.stage<2)o.push({k:c,id:c.id,t:c.tell-c.t,age:c.t}); if(c.id==='beam'&&c.stage<3)o.push({k:c,id:c.id,t:c.stage<2?c.tell-c.t+.6:Math.max(0,(rel-s.beam.rel)*c.side/2.5),age:c.t});}

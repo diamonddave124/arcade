@@ -1,7 +1,8 @@
-// The two encounter IDs are also the on-disk values. Unknown saves play the Eye.
+import { STING, stingMoves } from './sting.js';
+// Encounter IDs are also the on-disk values. Unknown saves play the Eye.
 import { ARENA, BOSS, PLAYER, ATTACKS, PRACTICE } from './data.js';
 export const BLADE = 'veiled-blade';
-export const bossOf = id => id === BLADE ? BLADE : BOSS.id;
+export const bossOf = id => id === STING || id === BLADE ? id : BOSS.id;
 export const bladeMoves = {
   cut: { name: 'Silk Cut', tell: .81, dmg: 17, parry: true, tip: 'parry each white flash in the string' },
   rise: { name: 'Rising Slash', tell: .84, dmg: 17, parry: true, tip: 'parry as the low point rises' },
@@ -20,9 +21,10 @@ export const bladeMoves = {
 };
 export const encounters = [
   { id: BOSS.id, name: 'The Hollow Eye', subtitle: 'He has never blinked.', moves: ATTACKS, drills: PRACTICE },
-  { id: BLADE, name: 'The Veiled Blade', subtitle: 'Moonlight draws the first cut.', moves: bladeMoves, drills: Object.keys(bladeMoves) }
+  { id: BLADE, name: 'The Veiled Blade', subtitle: 'Moonlight draws the first cut.', moves: bladeMoves, drills: Object.keys(bladeMoves) },
+  { id: STING, name: 'The Marrow Sting', subtitle: 'Bone stirs in the Sunken Quarry.', moves: stingMoves, drills: Object.keys(stingMoves) }
 ];
-export const encounter = id => encounters[Number(id === BLADE)];
+export const encounter = id => encounters.find(e => e.id === id) || encounters[0];
 export const stances = ['The Stance', 'The Mirror Step', 'Unbound Moon'];
 // Allow the first tenth of a second of footwork plus the planted step.
 const approachSpeed = 6, snapDistance = .74, thrustDistance = 6, pointRange = 5;

@@ -16,7 +16,7 @@ export function makeShow({ scene, cam, fx, audio, kick, ghosts, P, B, BA, S, C, 
   // ---- colours: gold, brighter gold when timed, white gold after a parry, blue in Overdrive
   const pal = (q, od) => { const pp = U.paper.value > .5, c = od ? [0x3a9cff, 0x7cc8ff, 0xc4ecff][q] : pp ? [0xf07a10, 0xff9a1c, 0xffb42e][q] : [0xff8a24, 0xffb044, 0xffe2a4][q], h = od ? 0xe8f8ff : q ? 0xffffff : 0xfff0c4; return { c: new THREE.Color(c), h: new THREE.Color(h), n: c, hn: h, hot: [1.05, 1.25, 1.3][q], list: od ? [0x8fdcff, 0xffffff, 0x4aa8ff] : q === 2 ? [0xffffff, 0xffe9b8, 0xffc860] : [0xffb347, 0xffe9b0, 0xff8a24], em: od ? 0x8fdcff : 0xffc070 }; };
   // the flat stage in front of him that faces the camera
-  let c0 = V(), rt = V(), tc = V(); const frame = () => { const s = sim(), b = s.b; rt.set(1, 0, 0).applyQuaternion(cam.quaternion).setY(0).normalize(); tc.set(cam.position.x - b.x, 0, cam.position.z - b.z).normalize(); c0.set(b.x, 3.0, b.z); };
+  let c0 = V(), rt = V(), tc = V(); const frame = () => { const s = sim(), b = s.b; rt.set(1, 0, 0).applyQuaternion(cam.quaternion).setY(0).normalize(); tc.set(cam.position.x - b.x, 0, cam.position.z - b.z).normalize(); c0.set(b.x, s.sting ? 1.22+b.y : 3.0, b.z); };
   const at = (u, v, z = 1.25, o = V()) => o.copy(c0).addScaledVector(rt, u).addScaledVector(tc, z).setY(Math.max(.05, c0.y + v));
 
   X.c0 = c0; X.rt = rt; X.tc = tc; const M = X.M = makeMatter({ scene, cam, B, BA, sv }), Z = makeScenes({ scene, cam, fx, M, run, loose, later, pool, at, sim, audio, kick, BA, S, C, X, ghosts, P, sv });

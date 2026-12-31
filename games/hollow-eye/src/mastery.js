@@ -1,3 +1,4 @@
+import { STING } from './sting.js';
 import { BLADE } from './duel.js';
 // Results only. Use the same whole seconds as the per-tier time records.
 const grades = ['C', 'B', 'A', 'S'];
@@ -18,7 +19,7 @@ export function mastery(s, seconds, boss) {
   let tip = '';
   if (rank !== 'S') {
     // Suggest a reachable scoring step, prioritizing unused combat options.
-    if (!heavy) tip = boss === BLADE ? 'Tap Heavy when the blade drops.' : 'Tap Heavy when the eye drops.';
+    if (!heavy) tip = boss === STING ? 'Parry the tail plunge, then tap Heavy.' : boss === BLADE ? 'Tap Heavy when the blade drops.' : 'Tap Heavy when the eye drops.';
     else if (!parry) tip = 'Parry two white flashes.';
     else if (defense < 2) tip = 'Dodge red attacks to cut damage.';
     else if (speed < 2) tip = 'Aim for a clear in 110s or less.';
@@ -47,12 +48,13 @@ export function migrateRecords(sv) {
 // Eye records stay in place for older builds. A Blade clear must never
 // populate the legacy global grade or fastest-time tuples.
 export function recordsFor(sv) {
+  if (sv.selectedBoss === STING) return sv.stingBests;
   return sv.selectedBoss === BLADE ? sv.bladeBests : sv.aspectBests;
 }
 
 // A best grade and a fastest clear may come from different kits or tiers.
 export function bossRecord(sv) {
-  const eye = sv.selectedBoss !== BLADE;
+  const eye = sv.selectedBoss !== BLADE && sv.selectedBoss !== STING;
   let grade = eye ? bestGrade('', sv.bestGrade) : '';
   let time = eye && sv.best || Infinity;
   for (const tiers of Object.values(recordsFor(sv))) {
@@ -75,7 +77,7 @@ export function recordClear(sv, time, rank, splits) {
   records[sv.tier] = { ...old, time: fastest ? time : old.time, grade };
   if (splits && (fastest || (time === old.time && !old.splits))) records[sv.tier].splits = splits;
   else if (fastest) delete records[sv.tier].splits;
-  if (sv.selectedBoss === BLADE) return grade !== old.grade;
+  if (sv.selectedBoss === BLADE || sv.selectedBoss === STING) return grade !== old.grade;
   sv.bestGrade = bestGrade(sv.bestGrade, rank);
   if (!sv.bests[sv.tier]?.[0] || time < sv.bests[sv.tier][0]) sv.bests[sv.tier] = [time, rank];
   if (sv.tier === 0) [sv.best, sv.bestRank] = sv.bests[0];
