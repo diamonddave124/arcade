@@ -1,10 +1,12 @@
 name: Gemini 4 Neon Audit
 
 on:
-  pull_request:
-    types: [opened, ready_for_review]
-  issue_comment:
-    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,14 +15,8 @@ permissions:
 
 jobs:
   audit:
-    if: >-
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-       github.event.comment.body == '/audit' &&
-       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     concurrency:
-      group: neon-audit-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: neon-audit-${{ github.repository }}-${{ inputs.pr_number }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
@@ -29,7 +25,7 @@ jobs:
         with:
           script: |
             const {data: pr} = await github.rest.pulls.get({
-              ...context.repo, pull_number: context.issue.number
+              ...context.repo, pull_number: Number(context.payload.inputs.pr_number)
             })
             core.setOutput('base', pr.base.sha)
             core.setOutput('head', pr.head.sha)
@@ -37,7 +33,7 @@ jobs:
       # Fetch the PR ref for manual fork reviews. Read only Git blobs and never run PR code.
       - uses: actions/checkout@v4
         with:
-          ref: refs/pull/${{ github.event.pull_request.number || github.event.issue.number }}/head
+          ref: refs/pull/${{ inputs.pr_number }}/head
           fetch-depth: 0
           persist-credentials: false
 
@@ -55,7 +51,7 @@ jobs:
               env: {PATH: process.env.PATH}
             })
             const heading = '## Gemini 4 Neon Audit'
-            const issue = {...context.repo, issue_number: context.issue.number}
+            const issue = {...context.repo, issue_number: Number(context.payload.inputs.pr_number)}
             let message
             let failure = 'Unable to read audit rules or PR changes. Check commit availability and the size of GEMINI.md.'
             try {
@@ -147,7 +143,7 @@ jobs:
                   const hard = /per[ _-]?day|daily|\brpd\b|spend|billing|budget|credit|limit:\s*0\b/i.test(reason)
                   const minute = !hard && /per[ _-]?minute|\b[tr]pm\b/i.test(reason)
                   const hint = hard ? 'Check daily limits and billing.' : minute ?
-                    'Per-minute quota exhausted. Retry later with /audit.' : 'Check the Gemini quota dashboard.'
+                    'Per-minute quota exhausted. Retry via workflow dispatch.' : 'Check the Gemini quota dashboard.'
                   failure = 'Gemini HTTP 429. ' + hint + ' `' + (reason.slice(0, 900) || 'No quota detail provided') + '`'
                   if (!minute || attempt >= delays.length) throw new Error()
                   const retry = details.find(d => d.retryDelay)?.retryDelay

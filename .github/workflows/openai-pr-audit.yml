@@ -1,0 +1,122 @@
+name: OpenAI PR Audit
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number
+        required: true
+        type: string
+      model:
+        type: choice
+        options: [gpt-6.2-sol, gpt-6.3-astra, gpt-6.1-terra]
+        default: gpt-6.2-sol
+      effort:
+        type: choice
+        options: [low, medium, high]
+        default: medium
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+
+jobs:
+  resolve:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+      (github.event_name == 'pull_request_target' && !github.event.pull_request.draft &&
+       github.event.pull_request.base.ref == github.event.repository.default_branch &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       github.event.comment.author_association == 'OWNER' &&
+       (startsWith(github.event.comment.body, '/openai-audit') ||
+        startsWith(github.event.comment.body, '/openai-deep')))
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.pr.outputs.base }}
+      head: ${{ steps.pr.outputs.head }}
+      deep: ${{ steps.pr.outputs.deep }}
+    steps:
+      - uses: actions/github-script@v7
+        id: pr
+        with:
+          script: |
+            const number = process.env.PR_NUMBER
+            if (!/^[1-9]\d*$/.test(number)) return core.setFailed('Invalid PR number')
+            if (context.eventName === 'issue_comment') {
+              const command = context.payload.comment.body.split(/\s/, 1)[0]
+              if (!['/openai-audit', '/openai-deep'].includes(command)) return
+              core.setOutput('deep', command === '/openai-deep')
+            }
+            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: Number(number)})
+            if (pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) return
+            if (context.eventName === 'pull_request_target' && pr.draft) return
+            core.setOutput('base', pr.base.sha)
+            core.setOutput('head', pr.head.sha)
+
+  audit:
+    permissions:
+      contents: read
+    outputs:
+      comment: ${{ steps.review.outputs.comment }}
+    needs: resolve
+    if: needs.resolve.outputs.head != ''
+    concurrency:
+      group: openai-pr-audit-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history supplies PR objects. Only the trusted workflow revision is checked out.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: review
+        run: node .github/scripts/openai-pr-audit.mjs
+        env:
+          BASE: ${{ needs.resolve.outputs.base }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          DEEP: ${{ needs.resolve.outputs.deep }}
+          MODEL: ${{ inputs.model }}
+          EFFORT: ${{ inputs.effort }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+
+  publish:
+    needs: [resolve, audit]
+    if: ${{ !cancelled() && needs.audit.outputs.comment != '' }}
+    permissions:
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          COMMENT_JSON: ${{ needs.audit.outputs.comment }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+        with:
+          script: |
+            const issue_number = Number(process.env.PR_NUMBER)
+            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: issue_number})
+            if (pr.head.sha !== process.env.HEAD_SHA) return
+            const body = JSON.parse(process.env.COMMENT_JSON)
+            const issues = github.rest.issues
+            const issue = {...context.repo, issue_number}
+            const comments = await github.paginate(issues.listComments, {...issue, per_page: 100})
+            const previous = comments.find(c => c.user?.login === 'github-actions[bot]' &&
+              c.body?.startsWith('<!-- openai-pr-auditor -->'))
+            if (previous) {
+              await issues.updateComment({...context.repo, comment_id: previous.id, body})
+            } else {
+              await issues.createComment({...issue, body})
+            }
