@@ -1,5 +1,5 @@
 import { BLADE, encounter, encounters } from './duel.js';
-import { bestGrade, recordsFor } from './mastery.js';
+import { bestGrade, recordsFor, bossRecord } from './mastery.js';
 import { ASPECTS, owns } from './aspects.js';
 import { PLAYER as P, LEVEL, TRIALS, BOSS, WEAPONS, TIERS, STYLE } from './data.js'; import { BOOK, BOOK_ALL, FINISHERS, DOES, SAYS, WINGS, pageOf } from './combos.js';
 const MK = { burn: 'M12 2c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 2-4 3-7 2 1 2 3 2 5 2-3 2-7 1-11z', crack: 'M4 4h16v9l-8 8-8-8zM13 4l-3 6 4 2-3 7', echo: 'M7 21C5 14 8 8 12 3M13 21c-2-6 0-11 5-15M4 12l3 1M17 15l3 1', slow: 'M6 3h12M6 21h12M7 3c0 5 4 6 5 9-1 3-5 4-5 9M17 3c0 5-4 6-5 9 1 3 5 4 5 9' };
@@ -41,44 +41,49 @@ export class UI {
   unmark(id) { this.mk[id].className = ''; }
   style(l, up) { this.stE.innerHTML = l ? `<b>${STYLE.names[l]}</b> +${Math.round((STYLE.dmg[l] - 1) * 100)}%<u><i></i></u>` : ''; this.stE.className = 's' + l + (up ? ' up' : ''); this.stB = $('#style i'); }
   drill(name, n) { $('#drill').innerHTML = name ? `Practice: ${name}<b>${n} clean in a row</b>` : ''; }
-  editBar(size, reset, done) { const d = document.createElement('div'); d.id = 'ebar'; d.innerHTML = '<p>Drag a button to move it</p><button class="b s" data-e="-">Smaller</button><button class="b s" data-e="+">Bigger</button><button class="b s" data-e="r">Reset all</button><button class="b s p" data-e="d">Done</button>'; $('#stage').appendChild(d); this.tap('#ebar button', b => ({ '-': () => size(-6), '+': () => size(6), r: reset, d: done })[b.dataset.e]()); }
+  editBar(size, reset, done) {
+    const d = document.createElement('div');
+    d.id = 'ebar';
+    d.innerHTML = `<p>Drag a button to move it</p>
+      <button class="b s" data-e="-">Smaller</button><button class="b s" data-e="+">Bigger</button>
+      <button class="b s" data-e="r">Reset Layout</button><button class="b s p" data-e="d">Done</button>`;
+    $('#stage').appendChild(d);
+    this.tap('#ebar button', b => ({ '-': () => size(-6), '+': () => size(6), r: reset, d: done })[b.dataset.e]());
+  }
   prepare(sv, stage, on) {
+    const selected = ASPECTS[sv.selectedAspect], records = recordsFor(sv);
     const next = [4, 7, 10][stage];
-    const selected = ASPECTS[sv.selectedAspect];
     const card = (key, id, active, name, text, lock = false, color = '') =>
       `<button class="card${active ? ' on' : ''}${lock ? ' lock' : ''}" data-${key}="${id}"
-        aria-pressed="${active}" ${lock ? 'disabled' : ''} style="--ink:${color || '#ffb050'}">
+        aria-pressed="${active}" ${lock ? 'disabled' : ''} style="--ink:${color || 'var(--accent)'}">
         <b>${name}</b><span>${text}</span></button>`;
-    const records = recordsFor(sv);
-    const blade = sv.selectedBoss === BLADE;
-    const grade = blade ? Object.values(records).flatMap(Object.values)
-      .reduce((g, r) => bestGrade(g, r.grade), '') : bestGrade('', sv.bestGrade);
+    const row = (name, cells) => `<div class="choices" role="group" aria-label="${name}">
+      <span>${name}</span>${cells.join('')}</div>`;
     const tiers = TIERS.map((t, i) => {
       const locked = i > sv.tierMax, best = records[sv.selectedAspect]?.[i];
-      const pb = best ? `<em>${bestGrade('', best.grade) || '—'} · ${Number(best.time)}s</em>` : '';
-      return card('t', i, sv.tier === i, t.name + pb,
-        locked ? `Beat ${TIERS[i - 1].name} to unlock.` : blade && i === 1 ? 'Faster cuts. Shorter pauses.' : t.blurb, locked);
+      const note = ['Base challenge', sv.selectedBoss === BLADE ? 'Faster cuts' : 'New attacks', 'Highest challenge'][i];
+      return card('t', i, sv.tier === i, t.name, locked ? 'Beat ' + TIERS[i - 1].name :
+        best ? `${selected.name} · ${bestGrade('', best.grade) || '—'} · ${Number(best.time)}s` : note, locked);
     });
-    this.screen(`<div class="veil"><div class="prep loadout">
-      <div class="bossPick" role="group" aria-label="Boss Select">
-        <span>Boss Select</span>
-        ${encounters.map(({id, name}) => `<button data-boss="${id}" aria-pressed="${id === sv.selectedBoss}">
-          <i aria-hidden="true">${id === BLADE ? '☾' : '◉'}</i>${name}</button>`).join('')}
-      </div>
-      <div class="tierline">Aspect <span>${selected.finishers.map(to => FINISHERS[to][1]).join(' · ')} · ${selected.special === 'star' ? 'Falling Star' : 'Shatter'}</span></div>
-      <div class="cards aspects">${Object.entries(ASPECTS).map(([id, k]) =>
-        card('aspect', id, k === selected, k.name, k.passive, false, k.accent)).join('')}</div>
-      <div class="cards">${Object.entries(WEAPONS).map(([id, w]) =>
-        card('w', id, sv.weapon === id, w.name, w.blurb)).join('')}</div>
-      <div class="tierline">Boss tier · ${selected.name} records <span>Boss mastery &nbsp;${grade || '—'}</span></div>
-      <div class="cards">${tiers.join('')}</div>
-      <div class="pow"><span>Level ${sv.lvl}. ${next ? `Your look grows at level ${next}.` : 'Full power.'}</span>${sv.looks.length > 1 ? `<span class="lk">${WINGS[sv.look][0]} wings ${sv.looks.map(l => `<button class="sw${sv.look === l ? ' on' : ''}" data-l="${l}" aria-label="${WINGS[l][0]} wings"><i style="background:${WINGS[l][1]}"></i></button>`).join('')}</span>` : ''}</div><footer><span><button class="b s" id="bk">Back</button><button class="b s" id="pr">Practice</button><button class="b s" id="ed">Move buttons</button></span><button class="b p" id="fg">Fight</button></footer></div></div>`);
+    const weapons = {sword:'Strong final hit', blades:'Fast Surge gain', hammer:'Slow, armored swings'};
+    this.screen(`<div class="veil"><div class="loadout panel">
+      ${row('Boss', encounters.map(({id, name}) => card('boss', id, id === sv.selectedBoss, name,
+        id === sv.selectedBoss ? 'Mastery ' + bossRecord(sv).grade : '')))}
+      ${row('Tier', tiers)}
+      ${row('Weapon', Object.entries(WEAPONS).map(([id, w]) => card('w', id, sv.weapon === id, w.name, weapons[id])))}
+      ${row('Aspect', Object.entries(ASPECTS).map(([id, k]) =>
+        card('aspect', id, k === selected, k.name, k.passive.split(' · ')[1], false, k.accent)))}
+      <div class="kit"><span style="color:${selected.accent}">${selected.finishers.map(to => FINISHERS[to][1]).join(' · ')} · ${selected.special === 'star' ? 'Falling Star' : 'Shatter'}</span>
+        ${sv.looks.length > 1 ? `<span class="lk">${WINGS[sv.look][0]} wings ${sv.looks.map(l => `<button class="sw${sv.look === l ? ' on' : ''}" data-l="${l}" aria-pressed="${sv.look === l}" aria-label="${WINGS[l][0]} wings"><i style="background:${WINGS[l][1]}"></i></button>`).join('')}</span>` :
+        `<span>Level ${sv.lvl}${next ? ' · New look at ' + next : ' · Full power'}</span>`}</div>
+      <footer><button class="b s" id="bk">Back</button><button class="b s" id="pr">Practice</button>
+        <button class="b s" id="ed">Edit Controls</button><button class="b p" id="fg">Fight</button></footer>
+    </div></div>`);
     const refresh = () => { on.sfx(); on.save(); on.look(); this.prepare(sv, stage, on); };
     this.tap('[data-boss]', b => {
       if (sv.selectedBoss === b.dataset.boss) return;
-      sv.selectedBoss = b.dataset.boss;
-      on.switchBoss();
-      refresh();
+      on.switchBoss(b.dataset.boss);
+      this.prepare(sv, stage, on);
     });
     this.tap('[data-aspect]', b => { sv.selectedAspect = b.dataset.aspect; refresh(); });
     this.tap('[data-w]', b => { sv.weapon = b.dataset.w; refresh(); });
@@ -142,6 +147,8 @@ export class UI {
   talk(who, name, text, speed = .035) { this.face(who); $('#dlg').classList.remove('off'); $('#dbox b').textContent = name; const p = $('#dbox p'); p.textContent = ''; clearInterval(this.ti); let i = 0; this.ti = setInterval(() => { p.textContent = text.slice(0, ++i); if (i % 2) this.app.audio.play('type', who === 'eye'); if (i >= text.length) clearInterval(this.ti); }, speed * 1000); }
   hush() { clearInterval(this.ti); $('#dlg').classList.add('off'); }
   screen(html) {
+    this.app.cancelDrag();
+    $('#stage').classList.toggle('reduced', this.app.sv.reduced);
     clearInterval(this.xt);
     const e = $('#screen'); e.innerHTML = html; e.classList.toggle('off', !html);
     // Safari suppresses the synthetic click because the stage cancels touchend.
@@ -149,20 +156,69 @@ export class UI {
       if (ev.pointerType === 'touch' && a.isConnected && document.elementFromPoint(ev.clientX, ev.clientY) === a) a.click();
     });
   }
-  tap(sel, fn) { for (const e of document.querySelectorAll(sel)) e.addEventListener('pointerup', ev => { ev.stopPropagation(); fn(e, ev); }); }
-  title(sv) { this.screen(`${ARCADE}<div class="title"><h1>The Hollow Eye</h1><p class="sub">${sv.selectedBoss === BLADE ? `The Veiled Blade · Hunter level ${sv.lvl}` : sv.tries ? `Hunter level ${sv.lvl}${sv.best ? ` &nbsp;·&nbsp; Best ${sv.bestRank} in ${sv.best}s` : ''}` : 'He has never blinked.'}</p><button class="b p" id="go">${sv.tries ? 'Fight' : 'Begin'}</button><button class="b s" id="prep">Prepare</button><button class="b s" id="book">Combo book <em>${this.found(sv)} of ${BOOK_ALL}</em></button><button class="b s" id="how">How to fight</button></div>`); }
+  tap(sel, fn) {
+    for (const e of document.querySelectorAll(sel)) {
+      let down;
+      e.onpointerdown = ev => { if (ev.isPrimary && ev.button === 0) down = ev.pointerId; };
+      e.onpointercancel = () => { down = null; };
+      e.onpointerup = ev => {
+        if (down !== ev.pointerId) return;
+        down = null;
+        ev.stopPropagation();
+        if (e.contains(document.elementFromPoint(ev.clientX, ev.clientY))) fn(e, ev);
+      };
+      // Keyboard and assistive activation. Pointer taps already fired on up.
+      if (e.tagName === 'BUTTON') e.onclick = ev => { if (!ev.detail) fn(e, ev); };
+    }
+  }
+  title(sv) {
+    this.screen(`${ARCADE}<section class="home" aria-label="Boss showcase">
+      <nav><button class="b s" id="book"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 4V19Q8 18 12 21Q16 18 22 19V4Q16 3 12 6V21"/></svg>Combo book <em>${this.found(sv)} / ${BOOK_ALL}</em></button>
+        <button class="b s" id="how"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${I.light}"/></svg>How to fight</button></nav>
+      <div class="hero" aria-live="polite" aria-atomic="true"></div>
+      <div class="pager"><button data-step="-1" aria-label="Previous boss"></button>
+        <span>${encounters.map(() => '<i></i>').join('')}</span>
+        <button data-step="1" aria-label="Next boss"></button></div>
+      <footer><button class="b p" id="go">Fight</button><button class="b" id="prep">Prepare</button></footer>
+    </section>`);
+    this.portrait(sv);
+  }
+  portrait(sv, direction = 0) {
+    const {name, subtitle} = encounter(sv.selectedBoss), {grade, time} = bossRecord(sv);
+    const index = encounters.findIndex(b => b.id === sv.selectedBoss);
+    $('.hero').innerHTML = `<div class="chapter">Hunter Lv. ${sv.lvl} <i></i> ${TIERS[sv.tier].name}</div>
+      <h1>${name}</h1><p>${subtitle}</p>
+      <div class="records"><span>Best mastery <b>${grade}</b></span><span>Fastest clear <b>${time}</b></span></div>`;
+    document.querySelectorAll('.pager i').forEach((e, i) => e.classList.toggle('on', i === index));
+    if (direction) $('.hero').animate([
+      { transform: 'translateX(' + direction * 32 + 'px)', opacity: .25 },
+      { transform: 'translateX(0)', opacity: 1 }
+    ], {duration: 240, easing: 'ease-out'});
+  }
   found(sv) { return BOOK.reduce((a, _, i) => a + pageOf(i).has(sv.book), 0); }
   // six pages, one for each button a combo can end with and one for finishers
   book(sv, back, at = 0) {
     const badges = key => Object.values(ASPECTS).filter(k => owns(k, key))
       .map(k => `<i style="color:${k.accent}">${k.name}</i>`).join(' ');
     const g = BOOK[at], pg = pageOf(at), n = pg.has(sv.book), all = pg.keys.length, W = WINGS[g.wings][0];
-    this.screen(`<div class="veil"><div class="book"><nav>${BOOK.map((b, i) => `<button data-p="${i}" class="${i === at ? 'on' : ''}">${b.tab}<small>${pageOf(i).has(sv.book)}/${pageOf(i).keys.length}</small></button>`).join('')}</nav><p class="does">${g.to === 'fin' ? 'The biggest moves you have. They leave you open, so pick your moment' : `Ending a combo with <b>${g.tab}</b> ${DOES[g.to]}`}</p><div class="rows${g.to === 'fin' ? ' f' : ''}">${g.rows.map(r => `<span class="owners">${badges(r.slots[0][0])}</span><span>${r.from}${g.to === 'fin' ? '' : ' then'}</span>${[0, 1, 2].slice(0, g.to === 'fin' ? 1 : 3).map(i => { const s = r.slots[i], v = s && sv.book[s[0]]; return s ? `<b class="${v ? v > 1 ? 'gold' : '' : 'no'}">${v ? s[1] : '?'}</b>` : '<b></b>'; }).join('')}`).join('')}</div><footer><span>${n === all ? `Page complete. ${W} wings are yours` : `Fill this page to earn ${W} wings`}<br><i>Gold names were landed right after a parry or perfect dodge</i></span><button class="b p" id="bk">Back</button></footer></div></div>`);
+    this.screen(`<div class="veil"><div class="book panel"><nav>${BOOK.map((b, i) => `<button data-p="${i}" aria-pressed="${i === at}" class="${i === at ? 'on' : ''}">${b.tab}<small>${pageOf(i).has(sv.book)}/${pageOf(i).keys.length}</small></button>`).join('')}</nav><p class="does">${g.to === 'fin' ? 'The biggest moves you have. They leave you open, so pick your moment' : `Ending a combo with <b>${g.tab}</b> ${DOES[g.to]}`}</p><div class="rows${g.to === 'fin' ? ' f' : ''}">${g.rows.map(r => `<span class="owners">${badges(r.slots[0][0])}</span><span>${r.from}${g.to === 'fin' ? '' : ' then'}</span>${[0, 1, 2].slice(0, g.to === 'fin' ? 1 : 3).map(i => { const s = r.slots[i], v = s && sv.book[s[0]]; return s ? `<b class="${v ? v > 1 ? 'gold' : '' : 'no'}">${v ? s[1] : '?'}</b>` : '<b></b>'; }).join('')}`).join('')}</div><footer><span>${n === all ? `Page complete. ${W} wings are yours` : `Fill this page to earn ${W} wings`}<br><i>Gold names were landed right after a parry or perfect dodge</i></span><button class="b p" id="bk">Back</button></footer></div></div>`);
     this.tap('[data-p]', b => { this.app.audio.play('ui'); this.book(sv, back, +b.dataset.p); }); this.tap('#bk', back);
   }
   how(back, keys) { const k = (a, b) => keys ? b : a; this.screen(`<div class="veil"><div class="menu"><div class="how"><b>White flash</b><span>Tap ${k('Parry', 'F')} when it flashes, then hit back for double damage</span><b>Red flash</b><span>${k('Dodge', 'Space')}. Red attacks cannot be blocked</span><b>He gets stuck or dazed</b><span>Tap Heavy at the gold target</span><b>${k('Attack', 'Left click or J')}</b><span>Dodge or parry after the swing lands</span><b>${k('Heavy', 'Right click or K')}</b><span>Tap to stagger. Hits harder during a punish</span><b>${k('Rift, Crescent, Overdrive', '1, 2, 3')}</b><span>Cost 1, 2 and 5 Surge. Fighting well fills it</span><b>Break him</b><span>Appears when he is staggered. One huge finisher</span><b>${k('Heal', 'R')}</b><span>Three flasks. Drink when he is far away</span></div><button class="b s" id="cb">Combos</button><button class="b p" id="bk">Got it</button></div></div>`); this.tap('#bk', back); this.tap('#cb', () => this.combos(back, keys)); }
   combos(back, keys) { const k = (a, b) => keys ? b : a; this.screen(`<div class="veil"><div class="menu"><div class="how"><b>Link within one second</b><span>Use a pair listed for your Aspect in the Combo book</span><b>Three different combos</b><span>At two diamonds, use a new pair ending in ${ASPECTS[this.app.sv.selectedAspect].finishers.map(x => SAYS[x]).join(" or ")}</span><b>Your last button matters most</b><span>Attack burns him. Heavy cracks his armor. Rift repeats your hits.<br>Crescent slows his next swing.</span><b>Press right as a hit lands</b><span>Brighter and stronger. Needs a clean press, not mashing</span><b>After a parry or perfect dodge</b><span>White gold, the strongest version of a combo</span><b>Finishers leave you open</b><span>Use them during a punish</span><b>Also try</b><span>${ASPECTS[this.app.sv.selectedAspect].special === "star" ? "Attack x3 then Rift" : "Crescent then Heavy"}</span></div><button class="b s" id="hb">Basics</button><button class="b p" id="bk">Got it</button></div></div>`); this.tap('#bk', back); this.tap('#hb', () => this.how(back, keys)); }
-  pauseMenu(sv, on) { this.screen(`${ARCADE}<div class="veil"><div class="menu"><h2>Paused</h2><div class="row"><button class="b p" id="re">Resume</button><button class="b" id="rs">Restart</button>${on.drill ? '<button class="b" id="pk">Change attack</button>' : ''}<button class="b" id="lv">${on.drill ? 'Leave practice' : 'Leave fight'}</button></div><div class="row"><button class="b s" id="so">Sound: ${sv.sound ? 'on' : 'off'}</button><button class="b s" id="rf">Shake and flashes: ${sv.reduced ? 'low' : 'full'}</button><button class="b s" id="hw">How to fight</button></div></div></div>`); this.tap('#re', on.resume); this.tap('#pk', on.pick); this.tap('#lv', on.leave); this.tap('#rs', on.restart); this.tap('#so', on.sound); this.tap('#rf', on.reduced); this.tap('#hw', on.how); }
+  pauseMenu(sv, on) {
+    this.screen(`${ARCADE}<div class="veil"><div class="paused panel">
+      <h2>Paused</h2><p>${encounter(sv.selectedBoss).name} · ${on.drill ? 'Practice' : TIERS[sv.tier].name}</p>
+      <div class="row"><button class="b s" id="so">Sound · ${sv.sound ? 'On' : 'Off'}</button>
+        <button class="b s" id="rf">Shake &amp; flashes · ${sv.reduced ? 'Low' : 'Full'}</button>
+        <button class="b s" id="hw">How to fight</button></div>
+      <footer><button class="b s" id="lv">${on.drill ? 'Leave practice' : 'Leave fight'}</button>
+        ${on.drill ? '<button class="b s" id="pk">Change attack</button>' : ''}
+        <button class="b s" id="rs">Restart</button><button class="b p" id="re">Resume</button></footer>
+    </div></div>`);
+    this.tap('#re', on.resume); this.tap('#pk', on.pick); this.tap('#lv', on.leave);
+    this.tap('#rs', on.restart); this.tap('#so', on.sound); this.tap('#rf', on.reduced); this.tap('#hw', on.how);
+  }
   results(d, sv, on) {
     const st = (k, n, w) => `<div class="stat"><span>${n}<small>${w}</small></span><b id="v${k}">${sv[k]}</b><button data-s="${k}" aria-label="Raise ${n}">+</button></div>`;
     const { win, s, delta, previous } = d;

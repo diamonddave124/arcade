@@ -1,3 +1,4 @@
+import { showcase } from './showcase.js';
 import { BLADE, bossOf, encounter, stances } from './duel.js';
 import { makeBlade } from './blade.js';
 import { makeCourt } from './court.js';
@@ -94,6 +95,8 @@ function layout() {
   if (paused) draw();
 }
 const toStage = e => rot ? [e.clientY, SH - e.clientX] : [e.clientX, e.clientY];
+const carousel = showcase($('#screen'), sv, toStage, selectBoss);
+app.cancelDrag = carousel.cancel;
 let hall, blade, court;
 let vary = {}, flesh, trail, show, fx, W, B, P, BA, PA, sim, sun, ghosts = [];
 
@@ -103,6 +106,7 @@ const press = b => { inp.press[b] = true; held[b] = true; }; const release = b =
 const setKeys = v => { if (keys !== v) { keys = v; stage.classList.toggle('keys', v); } };
 const ptr = new Map();
 function releasePointers() {
+  carousel.cancel();
   for (const pointerId of ptr.keys()) up({ pointerId });
   if (stick.id !== null) up({ pointerId: stick.id });
   if (edit) up({ pointerId: edit.id });
@@ -138,11 +142,18 @@ window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) ret
     e.preventDefault();
     return endBladeIntro();
   }
+  if (mode === 'title' && $('#go') && ['ArrowLeft','ArrowRight'].includes(e.code)) {
+    e.preventDefault();
+    if (!e.repeat) carousel.step(e.code === 'ArrowRight' ? 1 : -1);
+    return;
+  }
+  if (e.target.closest?.('#screen button') && (e.code === 'Enter' || e.code === 'Space')) return;
   if (e.repeat) return; kd[e.code] = 1; if (any && mode !== 'title') any(e); if (e.code === 'Escape' && mode === 'fight') return paused ? resume() : pause(); if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space') && $('#go')) return begin(); if (mode === 'results' && (e.code === 'Enter' || e.code === 'Space') && $('#ag')) return fight(true); if (KM[e.code] && mode === 'fight' && !paused) { setKeys(true); e.preventDefault(); press(KM[e.code]); } });
 window.addEventListener('keyup', e => { kd[e.code] = 0; if (KM[e.code]) release(KM[e.code]); }); window.addEventListener('blur', () => { releasePointers(); for (const k in kd) kd[k] = 0; for (const k in held) held[k] = false; });
 const gpPrev = {}; const GB = { 0: 'dodge', 1: 'heal', 2: 'light', 3: 'heavy', 4: 'guard', 5: 's1', 6: 's2', 7: 's3', 13: 'heal', 11: 'exec' };
 let waitForCenter = false;
 function readInput() { let x = stick.x, y = -stick.y; if (kd.KeyA || kd.ArrowLeft) x -= 1; if (kd.KeyD || kd.ArrowRight) x += 1; if (kd.KeyW || kd.ArrowUp) y += 1; if (kd.KeyS || kd.ArrowDown) y -= 1; const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(g => g) : null;
+  if (mode === 'title') carousel.gamepad(gp);
   if (gp) {
     const moving = Math.hypot(gp.axes[0], gp.axes[1]) > .18;
     if (mode === 'bladeIntro' && (moving || gp.axes.some(a => Math.abs(a) > .18) || gp.buttons.some(b => b.pressed))) {
@@ -611,19 +622,66 @@ function pause() { if (mode !== 'fight' || paused) return; paused = true; releas
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
 $('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.ctx?.suspend?.()?.catch(() => {}); } else if (audio.ctx) audio.init(); });
 function prepare(back) { const again = () => prepare(back); ui.prepare(sv, stageOf(sv.lvl), { back, save,
-    switchBoss() {
-      if (mode === 'title') title();
-      else {
-        drill = null;
-        C.cine = null;
-        startSim();
-        resetWorld();
-        wings(true);
-        PA.snapToRest(sim.p);
-      }
-    }, sfx: () => audio.play('ui'), fight: () => { drill = null; fight(false, true); }, practice: () => ui.practice(sv, (id, speed) => { drill = { id, speed }; fight(false); }, again, drill), edit: () => editor(again), look: () => { if (mode === 'title') { P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = false; } } }); }
-function editor(back) { const pm = mode; mode = 'edit'; ui.screen(''); hudOn(true); stage.classList.add('edit'); setKeys(false); for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; ui.bossE.style.opacity = .25; ui.pick('light'); ui.editBar(d => { const id = ui.sel, [r, b, s] = ui.lay(id), n = clamp(s + d, 38, 130); sv.lay[id] = [r, b, n]; ui.place(id); save(); }, () => { sv.lay = {}; ui.placeAll(); save(); }, () => { mode = pm; stage.classList.remove('edit'); hudOn(false); ui.bossE.style.opacity = 1; $('#ebar').remove(); ui.pick(null); audio.play('ui'); back(); }); }
-function title() { drill = null; any = null; C.cine = null; ui.hush(); mode = 'title'; startSim(); resetWorld(); wings(false); hudOn(false); PA.over = 'still'; sim.p.x = -4.3; sim.p.z = -1.6; sim.p.yaw = 2.5; P.root.scale.setScalar(.62); W.skyM.uniforms.uDim.value = .9; W.wide = 1; ui.title(sv); const bind = () => { ui.tap('#go', () => { audio.play('ui'); begin(); }); ui.tap('#prep', () => { audio.play('ui'); prepare(() => { ui.title(sv); bind(); }); }); ui.tap('#book', () => { audio.play('ui'); ui.book(sv, () => { ui.title(sv); bind(); }); }); ui.tap('#how', () => ui.how(() => { ui.title(sv); bind(); }, keys)); }; bind(); S.black = 1; S.blackTo = 0; play(1e9, t => shot(-1.9 + Math.sin(t * .15) * .3, 1.15, 13.2, -1.9, 4.35, -2, 41)); }
+    switchBoss: selectBoss, sfx: () => audio.play('ui'), fight: () => { drill = null; fight(false, true); }, practice: () => ui.practice(sv, (id, speed) => { drill = { id, speed }; fight(false); }, again, drill), edit: () => editor(again), look: () => { if (mode === 'title') { P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = false; } } }); }
+function editor(back) { const pm = mode; mode = 'edit'; ui.screen(''); hudOn(true); stage.classList.add('edit'); setKeys(false); for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; ui.bossE.style.opacity = .25; ui.pick('light'); ui.editBar(d => { const id = ui.sel, [r, b, s] = ui.lay(id), n = clamp(s + d, 38, 130); sv.lay[id] = [r, b, n]; ui.place(id); save(); }, () => { edit = null; sv.lay = {}; ui.pick('light'); ui.placeAll(); save(); audio.play('ui'); }, () => { mode = pm; stage.classList.remove('edit'); hudOn(false); ui.bossE.style.opacity = 1; $('#ebar').remove(); ui.pick(null); audio.play('ui'); back(); }); }
+// Both menus use the same selection, rig cache and save path. Leave a
+// results card's original encounter and earned records intact on Back.
+function selectBoss(id, direction = 0) {
+  if (id === sv.selectedBoss) return;
+  sv.selectedBoss = id;
+  save();
+  drill = null;
+  startSim();
+  resetWorld();
+  if (mode === 'title') {
+    stagePortrait();
+    if ($('#go')) {
+      ui.portrait(sv, direction);
+      S.black = direction ? .48 : 0;
+    }
+  } else {
+    C.cine = null;
+    wings(true);
+    PA.snapToRest(sim.p);
+  }
+  audio.play('showcase');
+}
+function stagePortrait() {
+  wings(false);
+  PA.over = 'still';
+  Object.assign(sim.p, { x: -4.3, z: -1.6, yaw: 2.5 });
+  P.root.scale.setScalar(.62);
+  W.skyM.uniforms.uDim.value = .9;
+  W.wide = 1;
+  // Frame each silhouette in the right half at any landscape aspect.
+  let previous = 0;
+  play(1e9, t => {
+    const drift = sv.reduced ? 0 : Math.sin(t * .24);
+    const offset = (.225 + carousel.offset(t - previous)) * cam.aspect;
+    previous = t;
+    if (sim.duel) shot(-2.3 + drift * .28, 1.65, 6.7, -offset * 7, 2.95, -2.2, 42);
+    else shot(-1.9 + drift * .36, 1.15, 13.2, -offset * 11.6, 4.35, -2, 41);
+  });
+}
+function home() {
+  ui.title(sv);
+  ui.tap('[data-step]', b => carousel.step(+b.dataset.step));
+  ui.tap('#go', () => { audio.play('ui'); begin(); });
+  ui.tap('#prep', () => { audio.play('ui'); prepare(home); });
+  ui.tap('#book', () => { audio.play('ui'); ui.book(sv, home); });
+  ui.tap('#how', () => ui.how(home, keys));
+}
+function title() {
+  drill = any = C.cine = null;
+  mode = 'title';
+  startSim();
+  resetWorld();
+  hudOn(false);
+  stagePortrait();
+  home();
+  S.black = 1;
+  S.blackTo = 0;
+}
 
 // ---------- Falling Star: five cuts, a held breath, then the hunter falls through it ----------
 const sA = V(), sB = V(), sC0 = V();

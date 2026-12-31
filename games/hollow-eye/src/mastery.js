@@ -50,6 +50,23 @@ export function recordsFor(sv) {
   return sv.selectedBoss === BLADE ? sv.bladeBests : sv.aspectBests;
 }
 
+// A best grade and a fastest clear may come from different kits or tiers.
+export function bossRecord(sv) {
+  const eye = sv.selectedBoss !== BLADE;
+  let grade = eye ? bestGrade('', sv.bestGrade) : '';
+  let time = eye && sv.best || Infinity;
+  for (const tiers of Object.values(recordsFor(sv))) {
+    for (const r of Object.values(tiers || {})) {
+      grade = bestGrade(grade, r?.grade);
+      if (r?.time > 0) time = Math.min(time, r.time);
+    }
+  }
+  if (eye) for (const tuple of Object.values(sv.bests)) {
+    if (tuple?.[0] > 0) time = Math.min(time, tuple[0]);
+  }
+  return { grade: grade || '—', time: Number.isFinite(time) ? time + 's' : '—' };
+}
+
 export function recordClear(sv, time, rank) {
   const records = recordsFor(sv)[sv.selectedAspect] ??= {};
   const old = records[sv.tier] || {};

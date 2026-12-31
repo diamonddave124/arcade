@@ -177,6 +177,10 @@ export class Audio {
       case 'type': T('square', p ? 90 : 210, p ? 80 : 190, .045, .001, .03); break;
       case 'win': for (const [i, f] of [220, 277, 330, 440, 554].entries()) T('triangle', f, f, .16, .5, 3.2, { at: i * .16, rev: 1 }); break;
       case 'dead': for (const f of [110, 116.5, 164.8]) T('sawtooth', f, f * .7, .13, .3, 2.2, { rev: 1 }); T('sine', 62, 26, .9, .02, 1.6); break;
+      case 'showcase':
+        T('triangle', 370, 84, .085, .002, .08);
+        T('sine', this.duel ? 1860 : 1180, this.duel ? 2240 : 910, .075, .002, .115);
+        break;
       case 'ui': T('sine', 1250, 1700, .13, .002, .07); break;
       case 'linkTick': T('sine', 1450, 820, .085, .002, .045); break;
       case 'tick': T('square', 1800, 1800, .03, .001, .02); break;
