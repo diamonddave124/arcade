@@ -16,7 +16,7 @@ with sync_playwright() as pw:
                content_type='application/manifest+json'))
     page.add_init_script("""window.__manual=1;
       Object.defineProperty(navigator,'standalone',{value:true});
-      Object.defineProperties(screen,{width:{value:390},height:{value:844}});
+      Object.defineProperties(screen,{width:{value:390,configurable:true},height:{value:844,configurable:true}});
       localStorage.setItem('hollow-eye-1',JSON.stringify({lvl:4,best:91,bestRank:'A',wins:1,
         selectedBoss:'veiled-blade',selectedAspect:'breaker',weapon:'hammer',sound:false,
         bladeBests:{weaver:{0:{time:73,grade:'S',splits:[{time:19,hits:1}]}}},
@@ -104,8 +104,29 @@ with sync_playwright() as pw:
       target('heavy',true);
       check(s.b.state==='stagger','posture');
       press('heavy');
+      const retry=step=>{
+        until(()=>G.trial?.beat==='rest','missed contact '+step,190);
+        check(!G.trial.passed && $('#lesson b').textContent==='MISSED — AGAIN','retry cue');
+        target(step===6?'s3':'s1');
+        check(G.trial.step===step && s.p.surge===(step===6?5:3) && !s.p.od,'retry reset');
+      };
       const finish=(id,miss=false)=>{
-        target('s1'); press('s1');
+        if(miss) {
+          for(const step of [4,5]) {
+            target('s1');
+            s.p.z=15; // Beyond Charge range
+            press('s1');
+            check(G.trial.beat==='cast','starter committed');
+            retry(step);
+            press('s1');
+          }
+          target('heavy',true);
+          s.p.z=15;
+          press('heavy');
+          retry(5);
+        } else {
+          target('s1'); press('s1');
+        }
         const follow=id==='weaver'?'light':'heavy';
         if(miss) {
           target('s1'); press('s1'); target(follow,true);
@@ -123,14 +144,24 @@ with sync_playwright() as pw:
           until(()=>G.trial.beat==='rest','link contact');
           check(G.trial.passed && s.s.links===1,'exclusive link');
         }
-        target('s3');
-        check(s.p.surge===5 && G.trial.step===6,'finisher ready');
-        press('s3');
-        const starter=id==='weaver'?'s1':'s2';
-        target(starter); press(starter);
-        target(follow,true); press(follow);
-        until(()=>s.signature,'signature');
-        check(s.s.fins===1 && s.signature.name===s.kit.fin.name,'signature type');
+        const signature=()=>{
+          target('s3');
+          check(s.p.surge===5 && G.trial.step===6,'finisher ready');
+          press('s3');
+          const starter=id==='weaver'?'s1':'s2';
+          target(starter); press(starter);
+          target(follow,true); press(follow);
+          until(()=>s.signature,'signature');
+          check(s.s.fins===1 && s.signature.name===s.kit.fin.name,'signature type');
+        };
+        if(miss || id==='warden') {
+          signature();
+          const time=G.trial.remaining;
+          s.delayed.length=0; // Animation continues without the final contact.
+          retry(6);
+          if(G.trial.short) check(G.trial.remaining<time-1,'drill clock stopped');
+        }
+        signature();
         const hp=s.b.hp; tick(12); G.draw();
         until(()=>G.trial?.beat==='rest','last strike');
         check(s.b.hp<hp,'signature damage');
@@ -177,6 +208,32 @@ with sync_playwright() as pw:
         'WebGL '+JSON.stringify(resources));
       return {full:true,drills:6,resources};
     }""")
+    for width, height, inset in [(568, 320, 0), (852, 393, 59)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        page.evaluate("""([w,h,inset]) => {
+          const G=__g, $=q=>document.querySelector(q);
+          Object.defineProperties(screen,{width:{value:h},height:{value:w}});
+          Object.defineProperty(visualViewport,'offsetTop',{value:0});
+          for(const [edge,n] of Object.entries({left:inset,right:inset,bottom:inset?21:0}))
+            $('#stage').style.setProperty('--safe-'+edge,n+'px');
+          G.title(); G.layout();
+          const box=q=>$(q).getBoundingClientRect();
+          for(const short of [false,true]){
+            $('#prep').click();
+            const footer=box('.loadout footer');
+            $(short?'#tryAspect':'#tutorial').click();
+            G.tick(1/60);
+            for(const cue of ['PARRY THE WHITE FLASH','WARD · COUNTER STANCE','CHAIN NOW · LINK WINDOW']){
+              G.ui.trialCue(cue,null);
+              const r=box('#lesson');
+              if(!r.width || r.right>box('#leaveTrial').left || r.left<box('.hp').right ||
+                 r.bottom>Math.min(footer.top,box('#boss').top,box('#btns').top) ||
+                 $('#lesson').scrollWidth>$('#lesson').clientWidth+1)
+                throw Error(w+' '+cue+' '+JSON.stringify(r));
+            }
+            $('#leaveTrial').click();
+          }
+        }""", [width, height, inset])
     assert not errors, errors
     print(result)
     browser.close()

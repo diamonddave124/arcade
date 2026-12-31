@@ -47,6 +47,8 @@ export class CombatTrial {
 
   prompt(beat, cue, target = null, rate = 1) {
     this.beat = beat;
+    // Bound only committed actions, never the player's time to choose a move.
+    this.contactLeft = beat === 'signature' ? 3 : beat === 'cast' || beat === 'contact' ? 2.4 : Infinity;
     this.target = target;
     this.rate = this.live ? 1 : rate;
     this.ui.trialCue(cue, target, beat === 'link');
@@ -89,6 +91,8 @@ export class CombatTrial {
       else this.prompt('link', 'CHAIN NOW · LINK WINDOW', s.aspect === 'weaver' ? 'light' : 'heavy', .22);
     } else if (beat === 'link' && name === 'combo' && data.move && data.from === this.from) {
       this.prompt('contact', data.move.name.toUpperCase());
+    } else if (beat === 'contact' && name === 'whiff') {
+      this.breathe(false);
     } else if (beat === 'contact' && name === 'comboHit' && data.move && data.from === this.from) {
       if (step === 5) this.breathe(true, data.move.name.toUpperCase());
       else this.prompt('signature', s.kit.fin.name.toUpperCase());
@@ -114,12 +118,18 @@ export class CombatTrial {
     } else if (this.beat === 'ignite' && s.canCancel()) {
       const blink = s.aspect === 'weaver';
       this.prompt('starter', 'CAST ' + (blink ? s.kit.skills.rift : s.kit.skills.crescent), blink ? 's1' : 's2');
+    } else if (this.beat === 'cast' || this.beat === 'contact') {
+      // A travelling Lance can still connect after the caster recovers.
+      if (p.state === 'free' && !s.lance) this.breathe(false);
+    } else if (this.beat === 'signature') {
+      const fin = s.signature;
+      if (!fin || s.time - fin.start > fin.duration) this.breathe(false);
     } else if (this.beat === 'link') {
       const left = s.linkTime(this.target);
       if (left <= 0) this.breathe(false);
       else this.ui.trialRing(left / PLAYER.web.window);
     }
-    if (this.step === 6 && !['power','rest','signature'].includes(this.beat) && p.od <= 0) this.breathe(false);
+    if (this.step === 6 && !['power','rest'].includes(this.beat) && p.od <= 0) this.breathe(false);
   }
 
   breathe(ok, cue) {
@@ -130,11 +140,13 @@ export class CombatTrial {
 
   // Real seconds for feedback and the drill clock, simulation seconds for attacks.
   frame(dt) {
-    if (this.short && !(this.step === 6 && (this.beat === 'signature' || (this.beat === 'rest' && this.passed)))) {
+    if (this.short && !(this.step === 6 && this.beat === 'rest' && this.passed)) {
       this.remaining -= dt;
       this.ui.trialClock(Math.max(0, Math.ceil(this.remaining)));
       if (this.remaining <= 0) return 'timeout';
     }
+    this.contactLeft -= dt;
+    if (this.contactLeft <= 0) this.breathe(false);
     this.timeScale += (this.rate - this.timeScale) * (1 - Math.exp(-22 * dt));
     if (this.beat !== 'rest') return;
     this.rest -= dt;

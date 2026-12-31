@@ -310,10 +310,10 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .loadout footer .b.s,.book #tryAspect{padding-inline:calc(9*var(--u));white-space:nowrap}
 .loadout footer{gap:calc(7*var(--u))}
 .loadout #fg{min-width:calc(105*var(--u));padding-inline:calc(12*var(--u))}
-#lesson{position:absolute;top:calc(var(--st) + 8*var(--u));left:50%;transform:translateX(-50%);pointer-events:none;text-align:center;white-space:nowrap;padding:calc(5*var(--u)) calc(22*var(--u));background:linear-gradient(90deg,transparent,#08070ae6 14%,#08070ae6 86%,transparent);text-shadow:0 1px 4px #000}
+#lesson{position:absolute;top:calc(var(--st) + 8*var(--u));left:max(34%,calc(var(--sl) + 294*var(--u)));right:max(24%,calc(var(--right) + 100px));pointer-events:none;text-align:center;padding:calc(5*var(--u)) 6px;line-height:1.05;background:linear-gradient(90deg,transparent,#08070ae6 14%,#08070ae6 86%,transparent);text-shadow:0 1px 4px #000}
 #lesson::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:linear-gradient(90deg,transparent,#ffd599,transparent)}
 #lesson div{font:700 max(11px,calc(13*var(--u))) var(--cond);letter-spacing:.14em;color:#ffd599}
-#lesson b{font-size:max(14px,calc(19*var(--u)));color:#fff8e6}
+#lesson b{font-size:max(12px,calc(17*var(--u)));color:#fff8e6}
 #leaveTrial{position:absolute;right:calc(var(--right) + 10*var(--u));top:calc(var(--st) + 8*var(--u));min-width:64px}
 .training #pause,.training #brk,.training #hint,.training #lkt,.training #link small,.training #link b::after,.training #stick{display:none}
 .keys .training #btns{display:block}
