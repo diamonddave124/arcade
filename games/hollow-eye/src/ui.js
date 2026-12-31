@@ -6,16 +6,45 @@ import { PLAYER as P, LEVEL, TRIALS, BOSS, WEAPONS, TIERS, STYLE } from './data.
 const MK = { burn: 'M12 2c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 2-4 3-7 2 1 2 3 2 5 2-3 2-7 1-11z', crack: 'M4 4h16v9l-8 8-8-8zM13 4l-3 6 4 2-3 7', echo: 'M7 21C5 14 8 8 12 3M13 21c-2-6 0-11 5-15M4 12l3 1M17 15l3 1', slow: 'M6 3h12M6 21h12M7 3c0 5 4 6 5 9-1 3-5 4-5 9M17 3c0 5-4 6-5 9 1 3 5 4 5 9' };
 const $ = s => document.querySelector(s); export { $ };
 const ARCADE = '<a id="arcade" href="../../">Arcade</a>';
-const I = { light: 'M5 19 16 8M14 6l4 4M19 3l2 2-5 5-3-3 5-5zM4 15l5 5', heavy: 'M12 2v12M8 4l4-3 4 3v9l-4 4-4-4zM6 17h12M12 17v5', dodge: 'M3 8h9a4 4 0 1 0-4-4M3 13h15a3.5 3.5 0 1 1-3.5 3.5M3 18h6', guard: 'M12 2.5 20 6v6c0 5-3.5 8-8 9.8C7.500 20 4 17 4 12V6z', s1: 'M3 21 21 3M8 21 21 8M3 14 14 3', s2: 'M4 5c9 0 15 6 15 15-3-7-7-11-15-15z', s3: 'M13 2 5 13h6l-1 9 9-12h-6z', heal: 'M10 2h4M10.500 2v6L6 15a5 5 0 0 0 4.500 7h3A5 5 0 0 0 18 15l-4.500-7V2M7 15h10' };
+const glyphs = {
+  warden: [
+    'M7 5l7-3 7 3v6q0 6-7 10-6-4-7-9M2 9h10M1 13h8M14 6v9',
+    'M2 19Q6 5 22 3 9 10 2 19ZM13 12l7 7m-6 1 7-7',
+    'M12 1v3m0 16v3M1 12h3m16 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M12 5l5 7-5 7-5-7z'
+  ],
+  breaker: [
+    'M2 8h8l-4 5h6l-4 8L22 9l-8 1 3-7z',
+    'M2 20l5-12 3 7 4-13 2 12 6-5-3 11M5 20h14',
+    'M12 22C2 21 2 12 6 8l2 5Q13 9 11 2q8 4 6 12l4-5q2 11-9 13zM12 22l-2-4 3-4 2 5z'
+  ],
+  weaver: [
+    'M3 21 21 3M8 21 21 8M3 14 14 3',
+    'M2 8q10 0 14 14Q9 13 2 8ZM7 2q11 0 15 14Q14 7 7 2Z',
+    'M13 2 5 13h6l-1 9 9-12h-6z'
+  ]
+};
+const I = { light: 'M5 19 16 8M14 6l4 4M19 3l2 2-5 5-3-3 5-5zM4 15l5 5', heavy: 'M12 2v12M8 4l4-3 4 3v9l-4 4-4-4zM6 17h12M12 17v5', dodge: 'M3 8h9a4 4 0 1 0-4-4M3 13h15a3.5 3.5 0 1 1-3.5 3.5M3 18h6', guard: 'M12 2.5 20 6v6c0 5-3.5 8-8 9.8C7.500 20 4 17 4 12V6z', heal: 'M10 2h4M10.500 2v6L6 15a5 5 0 0 0 4.500 7h3A5 5 0 0 0 18 15l-4.500-7V2M7 15h10' };
 export class UI {
-  constructor(app) { this.app = app; const w = $('#btns'); for (const [id, lb] of controls) { const e = document.createElement('button'); e.dataset.b = id; e.setAttribute('aria-label', lb); e.innerHTML = `<svg viewBox="0 0 24 24"><path d="${I[id]}"/></svg><small>${lb}</small>`; if (/^s\d/.test(id)) e.className = 'sk' + (id === 's3' ? ' od' : ''); w.appendChild(e); this[id] = e; } this.dots = $('#dots'); $('.bar.st s').style.left = P.reserve / P.stamina * 100 + '%'; this.stE = $('#style');
+  constructor(app) { this.app = app; const w = $('#btns'); for (const [id, lb] of controls) { const e = document.createElement('button'); e.dataset.b = id; e.setAttribute('aria-label', lb); e.innerHTML = `<svg viewBox="0 0 24 24"><path d="${I[id] || ''}"/></svg><small>${lb}</small>`; if (/^s\d/.test(id)) e.className = 'sk' + (id === 's3' ? ' od' : ''); w.appendChild(e); this[id] = e; } this.dots = $('#dots'); $('.bar.st s').style.left = P.reserve / P.stamina * 100 + '%'; this.stE = $('#style');
     { const e = document.createElement('div'); e.id = 'marks'; e.innerHTML = Object.keys(MK).map(k => `<i data-m="${k}"><svg viewBox="0 0 24 24"><path d="${MK[k]}"/></svg></i>`).join(''); $('#boss').appendChild(e); this.mk = Object.fromEntries([...e.children].map(x => [x.dataset.m, x])); }
+    this.setSkills(app.sv.selectedAspect);
     this.chain = $('#chain');
     this.target = document.createElement('div');
     this.target.id = 'punishTarget';
     this.target.innerHTML = `<svg viewBox="0 0 24 24"><path d="${I.heavy}"/></svg>`;
     $('#hud').prepend(this.target);
     this.healN = this.heal.querySelector('small'); const p = $('#pips'); for (let i = 0; i < 5; i++) p.innerHTML += '<s><i></i></s>'; this.pip = [...p.querySelectorAll('i')]; this.pips = p; this.hp = $('.hp .fill'); this.hpc = $('.hp .chip'); this.st = $('.st .fill'); this.bf = $('.bbar .fill'); this.bc = $('.bbar .chip'); this.sf = $('.sbar .fill'); this.bossE = $('#boss'); this.cueE = $('#cue'); this.hint = $('#hint'); this.last = {}; this.chipP = 1; this.chipB = 1; this.holdP = 0; this.holdB = 0; this.pv = 1; this.bv = 1; }
+  setSkills(aspect) {
+    const { skills, accent } = ASPECTS[aspect];
+    this.labels = { ...SAYS, ...skills };
+    ['rift', 'crescent', 'overdrive'].forEach((role, i) => {
+      const button = this['s' + (i + 1)], name = skills[role];
+      button.setAttribute('aria-label', name);
+      button.style.setProperty('--skill', accent);
+      button.querySelector('path').setAttribute('d', glyphs[aspect][i]);
+      button.querySelector('small').textContent = name.toUpperCase().replace(' ', '\n');
+    });
+  }
   placeAll(frame = this.frame) {
     this.frame = frame;
     const saved = readControls(this.app.sv.lay, frame.width);
@@ -95,6 +124,7 @@ export class UI {
     this.pick('light');
   }
   prepare(sv, stage, on) {
+    this.setSkills(sv.selectedAspect);
     const selected = ASPECTS[sv.selectedAspect], records = recordsFor(sv);
     const next = [4, 7, 10][stage];
     const card = (key, id, active, name, text, lock = false, color = '') =>
@@ -117,7 +147,7 @@ export class UI {
       ${row('Weapon', Object.entries(WEAPONS).map(([id, w]) => card('w', id, sv.weapon === id, w.name, weapons[id])))}
       ${row('Aspect', Object.entries(ASPECTS).map(([id, k]) =>
         card('aspect', id, k === selected, k.name, k.passive.split(' · ')[1], false, k.accent)))}
-      <div class="kit"><span style="color:${selected.accent}">${selected.finishers.map(to => FINISHERS[to][1]).join(' · ')} · ${selected.special === 'star' ? 'Falling Star' : 'Shatter'}</span>
+      <div class="kit"><span><strong style="color:${selected.accent}">1 ${selected.skills.rift} · 2 ${selected.skills.crescent} · 5 ${selected.skills.overdrive}</strong><br>${selected.finishers.map(to => FINISHERS[to][1]).join(' · ')} · ${selected.special === 'star' ? 'Falling Star' : 'Shatter'}</span>
         ${sv.looks.length > 1 ? `<span class="lk">${WINGS[sv.look][0]} wings ${sv.looks.map(l => `<button class="sw${sv.look === l ? ' on' : ''}" data-l="${l}" aria-pressed="${sv.look === l}" aria-label="${WINGS[l][0]} wings"><i style="background:${WINGS[l][1]}"></i></button>`).join('')}</span>` :
         `<span>Level ${sv.lvl}${next ? ' · New look at ' + next : ' · Full power'}</span>`}</div>
       <footer><button class="b s" id="bk">Back</button><button class="b s" id="pr">Practice</button>
@@ -265,16 +295,16 @@ export class UI {
     ], {duration: 240, easing: 'ease-out'});
   }
   found(sv) { return BOOK.reduce((a, _, i) => a + pageOf(i).has(sv.book), 0); }
-  // six pages, one for each button a combo can end with and one for finishers
   book(sv, back, at = 0) {
+    const label = text => text.replace(/\b(Rift|Crescent|Overdrive)\b/g, role => this.labels[role.toLowerCase()]);
     const badges = key => Object.values(ASPECTS).filter(k => owns(k, key))
       .map(k => `<i style="color:${k.accent}">${k.name}</i>`).join(' ');
     const g = BOOK[at], pg = pageOf(at), n = pg.has(sv.book), all = pg.keys.length, W = WINGS[g.wings][0];
-    this.screen(`<div class="veil"><div class="book panel"><nav>${BOOK.map((b, i) => `<button data-p="${i}" aria-pressed="${i === at}" class="${i === at ? 'on' : ''}">${b.tab}<small>${pageOf(i).has(sv.book)}/${pageOf(i).keys.length}</small></button>`).join('')}</nav><p class="does">${g.to === 'fin' ? 'The biggest moves you have. They leave you open, so pick your moment' : `Ending a combo with <b>${g.tab}</b> ${DOES[g.to]}`}</p><div class="rows${g.to === 'fin' ? ' f' : ''}">${g.rows.map(r => `<span class="owners">${badges(r.slots[0][0])}</span><span>${r.from}${g.to === 'fin' ? '' : ' then'}</span>${[0, 1, 2].slice(0, g.to === 'fin' ? 1 : 3).map(i => { const s = r.slots[i], v = s && sv.book[s[0]]; return s ? `<b class="${v ? v > 1 ? 'gold' : '' : 'no'}">${v ? s[1] : '?'}</b>` : '<b></b>'; }).join('')}`).join('')}</div><footer><span>${n === all ? `Page complete. ${W} wings are yours` : `Fill this page to earn ${W} wings`}<br><i>Gold names were landed right after a parry or perfect dodge</i></span><button class="b p" id="bk">Back</button></footer></div></div>`);
+    this.screen(`<div class="veil"><div class="book panel"><nav>${BOOK.map((b, i) => `<button data-p="${i}" aria-pressed="${i === at}" class="${i === at ? 'on' : ''}">${label(b.tab)}<small>${pageOf(i).has(sv.book)}/${pageOf(i).keys.length}</small></button>`).join('')}</nav><p class="does">${g.to === 'fin' ? 'The biggest moves you have. They leave you open, so pick your moment' : `Ending a combo with <b>${label(g.tab)}</b> ${DOES[g.to]}`}</p><div class="rows${g.to === 'fin' ? ' f' : ''}">${g.rows.map(r => `<span class="owners">${badges(r.slots[0][0])}</span><span>${label(r.from)}${g.to === 'fin' ? '' : ' then'}</span>${[0, 1, 2].slice(0, g.to === 'fin' ? 1 : 3).map(i => { const s = r.slots[i], v = s && sv.book[s[0]]; return s ? `<b class="${v ? v > 1 ? 'gold' : '' : 'no'}">${v ? s[1] : '?'}</b>` : '<b></b>'; }).join('')}`).join('')}</div><footer><span>${n === all ? `Page complete. ${W} wings are yours` : `Fill this page to earn ${W} wings`}<br><i>Gold names were landed right after a parry or perfect dodge</i></span><button class="b p" id="bk">Back</button></footer></div></div>`);
     this.tap('[data-p]', b => { this.app.audio.play('ui'); this.book(sv, back, +b.dataset.p); }); this.tap('#bk', back);
   }
-  how(back, keys) { const k = (a, b) => keys ? b : a; this.screen(`<div class="veil"><div class="menu"><div class="how"><b>White flash</b><span>Tap ${k('Parry', 'F')} when it flashes, then hit back for double damage</span><b>Red flash</b><span>${k('Dodge', 'Space')}. Red attacks cannot be blocked</span><b>He gets stuck or dazed</b><span>Tap Heavy at the gold target</span><b>${k('Attack', 'Left click or J')}</b><span>Dodge or parry after the swing lands</span><b>${k('Heavy', 'Right click or K')}</b><span>Tap to stagger. Hits harder during a punish</span><b>${k('Rift, Crescent, Overdrive', '1, 2, 3')}</b><span>Cost 1, 2 and 5 Surge. Fighting well fills it</span><b>Break him</b><span>Appears when he is staggered. One huge finisher</span><b>${k('Heal', 'R')}</b><span>Three flasks. Drink when he is far away</span></div><button class="b s" id="cb">Combos</button><button class="b p" id="bk">Got it</button></div></div>`); this.tap('#bk', back); this.tap('#cb', () => this.combos(back, keys)); }
-  combos(back, keys) { const k = (a, b) => keys ? b : a; this.screen(`<div class="veil"><div class="menu"><div class="how"><b>Link within one second</b><span>Use a pair listed for your Aspect in the Combo book</span><b>Three different combos</b><span>At two diamonds, use a new pair ending in ${ASPECTS[this.app.sv.selectedAspect].finishers.map(x => SAYS[x]).join(" or ")}</span><b>Your last button matters most</b><span>Attack burns him. Heavy cracks his armor. Rift repeats your hits.<br>Crescent slows his next swing.</span><b>Press right as a hit lands</b><span>Brighter and stronger. Needs a clean press, not mashing</span><b>After a parry or perfect dodge</b><span>White gold, the strongest version of a combo</span><b>Finishers leave you open</b><span>Use them during a punish</span><b>Also try</b><span>${ASPECTS[this.app.sv.selectedAspect].special === "star" ? "Attack x3 then Rift" : "Crescent then Heavy"}</span></div><button class="b s" id="hb">Basics</button><button class="b p" id="bk">Got it</button></div></div>`); this.tap('#bk', back); this.tap('#hb', () => this.how(back, keys)); }
+  how(back, keys) { const k = (a, b) => keys ? b : a; this.screen(`<div class="veil"><div class="menu"><div class="how"><b>White flash</b><span>Tap ${k('Parry', 'F')} when it flashes, then hit back for double damage</span><b>Red flash</b><span>${k('Dodge', 'Space')}. Red attacks cannot be blocked</span><b>He gets stuck or dazed</b><span>Tap Heavy at the gold target</span><b>${k('Attack', 'Left click or J')}</b><span>Dodge or parry after the swing lands</span><b>${k('Heavy', 'Right click or K')}</b><span>Tap to stagger. Hits harder during a punish</span><b>${k(Object.values(ASPECTS[this.app.sv.selectedAspect].skills).join(', '), '1, 2, 3')}</b><span>Cost 1, 2 and 5 Surge. Fighting well fills it</span><b>Break him</b><span>Appears when he is staggered. One huge finisher</span><b>${k('Heal', 'R')}</b><span>Three flasks. Drink when he is far away</span></div><button class="b s" id="cb">Combos</button><button class="b p" id="bk">Got it</button></div></div>`); this.tap('#bk', back); this.tap('#cb', () => this.combos(back, keys)); }
+  combos(back, keys) { const k = (a, b) => keys ? b : a; this.screen(`<div class="veil"><div class="menu"><div class="how"><b>Link within one second</b><span>Use a pair listed for your Aspect in the Combo book</span><b>Three different combos</b><span>At two diamonds, use a new pair ending in ${ASPECTS[this.app.sv.selectedAspect].finishers.map(x => this.labels[x]).join(" or ")}</span><b>Your last button matters most</b><span>Attack burns him. Heavy cracks his armor. ${this.labels.rift} repeats your hits.<br>${this.labels.crescent} slows his next swing.</span><b>Press right as a hit lands</b><span>Brighter and stronger. Needs a clean press, not mashing</span><b>After a parry or perfect dodge</b><span>White gold, the strongest version of a combo</span><b>Finishers leave you open</b><span>Use them during a punish</span><b>Also try</b><span>${ASPECTS[this.app.sv.selectedAspect].special === "star" ? "Attack x3 then " + this.labels.rift : this.labels.crescent + " then Heavy"}</span></div><button class="b s" id="hb">Basics</button><button class="b p" id="bk">Got it</button></div></div>`); this.tap('#bk', back); this.tap('#hb', () => this.how(back, keys)); }
   pauseMenu(sv, on) {
     this.screen(`${ARCADE}<div class="veil"><div class="paused panel">
       <h2>Paused</h2><p>${encounter(sv.selectedBoss).name} · ${on.drill ? 'Practice' : TIERS[sv.tier].name}</p>

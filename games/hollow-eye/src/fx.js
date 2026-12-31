@@ -19,9 +19,51 @@ export function makeFx(scene) {
   const arcG = (r0, r1, a) => { const n = 26, p = [], u = [], ix = []; for (let i = 0; i <= n; i++) { const k = i / n, t = -a / 2 + a * k, w = Math.sin(Math.PI * k), ri = r1 - (r1 - r0) * w; p.push(Math.cos(t) * ri, 0, Math.sin(t) * ri, Math.cos(t) * r1, 0, Math.sin(t) * r1); u.push(k, 0, k, 1); if (i < n) { const b = i * 2; ix.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setIndex(ix); return g; };
   const aG = arcG(1.05, 2.5, 3.6); const slash = pool(8, () => new Mesh(aG, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { k: { value: 0 }, c: { value: new THREE.Color() }, h: { value: new THREE.Color() }, d: { value: 1 } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 v;uniform float k,d;uniform vec3 c,h;${NOISE} void main(){float x=d>0.?v.x:1.-v.x;float hd=k*2.1;float a=step(x,hd)*smoothstep(hd-1.15,hd-.1,x);a*=smoothstep(0.,.25,v.y);a*=step(vn(vec2(x*26.,v.y*5.))*.75+(1.-v.y)*.3,a*1.25);if(a<.06)discard;vec3 q=mix(c,h,smoothstep(.55,.95,v.y)*smoothstep(.3,.8,a));gl_FragColor=vec4(q,min(1.,a*1.5));}` })));
   F.slash = (x, y, z, yaw, tilt, dir, o = {}) => { const m = slash(); m.position.set(x, y, z); m.rotation.set(0, 0, 0); m.rotation.order = 'YXZ'; m.rotation.y = yaw - Math.PI / 2; m.rotation.x = tilt; m.rotation.z = o.pitch || 0; const s = o.size || 1; m.scale.set(s, s, s); const u = m.material.uniforms; u.c.value.set(o.c ?? 0xff7a1e).multiplyScalar(o.hot ?? 1.3); u.h.value.set(o.h ?? 0xfff0c0).multiplyScalar(1.7); u.d.value = dir; run(m, o.life || .26, k => { u.k.value = k * .5 + outC(k) * .5; m.scale.setScalar(s * (1 + k * .12)); }); };
-  // ---- crescent projectile
-  const cres = pool(3, () => { const m = new Mesh(arcG(1.4, 2.6, 2.7), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.5, .4), transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false })); return m; });
-  F.crescent = (x, z, yaw, d, blue, tilt = 0) => { const m = cres(); m.material.color.setRGB(...(blue ? [.5, 1.3, 2.3] : [2.1, 1.05, .3])); m.rotation.order = 'YXZ'; m.rotation.set(.25 + tilt, yaw - Math.PI / 2, tilt ? .5 : 0); run(m, d + .22, (k, t) => { const q = 21 * t; m.position.set(x + Math.sin(yaw) * q, 1.5, z + Math.cos(yaw) * q); m.scale.setScalar(1 + k * .7); m.material.opacity = t > d ? clamp(1 - (t - d) / (tilt ? .05 : .16)) : 1; for (let i = 0; i < (tilt ? 0 : 1); i++) F.p(m.position.x + rr(-1.6, 1.6), 1.2 + rr(-.6, .9), m.position.z + rr(-1.6, 1.6), 0, rr(0, 1), 0, rr(.05, .18), blue ? 0x8fdcff : 0xffa63a, .4, { hot: 1.6, g: 0 }); }); };
+  // Both tides share a mesh shape and resolve as one combat hit.
+  const waveG = arcG(1.4, 2.6, 2.7);
+  const waveMesh = geometry => new Mesh(geometry, new THREE.MeshBasicMaterial({
+    transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false
+  }));
+  const cres = pool(4, () => waveMesh(waveG));
+  // One jagged strip for both the travelling fissure and embedded shards.
+  const teeth = [];
+  for (let i = 0; i < 12; i++) {
+    const z = i / 12, x = i % 2 ? .12 : -.12;
+    teeth.push(-.21, 0, z, .21, 0, z, x, .05, z + .15,
+      -.16, 0, z, .16, 0, z, x * 3, .5 + i % 3 * .3, z + .1);
+  }
+  const emberG = new THREE.BufferGeometry();
+  emberG.setAttribute('position', new THREE.Float32BufferAttribute(teeth, 3));
+  const fissure = pool(2, () => waveMesh(emberG));
+  F.wave = ({ x, z, yaw, d, speed }, aspect, kit) => {
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    if (aspect === 'breaker') {
+      const m = fissure();
+      m.position.set(x, .07, z);
+      m.rotation.y = yaw;
+      m.material.color.set(kit.ink).multiplyScalar(2.4);
+      run(m, d + .3, (k, t) => {
+        const q = Math.min(t, d) * speed;
+        m.scale.set(1, 1 - k, q);
+        m.material.opacity = Math.min(1, (1 - k) * 3);
+        F.p(x + dx*q, .3, z + dz*q, rr(-1,1), 3, rr(-1,1), .16, kit.hot, .28);
+      });
+      return;
+    }
+    const twin = aspect === 'weaver';
+    for (const side of twin ? [-1, 1] : [0]) {
+      const m = cres();
+      m.material.color.set(kit.ink).multiplyScalar(2.35);
+      m.rotation.set(side * .32, yaw - Math.PI / 2, twin ? 0 : .42, 'YXZ');
+      run(m, d + .16, (k, t) => {
+        const q = speed * t;
+        m.position.set(x + dx*q, 1.55 + side * .3, z + dz*q);
+        m.scale.set(twin ? 1 : .56, 1, (twin ? 1.45 : 1) + k * .45);
+        m.material.opacity = Math.min(1, (1-k) * (d + .16) / .16);
+        F.p(m.position.x, 1.5, m.position.z, dz * side * 5, 1, -dx * side * 5, .12, kit.hot, .22);
+      });
+    }
+  };
   // ---- twinkles on the five points
   const twT = canvasTex(64, 64, (g) => { g.translate(32, 32); g.fillStyle = '#fff'; for (const a of [0, Math.PI / 2]) { g.save(); g.rotate(a); g.beginPath(); g.moveTo(-31, 0); g.lineTo(0, -2.6); g.lineTo(31, 0); g.lineTo(0, 2.6); g.fill(); g.restore(); } g.beginPath(); g.arc(0, 0, 4.5, 0, 7); g.fill(); }); const tws = Array.from({ length: 5 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: twT, transparent: true, depthWrite: false, depthTest: false, fog: false })); s.visible = false; s.renderOrder = 8; scene.add(s); return s; });
   F.twinkle = (i, v, k, blue, rot) => { const s = tws[i]; s.visible = k > .01; if (!s.visible) return; s.position.copy(v); s.scale.setScalar(k); s.material.rotation = rot; s.material.color.setRGB(...(blue ? [1.1, 1.9, 2.6] : [2.4, 1.9, 1.1])); };
@@ -32,9 +74,27 @@ export function makeFx(scene) {
   const brT = canvasTex(256, 256, (g) => { g.translate(128, 128); g.lineJoin = 'miter'; for (const [w, c] of [[13, 'rgba(255,255,255,.16)'], [6, 'rgba(255,255,255,.5)'], [2.6, '#fff']]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (let i = 0; i <= 5; i++) { const a = -Math.PI / 2 + i * Math.PI * .8; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * 108, Math.sin(a) * 108); } g.closePath(); g.stroke(); } }); const brand = new Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: brT, transparent: true, depthWrite: false, fog: false })); brand.rotation.x = -Math.PI / 2; brand.visible = false; brand.renderOrder = 3; scene.add(brand);
   F.brand = (x, z, r, blue) => { for (let k = live.length - 1; k >= 0; k--) if (live[k].o === brand) live.splice(k, 1); brand.position.set(x, .045, z); brand.rotation.z = R() * 1.2; run(brand, 1.9, (k, t) => { brand.scale.setScalar(r * outC(t / .16)); const h = Math.max(0, 1 - t / 1.1); brand.material.color.setRGB(...(blue ? [.12 + 1.0 * h, .2 + 1.7 * h, .35 + 2.2 * h] : [.28 + 2.1 * h, .06 + 1.2 * h, .03 + .35 * h])); brand.material.opacity = Math.min(1, (1 - k) * 2.2); }); };
   // ---- the wave that stays stuck in him, waiting to be shattered
-  const stuckM = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false, depthTest: false, fog: false }), stuckG = arcG(1.15, 2.0, 2.5), stuck = new THREE.Group(), arms2 = [new Mesh(stuckG, stuckM), new Mesh(stuckG, stuckM)]; for (const m of arms2) { m.rotation.order = 'YXZ'; m.position.x = -1.1; m.renderOrder = 6; stuck.add(m); } stuck.visible = false; scene.add(stuck); F.stuck = { on: false, t: 0, k: 1 };
-  F.liquid = (g0, mk) => { const g = g0.clone().rotateX(-Math.PI / 2).scale(1.75, 1.75, 1.75); arms2.forEach(m => { m.geometry = g; m.material = mk(); m.material.depthTest = false; m.material.depthWrite = false; }); F.liq = 1; };
-  F.stick = (on, cross, blue) => { F.stuck = { on, t: 0, cross, blue, k: 1 }; stuck.visible = on; }; F.stuckAt = (x, y, z, yaw, left, dt, dim = 1) => { const s = F.stuck; if (!s.on) return; s.t += dt; stuck.position.set(x, y, z); stuck.rotation.y = yaw - Math.PI / 2; arms2[0].rotation.x = s.cross ? .85 : 1.15; arms2[1].rotation.x = -.85; arms2[0].rotation.z = arms2[1].rotation.z = .6; arms2[1].visible = !!s.cross; const p = .88 + .12 * Math.sin(s.t * (left < 1 ? 20 : 6)); const pop = 1 + .7 * Math.max(0, 1 - s.t / .16); stuck.scale.setScalar(pop * .86); stuckM.color.setRGB(...(s.blue ? [.4, 1.0, 1.8] : [1.7, .85, .26])).multiplyScalar(p); s.dim = s.dim === undefined ? dim : Math.min(dim,s.dim + (dim - s.dim) * Math.min(1, dt * 12)); if (F.liq) for (const m of arms2) { const u = m.material.uniforms; u.a.value = (left < .5 ? left * 2 : 1) * s.dim; u.c.value.setRGB(...(s.blue ? [.23, .6, 1] : [1, .54, .14])).multiplyScalar(p); } stuckM.opacity = (left < .5 ? left * 2 : 1) * .9 * s.dim; };
+  const stuck = waveMesh(emberG);
+  stuck.visible = false;
+  stuck.material.depthTest = false;
+  stuck.renderOrder = 6;
+  scene.add(stuck);
+  F.stick = (on, cross) => {
+    F.stuck = { on, cross, t: 0 };
+    stuck.visible = on;
+  };
+  F.stick(false);
+  F.stuckAt = (x, y, z, yaw, left, dt, dim) => {
+    const s = F.stuck;
+    s.t += dt;
+    const pulse = Math.sin(s.t * (left < 1 ? 20 : 6));
+    const width = s.cross ? 3.5 : 2.6;
+    stuck.position.set(x - Math.cos(yaw)*width/2, y, z + Math.sin(yaw)*width/2);
+    stuck.rotation.set(0, yaw + Math.PI/2, -.6, 'YXZ');
+    stuck.scale.set(1, .8 + .18*pulse, width);
+    stuck.material.color.setRGB(2, .13 + .09*pulse, .025);
+    stuck.material.opacity = Math.min(1, left * 2) * dim;
+  };
   // ---- glass-like shards thrown out by a shatter
   const shardG = new THREE.BufferGeometry(); shardG.setAttribute('position', new THREE.Float32BufferAttribute([0, .5, 0, -.16, -.2, 0, .2, -.35, .05], 3)); const shardP = pool(44, () => new Mesh(shardG, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, fog: false }))); F.shards = (v, n, cols) => { if (F.reduced) n >>= 1; for (let i = 0; i < n; i++) { const m = shardP(), a = R() * 6.28, e = R() * 1.6 - .4, sp = rr(5, 15), vx = Math.cos(a) * sp, vz = Math.sin(a) * sp, s = rr(.5, 1.7), rx = rr(-9, 9), ry = rr(-9, 9); let vy = e * sp * .7 + 3; const x0 = v.x, y0 = v.y, z0 = v.z; m.material.color.set(cols[i % cols.length]).multiplyScalar(1.25); run(m, rr(.6, 1.1), (k, t) => { const q = 1 - Math.exp(-3 * t); m.position.set(x0 + vx * q / 3, Math.max(.05, y0 + vy * q / 3 - 5 * t * t), z0 + vz * q / 3); m.rotation.set(rx * t, ry * t, rx * t * .6); m.scale.setScalar(s * (1 - k * .6)); m.material.opacity = 1 - k * k; }); } };
   // ---- ground warnings
@@ -44,6 +104,7 @@ export function makeFx(scene) {
   const zoneP = pool(26, () => { const m = new Mesh(zoneG, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { k: { value: 0 }, t: U.time, pa: U.paper, sl: { value: 0 } }, vertexShader: 'varying vec2 v;void main(){v=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 v;uniform float k,t,pa,sl;${NOISE} void main(){float r=length(v),a=atan(v.y,v.x);float ring=smoothstep(.055,.03,abs(r-1.));float ed=k+(vn(vec2(a*3.,k*4.))-.5)*.07;float fill=step(r,ed)*step(r,1.);float ln=step(.84,fract(a*3.8197+t*.3))*step(.78,r)*step(r,.96);float sp=step(.5,fract(r*2.6-a/6.283+t*.6))*step(r,1.);float al=ring+fill*(.42+.16*sp)+ln*.8+step(r,1.)*.12;vec3 c=mix(vec3(1.5,.12,.12),vec3(.75,.0,.03),pa);c=mix(c,vec3(2.2,1.5,1.1)*(1.-pa*.6),ring*.55+smoothstep(.85,1.,k)*fill*.7);if(al<.03)discard;gl_FragColor=vec4(c,min(.95,al));}` })); m.rotation.x = -Math.PI / 2; m.renderOrder = 2; return m; });
   F.zones = []; F.zone = (z, warn, follow) => { const m = zoneP(); const e = run(m, warn + .06, (k, t) => { m.position.set(z.x, .035, z.z); m.scale.setScalar(z.r * (.75 + .25 * outC(t / .15))); m.material.uniforms.k.value = clamp(t / warn); }); e.world = true; e.zone = z; };
   F.reset = () => {
+    F.stick(false);
     for (const e of live) e.o.visible = false;
     live.length = head = 0;
     for (const p of P) p.l = 0;

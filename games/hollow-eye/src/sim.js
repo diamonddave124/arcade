@@ -19,7 +19,7 @@ export class Sim {
     const maxHp = Math.round(P.hp * (1 + this.stats.vit * LEVEL.vit));
     this.time = 0; this.hitstop = 0; this.slowT = 0; this.over = null; this.running = false;
     this.p = { x: 0, z: 6.2, vx: 0, vz: 0, yaw: Math.PI, hp: maxHp, maxHp, st: P.stamina, stDelay: 0, surge: 1, flasks: P.flasks,
-      state: 'free', t: 0, combo: 0, comboT: 0, inv: 0, guardT: 9, lastGuard: -9, od: 0, move: 0, did: false, dir: [0, 1], buf: null, bufT: 0, stepT: 0, y: 0, rip: 0, hold: 0, str: 0, strT: 0, get riftT() { return this.pv === 'rift' ? this.skillT : 0; }, pv: null, pvT: 0, skillT: 0, lk: null, seen: [], chainT: 0, gold: 0, lock: 0, hitAt: -9, prT: -9, clean: null }; this.wave = null; this.used = {}; this.sinceStar = 99; this.finCd = 0;
+      state: 'free', t: 0, combo: 0, comboT: 0, inv: 0, ward: 0, guardT: 9, lastGuard: -9, od: 0, move: 0, did: false, dir: [0, 1], buf: null, bufT: 0, stepT: 0, y: 0, rip: 0, hold: 0, str: 0, strT: 0, get riftT() { return this.pv === 'rift' ? this.skillT : 0; }, pv: null, pvT: 0, skillT: 0, lk: null, seen: [], chainT: 0, gold: 0, lock: 0, hitAt: -9, prT: -9, clean: null }; this.wave = null; this.used = {}; this.sinceStar = 99; this.finCd = 0;
     this.b = { x: 0, z: -2.2, yaw: 0, hp: B.hp * this.tier.hp, maxHp: B.hp * this.tier.hp, y: 0, air: false, stag: 0, stagDelay: 0, phase: 0, state: 'idle', t: 0, gap: 0.9, queue: [], act: null, move: 0, headDown: false, headX: 0, headZ: 0, lastS: -1, n: 0, flinch: 0, delay: 0, m: {} };
     this.hand = { state: 'rest', t: 0 };
     this.handN = 0; this.soft = false;
@@ -165,6 +165,7 @@ export class Sim {
       // Crossmoon counts from Rift cast (or Falling Star landing).
       if (p.pv === 'rift' || !recovering || this.canCancel()) p.skillT = Math.max(0, p.skillT - dt);
     }
+    p.ward = Math.max(0, p.ward - dt);
     if (p.lock > 0) p.lock -= dt; if (this.finCd > 0) this.finCd -= dt; p.inv = Math.max(0, p.inv - dt); p.guardT += dt; p.comboT -= dt; if (p.state !== 'dodge' && p.state !== 'guard') { p.hold -= dt; p.gold -= dt; if (p.state !== 'star') { p.chainT -= dt; if ((p.strT -= dt) <= 0) p.str = 0; } if (this.wave && p.state !== 'heavy' && (this.wave.t -= dt) <= 0) { this.wave = null; this.emit('waveGone'); } } if (p.rip > 0) p.rip -= dt;
     if (p.od > 0) { p.od -= dt; p.surge = 5 * p.od / P.overdrive.time; if (p.od <= 0) { p.od = 0; p.surge = 0; this.emit('odEnd'); } }
     if (p.stDelay > 0) p.stDelay -= dt; else if (p.state !== 'guard' || p.guardT > 0.5) p.st = Math.min(P.stamina, p.st + P.regen * dt * (p.state === 'guard' ? 0.4 : 1));
@@ -197,7 +198,9 @@ export class Sim {
         if (!p.did && p.t >= P.heal.at) { p.did = true; p.flasks--; this.s.flasksUsed++; p.hp = Math.min(p.maxHp, p.hp + P.flaskHeal); this.emit('heal'); }
         if (p.t >= P.heal.dur) this.set('free'); break;
       case 'rift': {
-        const k = clamp(p.t / 0.2, 0, 1), e = k * k * (3 - 2 * k);
+        const k = clamp(p.t / .2, 0, 1);
+        const e = this.aspect === 'warden' ? Math.min(1, k * 3) :
+          this.aspect === 'breaker' ? k * (2 - k) : k * k * (3 - 2 * k);
         p.x = p.rx0 + (p.rx1 - p.rx0) * e; p.z = p.rz0 + (p.rz1 - p.rz0) * e;
         if (p.t > 0.22) p.yaw = this.toBoss();
         if (p.t >= P.rift.dur) this.set('free'); break;
@@ -214,7 +217,11 @@ export class Sim {
       }
       case 'cres':
         p.yaw = this.toBoss();
-        if (!p.did && p.t >= P.crescent.at) { p.did = true; const y = p.yaw, d = Math.max(0.05, (this.dist() - 1) / P.crescent.speed); const cr = p.cross, lk = p.lk; this.emit('crescent', { x: p.x, z: p.z, yaw: y, d, cross: cr, lk });
+        if (!p.did && p.t >= P.crescent.at) {
+          p.did = true;
+          const speed = this.aspect === 'warden' ? 36 : P.crescent.speed;
+          const d = Math.max(.05, (this.dist() - 1) / speed), cr = p.cross, lk = p.lk;
+          this.emit('crescent', { x: p.x, z: p.z, yaw: p.yaw, d, speed, cross: cr, lk });
           this.delayed.push({ t: d, f: () => {
             const c = cr ? P.cross : P.crescent;
             if (this.b.air || (this.duel && deflect(this, c, lk))) return;
@@ -264,12 +271,17 @@ export class Sim {
       this.set('dodge'); p.pd = false; p.back = mag <= 0.2; if (!p.back) p.yaw = Math.atan2(p.dir[0], p.dir[1]); else p.yaw = y; this.emit('dodge');
     } else if (a === 'guard') {
       if (!this.canCancel(1)) return; endStarter(); this.keep(P.hold.time);
-      p.win = this.time - p.lastGuard < P.guard.spamGap ? P.guard.spamParry : P.guard.parry; p.lastGuard = this.time; p.guardT = 0; this.set('guard'); this.emit('guard');
+      p.win = this.time - p.lastGuard < P.guard.spamGap ? P.guard.spamParry : P.guard.parry;
+      if (p.ward > 0) { p.win += .075; p.ward = 0; }
+      p.lastGuard = this.time; p.guardT = 0; this.set('guard'); this.emit('guard');
     } else if (a === 'light') {
       if (!this.canAttack()) return;
       const kept = p.hold > 0 && p.state !== 'atk';
       const next = p.state === 'atk' || p.comboT > 0 || kept ? (p.combo + 1) % this.W.combo.length : 0;
       if (!this.spend(this.W.combo[next].cost, 'light')) { endStarter(); this.emit('noStamina'); return; }
+      // A rushed armored light chain can otherwise feed endless dash / Break
+      // cycles against the Eye. Keep full rewards for deliberate taps and counters.
+      p.rushed = !this.duel && this.W === WEAPONS.hammer && !p.clean && p.gold <= 0;
       p.combo = next;
       if (kept) this.emit('resume', { n: next });
       p.hold = 0; useBuffer(); this.set('atk'); this.link('light'); p.yaw = this.toBoss(); this.emit('swing', { kind: 'light', n: p.combo, last: p.combo === this.W.combo.length - 1 });
@@ -280,6 +292,7 @@ export class Sim {
     } else if (a === 's1') {
       if (!this.canCancel()) return; if (p.surge < 1 && p.od <= 0) { endStarter(); this.emit('noSurge'); return; } useBuffer(); this.odCost(P.rift.cost); this.keep(P.hold.time);
       if (this.starReady && this.dist() < 7 && !this.b.air) { const b = this.b, a0 = Math.atan2(p.x - b.x, p.z - b.z); p.star = []; for (let i = 0; i <= P.star.cuts; i++) { const a = a0 + i * Math.PI * .8; let x = b.x + Math.sin(a) * P.star.radius, z = b.z + Math.cos(a) * P.star.radius; const r = Math.hypot(x, z), R = ARENA.radius - .8; if (r > R) { x *= R / r; z *= R / r; } p.star.push([x, z]); } p.rx0 = p.x; p.rz0 = p.z; p.cut = 0; p.str = 0; p.strT = 0; p.inv = Math.max(p.inv, P.star.end + .18); this.set('star'); this.grow('star'); this.sinceStar = 0; p.lk = p.pv = null; this.emit('link', { id: 'star' }); this.emit('star'); return; }
+      if (this.aspect === 'warden') p.ward = 1.6;
       const y = this.toBoss(), d = this.dist(), through = d < 11; p.rx0 = p.x; p.rz0 = p.z; const L = through ? d + 3.0 : 9;
       p.rx1 = p.x + Math.sin(y) * L; p.rz1 = p.z + Math.cos(y) * L; const r = Math.hypot(p.rx1, p.rz1); if (r > ARENA.radius - 0.8) { const k = (ARENA.radius - 0.8) / r; p.rx1 *= k; p.rz1 *= k; }
       p.yaw = y; p.inv = Math.max(p.inv, 0.45); this.set('rift'); const lk = this.link('rift'); if (lk && lk.from === 'parry') this.slowT = Math.max(this.slowT, 0.45); this.emit('rift', { hit: through, lk });
@@ -287,7 +300,7 @@ export class Sim {
         this.emit('riftCut', { lk });
         if (this.duel && deflect(this, P.rift, lk)) return;
         const e = this.connect(lk);
-        this.hitBoss(P.rift.dmg + e[0], P.rift.stag + e[1], 'rift', 0.09);
+        this.hitBoss(P.rift.dmg + e[0], P.rift.stag + e[1] + (this.aspect === 'breaker' ? 5 : 0), 'rift', 0.09);
       } });
     } else if (a === 's2') {
       if (!this.canCancel()) return; if (p.surge < 2 && p.od <= 0) { endStarter(); this.emit('noSurge'); return; } useBuffer(); this.odCost(P.crescent.cost); this.keep(P.hold.time); p.cross = this.crossReady; this.link('crescent');
@@ -315,7 +328,11 @@ export class Sim {
         const kind = heavy ? 'heavy' : p.combo === this.W.combo.length - 1 ? 'finish' : 'light';
         // Reserve the old charged swing's damage per second for actual openings.
         const punish = heavy && (eyeD < 3.1 || this.b.state === 'stagger');
-        this.hitBoss((punish ? m.punish : m.dmg) + e[0], m.stag + e[1], kind, m.stop, eyeD < 3.1, m.surge, punish);
+        const tremor = heavy && p.od > 0 && this.aspect === 'breaker';
+        if (tremor) this.emit('tremor');
+        const gain = !heavy && p.rushed && eyeD >= 3.1 && this.b.state !== 'stagger' ? .25 : 1;
+        this.hitBoss((punish ? m.punish : m.dmg) + e[0], m.stag * gain + e[1] + (tremor ? 8 : 0),
+          kind, m.stop, eyeD < 3.1, m.surge * gain, punish);
         this.landed(heavy, lk);
       } else this.emit('whiff');
     }
@@ -346,12 +363,20 @@ export class Sim {
     }
     if (p.inv > 0) return 'none';
     if (p.state === 'guard' && parry) {
-      if (p.guardT <= p.win) { this.s.parries++; this.hitstop = P.parry.stop; this.addSurge(P.parry.surge); this.addStyle(22); this.addStag(P.parry.stag); p.st = Math.min(P.stamina, p.st + 25); p.inv = 0.25; p.guardT = 9; p.lastGuard = -9; this.set('guard'); p.t = 0.1; if (this.b.act && id !== 'hand') this.b.act.reel = P.parry.reel; p.rip = P.parry.ripTime; p.gold = P.web.gold; this.mark('parry'); if (p.hold > 0) p.hold = P.hold.parry; p.hp = Math.min(p.maxHp, p.hp + P.parry.heal + (this.aspect === 'warden' ? 1 : 0)); this.emit('parry', { id, x: sx, z: sz }); return 'parried'; }
-      p.st -= dmg * P.guard.staminaPerDmg; p.stDelay = 0.6; this.takeDamage(dmg * P.guard.chip); this.s.killer = id;
+      if (p.guardT <= p.win) { this.s.parries++; this.hitstop = P.parry.stop; this.addSurge(P.parry.surge); this.addStyle(22); this.addStag(P.parry.stag); p.st = Math.min(P.stamina, p.st + 25); p.inv = 0.25; p.guardT = 9; p.lastGuard = -9; this.set('guard'); p.t = 0.1; if (this.b.act && id !== 'hand') this.b.act.reel = P.parry.reel; p.rip = P.parry.ripTime; p.gold = P.web.gold; this.mark('parry'); if (p.hold > 0) p.hold = P.hold.parry; p.hp = Math.min(p.maxHp, p.hp + P.parry.heal + (this.aspect === 'warden' ? 1 : 0)); this.emit('parry', { id, x: sx, z: sz });
+        if (p.od > 0 && this.aspect === 'warden') {
+          // Resolve after the incoming attack finishes processing its parry.
+          this.delayed.push({ t: .05, f: () => { this.emit('counterBurst'); this.bleed(48, 'counter'); } });
+        }
+        return 'parried'; }
+      if (!p.od) p.st -= dmg * P.guard.staminaPerDmg;
+      p.stDelay = 0.6; this.takeDamage(dmg * P.guard.chip); this.s.killer = id;
       if (p.st <= 0) { p.st = 0; this.hurt(sx, sz, 0.85, 5); this.emit('guardBreak'); } else { this.hitstop = 0.05; this.emit('block', { x: sx, z: sz }); }
       this.checkDeath(id); return 'blocked';
     }
-    const armor = this.W.armor && (p.state === 'atk' || p.state === 'heavy') ? this.W.armor : 0; if (armor) dmg *= 1 - armor; if (!this.god) this.takeDamage(dmg); this.style = Math.max(0, this.style - STYLE.hurt); this.pr.hit = true; if (this.practice) p.hp = Math.max(p.hp, 1); this.s.hits++; this.s.killer = id; this.hitstop = 0.09; if (!armor) this.hurt(sx, sz, 0.42, 9); p.inv = 0.85; this.emit('hurt', { id, dmg, x: sx, z: sz, armor }); this.checkDeath(id); return 'hit';
+    const armor = p.od > 0 && this.aspect === 'breaker' ? .2 :
+      this.W.armor && (p.state === 'atk' || p.state === 'heavy') ? this.W.armor : 0;
+    if (armor) dmg *= 1 - armor; if (!this.god) this.takeDamage(dmg); this.style = Math.max(0, this.style - STYLE.hurt); this.pr.hit = true; if (this.practice) p.hp = Math.max(p.hp, 1); this.s.hits++; this.s.killer = id; this.hitstop = 0.09; if (!armor) this.hurt(sx, sz, 0.42, 9); p.inv = 0.85; this.emit('hurt', { id, dmg, x: sx, z: sz, armor }); this.checkDeath(id); return 'hit';
   }
   hurt(sx, sz, dur, v) { const p = this.p; let dx = p.x - sx, dz = p.z - sz, n = Math.hypot(dx, dz) || 1; p.vx = dx / n * v; p.vz = dz / n * v; p.hurtDur = dur; this.dropCombo(); this.set('hurt'); p.y = 0; }
   checkDeath(id) { const p = this.p; if (this.practice) p.hp = Math.max(1, p.hp); if (p.hp <= 0) { p.hp = 0; this.set('dead'); this.over = 'death'; this.emit('death', { id }); } }
