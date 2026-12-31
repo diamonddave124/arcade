@@ -1,3 +1,4 @@
+import { CombatTrial } from './trial.js';
 import { makeSkillFx } from './skill-fx.js';
 import { makeMarrow } from './marrow.js';
 import { makeQuarry } from './quarry.js';
@@ -17,7 +18,7 @@ import { makeBody } from './body.js'; import { makeTrail } from './moves.js'; im
 
 const stage = $('#stage'), canvas = $('#c'); $('#ltxt').textContent = 'Loading';
 // ---------- save (works without storage) ----------
-const KEY = 'hollow-eye-1', FRESH = { selectedBoss: BOSS.id, bladeBests: {}, stingBests: {}, selectedAspect: 'warden', aspectBests: {}, lvl: 1, xp: 0, pts: 0, str: 0, vit: 0, foc: 0, best: 0, bestRank: '', bestGrade: '', wins: 0, tries: 0, trials: {}, seen: {}, sound: true, reduced: false, weapon: 'sword', tier: 0, tierMax: 0, look: 'crimson', looks: ['crimson'], lay: {}, bests: {}, book: {}, fresh: 0 };
+const KEY = 'hollow-eye-1', FRESH = { tutorialDone: false, selectedBoss: BOSS.id, bladeBests: {}, stingBests: {}, selectedAspect: 'warden', aspectBests: {}, lvl: 1, xp: 0, pts: 0, str: 0, vit: 0, foc: 0, best: 0, bestRank: '', bestGrade: '', wins: 0, tries: 0, trials: {}, seen: {}, sound: true, reduced: false, weapon: 'sword', tier: 0, tierMax: 0, look: 'crimson', looks: ['crimson'], lay: {}, bests: {}, book: {}, fresh: 0 };
 let sv = { ...FRESH };
 try {
   const old = JSON.parse(localStorage.getItem(KEY));
@@ -138,6 +139,8 @@ function toStage(e) {
 }
 const carousel = showcase($('#screen'), sv, toStage, selectBoss);
 app.cancelDrag = carousel.cancel;
+app.trial = startTrial;
+let trial = null;
 let hall, blade, court, marrow, quarry;
 const rival = () => sim.sting ? marrow : blade;
 let vary = {}, flesh, trail, skillFx, show, fx, W, B, P, BA, PA, sim, sun, ghosts = [];
@@ -183,7 +186,7 @@ stage.addEventListener('pointerdown', e => {
     }
     return;
   }
-  if (e.target.closest('#back-to-fight')) return;
+  if (e.target.closest('#back-to-fight, #leaveTrial')) return;
   if (mode !== 'fight' || paused) return; if (sim.clash) { e.preventDefault(); if (e.pointerType === 'mouse') setKeys(true); inp.press.light = true; return; } const b = e.target.closest('[data-b]'); if (e.target.closest('#pause')) return; e.preventDefault();
   if (b) { ptr.set(e.pointerId, b); b.classList.add('dn'); press(b.dataset.b); if (navigator.vibrate && !sv.reduced) try { navigator.vibrate(8); } catch (x) {} return; }
   if (e.pointerType === 'mouse') { setKeys(true); press(e.button === 2 ? 'heavy' : 'light'); ptr.set(e.pointerId, e.button === 2 ? 'heavy' : 'light'); return; }
@@ -210,7 +213,7 @@ window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) ret
     if (!e.repeat) carousel.step(e.code === 'ArrowRight' ? 1 : -1);
     return;
   }
-  if (e.target.closest?.('#screen button, #back-to-fight') && (e.code === 'Enter' || e.code === 'Space')) return;
+  if (e.target.closest?.('#screen button, #back-to-fight, #leaveTrial') && (e.code === 'Enter' || e.code === 'Space')) return;
   if (e.repeat) return; kd[e.code] = 1; if (any && mode !== 'title') any(e); if (e.code === 'Escape' && mode === 'fight') return paused ? resume() : pause(); if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space') && $('#go')) return begin(); if (mode === 'results' && (e.code === 'Enter' || e.code === 'Space') && $('#ag')) return backToFight(); if (KM[e.code] && mode === 'fight' && !paused) { setKeys(true); e.preventDefault(); press(KM[e.code]); } });
 window.addEventListener('keyup', e => { kd[e.code] = 0; if (KM[e.code]) release(KM[e.code]); }); window.addEventListener('blur', () => { releasePointers(); for (const k in kd) kd[k] = 0; for (const k in held) held[k] = false; });
 const gpPrev = {}; const GB = { 0: 'dodge', 1: 'heal', 2: 'light', 3: 'heavy', 4: 'guard', 5: 's1', 6: 's2', 7: 's3', 13: 'heal', 11: 'exec' };
@@ -316,7 +319,7 @@ function camera(dt) {
 const S = { flash: 0, fr: 1, fg: 1, fb: 1, hurt: 0, desat: 0, bossF: 0, plF: 0, cue: null, cueT: 0, star: 0, starH: false, inv: 0, black: 1, blackTo: 0 };
 const flash = (a, c = 0xffffff) => { if (sv.reduced) a *= .3; const k = new THREE.Color(c); S.flash = Math.max(S.flash, a); S.fr = k.r; S.fg = k.g; S.fb = k.b; };
 const headW = V(), tmp = V(), tmp2 = V(); const bossPt = (y = 2) => { if (sim.sting) return headW.clone(); const a = sim.toBoss(), d = Math.max(0, sim.dist() - .8); return tmp.set(sim.p.x + Math.sin(a) * d, y, sim.p.z + Math.cos(a) * d).clone(); };
-const hint = (id, html, t) => { if (drill || (sv.seen[id] || 0) >= 2) return; sv.seen[id] = (sv.seen[id] || 0) + 1; ui.say(html, t); }; const btn = (a, b) => `<b>${keys ? b : a}</b>`;
+const hint = (id, html, t) => { if (trial || drill || (sv.seen[id] || 0) >= 2) return; sv.seen[id] = (sv.seen[id] || 0) + 1; ui.say(html, t); }; const btn = (a, b) => `<b>${keys ? b : a}</b>`;
 function ghost(c, life = .3) { const g = ghosts.find(g => g.t <= 0 && !g.tw) || ghosts.find(g => !g.tw); if (!g) return; g.m.blending = THREE.AdditiveBlending; g.t = g.life = life; g.root.visible = true; const a = P.list, b = g.list; for (let i = 0; i < a.length; i++) { b[i].position.copy(a[i].position); b[i].quaternion.copy(a[i].quaternion); b[i].scale.copy(a[i].scale); b[i].visible = a[i].visible; } g.m.color.set(c); }
 
 // ---------- combat events to spectacle ----------
@@ -363,6 +366,7 @@ function shatter(pt, x, z, execution = false) {
   if (!sv.reduced && !S.cue) C.punch = Math.max(C.punch, execution ? .078 : .04);
 }
 function onEvent(n, d = {}) {
+  trial?.event(n, d);
   const { ink, hot, skills } = sim.kit;
   const p = sim.p, b = sim.b, od = p.od > 0 && sim.aspect === 'weaver', pal = od ? [...ICE, 0xffb347] : GOLD; const sx = Math.sin(p.yaw), sz = Math.cos(p.yaw);
   if (sim.eye) warden?.event(n,d);
@@ -448,7 +452,7 @@ function onEvent(n, d = {}) {
       const a = Math.random() < .5 ? 1 : -1; kick(-sz * a * .5 + sx, .3 * a, sx * a * .5 + sz, 1.0 + w * 1.6);
       if (big && !linked && !d.punish) { C.zoom = Math.max(C.zoom, Math.min(.6, .2 + w * .13)); fx.shock(pt, .8 + w * .42, od ? 0x8fdcff : 0xffc070, .22, cam.quaternion, 1.1); } break; }
     case 'immune': audio.play('block'); break;
-    case 'mark': { ui.mark(d.id, d.lv); if (sim.eye && d.id === 'crack') flesh.split(bossPt(2.6), 1 + d.lv); if (!sv.seen['m_' + d.id] && !drill) { sv.seen['m_' + d.id] = 1; later(.5, () => ui.say(MARK_SAY[d.id], 2)); } break; }
+    case 'mark': { ui.mark(d.id, d.lv); if (sim.eye && d.id === 'crack') flesh.split(bossPt(2.6), 1 + d.lv); if (!trial && !sv.seen['m_' + d.id] && !drill) { sv.seen['m_' + d.id] = 1; later(.5, () => ui.say(MARK_SAY[d.id], 2)); } break; }
     case 'markEnd': ui.unmark(d.id); break;
     case 'late': audio.play('wash', { g: .5 }); break;
     case 'bleed': { const k = 1 - b.hp / b.maxHp, pt = bossPt(rand(1.4, 4)); if (sim.eye) flesh.hurt(pt, k); if (d.kind === 'echo') show.echo(pt, od); break; }
@@ -520,7 +524,7 @@ function onEvent(n, d = {}) {
       } else {
         show.hit(d);
         // Keep the original weapon-only variant rotation outside Surge counts.
-        if (!sv.book[key]) { sv.book[key] = 1; save(); }
+        if (!trial && !sv.book[key]) { sv.book[key] = 1; save(); }
       }
       voicedContact = true;
       PA.glow = d.tier > 1 ? 1 : .6;
@@ -760,12 +764,40 @@ function backToFight() {
   drill = null;
   fight(true);
 }
-function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAspect, str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drillName(), 0); ui.drillReturn(drill?.targeted ? backToFight : null); sim.reset();
+function startTrial(aspect) {
+  drill = null;
+  trial = new CombatTrial(sim, ui, aspect || sv.selectedAspect, !!aspect);
+  ui.trialStart(trial.short, () => endTrial('skip'));
+  fight(true);
+  trial.stage();
+}
+function endTrial(result) {
+  const { short, aspect } = trial;
+  trial = null;
+  paused = false;
+  ui.trialEnd();
+  audio.stop(.2);
+  if (result === 'complete' && !short) {
+    sv.tutorialDone = true;
+    save();
+  }
+  title();
+  ui.update(0, sim);
+  ui.combatCues(sim, false);
+  if (result === 'skip') return;
+  const timeout = result === 'timeout';
+  ui.trialCard(timeout, timeout ? () => startTrial(aspect) : () => fight(true), home);
+}
+function startSim() {
+  sim.stats = { boss: trial ? BOSS.id : sv.selectedBoss, aspect: trial?.aspect ?? sv.selectedAspect,
+    str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill || trial ? 0 : sv.tier };
+  sim.practice = trial?.practice ?? drill;
+  ui.drill(drillName(), 0); ui.drillReturn(drill?.targeted ? backToFight : null); sim.reset();
   ui.setSkills(sim.aspect);
   trail.clear();
   trail.set(chipA.set(sim.kit.ink), chipB.set(sim.kit.hot));
   $('#pips').dataset.aspect = sim.kit.name;
-  $('#pips').dataset.tier = drill ? '' : ' · ' + sim.tier.name;
+  $('#pips').dataset.tier = drill || trial ? '' : ' · ' + sim.tier.name;
   $('#pips').style.setProperty('--ink', sim.kit.accent);
   acc = 0;
   waitForCenter = false;
@@ -777,7 +809,7 @@ function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAs
 }
 function hudOn(v) { $('#hud').classList.toggle('off', !v); }
 function begin() { drill = null; fight(false, true, !sv.tries); }
-function go() { cine = null; C.cine = null; C.snap = true; any = null; $('#skip').classList.add('off'); ui.hush(); mode = 'fight'; hudOn(true); ui.fillK = null; ui.bossE.style.opacity = 1; sim.running = true; PA.over = BA.over = null; sim.b.gap = 1.0; C.side = sim.sting ? 2.85 : sim.duel ? 3.15 : .95; if (sim.eye) $('#bname b').textContent = sv.tier && !drill ? `The Hollow Eye, ${TIERS[sv.tier].name}` : BOSS.name; if (drill?.string) { ui.say('Parry white · Dodge red', 2); return; } if (drill) { ui.say(`<b>${encounter(sv.selectedBoss).moves[drill.id].name}</b> &nbsp;${encounter(sv.selectedBoss).moves[drill.id].tip}`, 4); return; } if (!coarse) hint('mv', 'WASD to move. Click to attack', 3); else hint('mv', 'Slide your left thumb to move', 2.6); }
+function go() { cine = null; C.cine = null; C.snap = true; any = null; $('#skip').classList.add('off'); ui.hush(); mode = 'fight'; hudOn(true); ui.fillK = null; ui.bossE.style.opacity = 1; sim.running = true; PA.over = BA.over = null; sim.b.gap = 1.0; C.side = sim.sting ? 2.85 : sim.duel ? 3.15 : .95; if (sim.eye) $('#bname b').textContent = sv.tier && !drill && !trial ? `The Hollow Eye, ${TIERS[sv.tier].name}` : BOSS.name; if (drill?.string) { ui.say('Parry white · Dodge red', 2); return; } if (drill) { ui.say(`<b>${encounter(sv.selectedBoss).moves[drill.id].name}</b> &nbsp;${encounter(sv.selectedBoss).moves[drill.id].tip}`, 4); return; } if (!coarse) hint('mv', 'WASD to move. Click to attack', 3); else hint('mv', 'Slide your left thumb to move', 2.6); }
 const spread = (H, h, L, R, t) => { const j = Math.sin(t * 45) * .05; H.set(-.3 + j, 8.6, -.7); h.set(3.5, 7.7 + j, .7); L.set(-.3, 0, 0); R.set(-.5, 0, j * 2); return { kH: 6, kh: 6, spin: 18 }; };
 const spreadS = G => G.set(-3.5, 7.7, .7);
 function intro() {
@@ -937,6 +969,7 @@ function finisher() {
 // a combo landed: write it in the book. Entries are worth a little XP on the next results screen, a full page gives wings
 let earned = [];
 function found(k, q) {
+  if (trial) return;
   const v = q > 1 ? 2 : 1, was = sv.book[k] || 0;
   if (was >= v) return;
   sv.book[k] = v;
@@ -1006,7 +1039,14 @@ function finish(win, line) {
   function returnToCard() { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }
   show(true);
 }
-function pause() { if (mode !== 'fight' || paused) return; paused = true; releasePointers(); audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, (id, speed, string) => { paused = false; drill = { id, speed, string }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
+function pause() { if (mode !== 'fight' || paused) return; paused = true; releasePointers(); audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); if (trial) {
+    ui.screen(`<div class="veil"><div class="menu"><button class="b p" id="re">Resume</button>
+      <button class="b s" id="lv">EXIT</button></div></div>`);
+    ui.tap('#re', resume);
+    ui.tap('#lv', () => endTrial('skip'));
+    return;
+  }
+  const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, (id, speed, string) => { paused = false; drill = { id, speed, string }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
 $('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); });
 document.addEventListener('visibilitychange', () => {
@@ -1177,10 +1217,35 @@ function visuals(dt, wdt, realDt=dt) {
 }
 let last = 0, slow = 0, frames = 0; const FIX = 1 / 60; let bot = null;
 function tick(dt) {
-  if (paused) return; readInput(); let wdt = dt;
-  if (mode === 'fight') { acc += dt; let n = 0; while (acc >= FIX && n < 5) { acc -= FIX; n++; const i = __TEST__ && bot ? bot.input(FIX) : inp; sim.step(FIX, i); inp.press = {}; if (mode !== 'fight') break; } if (n === 5) acc = 0; if (sim.hitstop > 0) wdt = dt * .06; else wdt = dt * sim.bossRate; } else { inp.press = {}; sim.b.flinch = 0; }
+  if (paused) return;
+  readInput();
+  const realDt = dt;
+  if (trial) {
+    const result = trial.frame(dt);
+    if (result) return endTrial(result);
+    // Preserve native impact stops and the fixed 60 Hz step. Only the
+    // accumulator and world animations run on the assisted clock.
+    if (sim.hitstop <= 0) dt *= trial.timeScale;
+  }
+  let wdt = dt;
+  if (mode === 'fight') {
+    acc += dt;
+    let n = 0;
+    while (acc >= FIX && n < 5) {
+      acc -= FIX;
+      n++;
+      const i = __TEST__ && bot ? bot.input(FIX) : inp;
+      sim.step(FIX, trial ? trial.input(i) : i);
+      trial?.afterStep();
+      inp.press = {};
+      if (mode !== 'fight') break;
+    }
+    if (n === 5) acc = 0;
+    if (sim.hitstop > 0) wdt = dt * .06;
+    else wdt = dt * sim.bossRate;
+  } else { inp.press = {}; sim.b.flinch = 0; }
   if (cine) { const c = cine; c.t += dt; c.f(Math.min(c.t, c.dur)); if (cine === c && c.t >= c.dur) { cine = null; c.end && c.end(); } }
-  const frz = mode === 'fight' && sim.hitstop > 0; visuals(frz ? dt * .1 : dt, wdt, dt); ui.update(dt, sim); audio.update();
+  const frz = mode === 'fight' && sim.hitstop > 0; visuals(frz ? dt * .1 : dt, wdt, realDt); ui.update(realDt, sim); audio.update();
 }
 function draw() { if (sun.on) { post.U.paper.value = 0; post.render(sun.scene, cam); } else post.render(scene, cam); }
 function loop(now) { requestAnimationFrame(loop); const raw = (now - last) / 1000; last = now; const dt = clamp(raw, .001, .05); if (__TEST__ && window.__manual) return; tick(dt); if (!paused) draw(); if (mode === 'fight' && !document.hidden) { frames++; slow += raw > .024 ? 1 : 0; if (frames >= 150) { if (slow > 75 && quality > .6) { quality -= .15; if (quality < .8) renderer.shadowMap.enabled && (W.key.castShadow = false); layout(); } frames = slow = 0; } } }
@@ -1222,6 +1287,6 @@ async function boot() {
   };
   show = makeShow({ scene, cam, fx, audio, kick, ghosts, P, B:anchor, BA:reactions, S, C, sim: () => sim, sv }); trail = makeTrail(scene, P, show.M.guardEye); skillFx = makeSkillFx(scene, show.M.guardEye); flesh = makeBody({ B, scene:hall, cam, sv, audio, show, shatter }); warden=makeWarden({scene:hall,fx,show,sv,sim:()=>sim}); show.flash = flash;
   title(); renderer.compile(scene, cam); last = performance.now(); requestAnimationFrame(loop);
-  if (__TEST__) window.__g = { get marrow(){ return marrow; }, get quarry(){ return quarry; }, get blade(){ return blade; }, get court(){ return court; }, audio, body: flesh, found, keys: i => pageOf(i).keys, cam, scene, shotcam(o) { cam.position.copy(o.pos); cam.fov = o.fov; cam.up.set(0, 1, 0); cam.updateProjectionMatrix(); cam.lookAt(o.look); draw(); }, sim, tick, draw, get mode() { return mode; }, intro, fight, S, C, U, W, B, BA, PA, P, fx, show, ui, sv, layout, setBot(k) { bot = k ? new Bot(sim, SKILL[k]) : null; }, finisher, prepare, title, sv_: sv, drill(id, speed = 1) { drill = id ? { id, speed } : null; }, inp, press, release, renderer };
+  if (__TEST__) window.__g = { get trial(){ return trial; }, get timeScale(){ return trial?.timeScale ?? 1; }, get marrow(){ return marrow; }, get quarry(){ return quarry; }, get blade(){ return blade; }, get court(){ return court; }, audio, body: flesh, found, keys: i => pageOf(i).keys, cam, scene, shotcam(o) { cam.position.copy(o.pos); cam.fov = o.fov; cam.up.set(0, 1, 0); cam.updateProjectionMatrix(); cam.lookAt(o.look); draw(); }, sim, tick, draw, get mode() { return mode; }, intro, fight, S, C, U, W, B, BA, PA, P, fx, show, ui, sv, layout, setBot(k) { bot = k ? new Bot(sim, SKILL[k]) : null; }, finisher, prepare, title, sv_: sv, drill(id, speed = 1) { drill = id ? { id, speed } : null; }, inp, press, release, renderer };
 }
 boot().catch(e => { $('#screen').innerHTML = `<div id="load"><h1>The Hollow Eye</h1><p>Could not start: ${e.message}</p></div>`; console.error(e); });

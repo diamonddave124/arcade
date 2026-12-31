@@ -4,6 +4,8 @@ import { BLADE, encounter, encounters, bladeStrings, stringName } from './duel.j
 import { bestGrade, recordsFor, bossRecord } from './mastery.js';
 import { ASPECTS } from './aspects.js';
 import { PLAYER as P, LEVEL, TRIALS, BOSS, WEAPONS, TIERS, STYLE } from './data.js'; import { BOOK, BOOK_ALL, SAYS, WINGS, pageOf } from './combos.js';
+const tutorial = sv => `<button class="b s${sv.tutorialDone ? '' : ' untried'}" id="tutorial">TUTORIAL</button>`;
+const tryAspect = '<button class="b s" id="tryAspect">TRY ASPECT</button>';
 const MK = {
   magma: 'M2 20 4 8l5 8 3-14 3 14 5-8 2 12z',
   portal: 'M12 2a7 10 0 1 0 .1 0M12 6v12',
@@ -110,6 +112,52 @@ export class UI {
   mark(id, lv) { const e = this.mk[id]; e.className = ''; void e.offsetWidth; e.className = `on l${lv}`; }
   unmark(id) { this.mk[id].className = ''; }
   style(l, up) { this.stE.innerHTML = l ? `<b>${STYLE.names[l]}</b> +${Math.round((STYLE.dmg[l] - 1) * 100)}%<u><i></i></u>` : ''; this.stE.className = 's' + l + (up ? ' up' : ''); this.stB = $('#style i'); }
+  trialStart(short, exit) {
+    $('#hud').classList.add('training');
+    $('#hud').insertAdjacentHTML('beforeend', `<div id="lesson">
+      <div><span></span><time></time></div><b role="status"></b>
+    </div><button id="leaveTrial" class="b s">${short ? 'EXIT' : 'SKIP'}</button>`);
+    this.tap('#leaveTrial', exit);
+    if (short) this.trialClock(30);
+  }
+  trialClock(seconds) {
+    const el = $('#lesson time'), label = ' · ' + seconds + 's';
+    if (el.textContent !== label) el.textContent = label;
+  }
+  trialProgress(step, total, live) {
+    $('#lesson span').textContent = step + ' / ' + total + (live ? ' · LIVE' : '');
+  }
+  trialCue(cue, target, link) {
+    $('#lesson b').textContent = cue;
+    this.lit?.classList.remove('lit', 'timing');
+    this.lit = this[target];
+    $('#btns').classList.toggle('guiding', !!target);
+    if (target) {
+      this.lit.classList.add('lit');
+      if (link) {
+        this.lit.classList.add('timing');
+        this.trialRing(1);
+      }
+    }
+  }
+  trialRing(left) {
+    this.lit.style.setProperty('--ring', 1 + .45 * left);
+  }
+  trialEnd() {
+    this.trialCue('', null);
+    for (const [id] of controls) this[id].style.removeProperty('--ring');
+    $('#hud').classList.remove('training');
+    $('#lesson').remove();
+    $('#leaveTrial').remove();
+  }
+  trialCard(timeout, go, back) {
+    this.screen(`<div class="veil"><section class="panel trialCard">
+      <h2>${timeout ? 'TIME’S UP' : 'TRIAL COMPLETE'}</h2>
+      <footer><button class="b p" id="trialGo">${timeout ? 'TRY AGAIN' : 'FIGHT NOW'}</button>
+      <button class="b s" id="trialBack">BACK TO MENU</button></footer></section></div>`);
+    this.tap('#trialGo', go);
+    this.tap('#trialBack', back);
+  }
   drillReturn(go) {
     $('#back-to-fight').classList.toggle('off', !go);
     if (go) this.tap('#back-to-fight', go);
@@ -160,7 +208,7 @@ export class UI {
         ${sv.looks.length > 1 ? `<span class="lk">${WINGS[sv.look][0]} wings ${sv.looks.map(l => `<button class="sw${sv.look === l ? ' on' : ''}" data-l="${l}" aria-pressed="${sv.look === l}" aria-label="${WINGS[l][0]} wings"><i style="background:${WINGS[l][1]}"></i></button>`).join('')}</span>` :
         `<span>Level ${sv.lvl}${next ? ' · New look at ' + next : ' · Full power'}</span>`}</div>
       <footer><button class="b s" id="bk">Back</button><button class="b s" id="pr">Practice</button>
-        <button class="b s" id="ed">Edit Controls</button><button class="b p" id="fg">Fight</button></footer>
+        <button class="b s" id="ed">Edit Controls</button>${tutorial(sv)}${tryAspect}<button class="b p" id="fg">Fight</button></footer>
     </div></div>`);
     const refresh = () => { on.sfx(); on.save(); on.look(); this.prepare(sv, stage, on); };
     this.tap('[data-boss]', b => {
@@ -172,6 +220,8 @@ export class UI {
     this.tap('[data-w]', b => { sv.weapon = b.dataset.w; refresh(); });
     this.tap('[data-t]', b => { if (+b.dataset.t <= sv.tierMax) { sv.tier = +b.dataset.t; refresh(); } });
     this.tap('[data-l]', b => { sv.look = b.dataset.l; refresh(); });
+    this.tap('#tutorial', () => this.app.trial());
+    this.tap('#tryAspect', () => this.app.trial(selected.id));
     this.tap('#bk', on.back); this.tap('#pr', on.practice); this.tap('#ed', on.edit); this.tap('#fg', on.fight);
   }
   practice(sv, go, back, cur) {
@@ -299,8 +349,9 @@ export class UI {
       <div class="pager"><button data-step="-1" aria-label="Previous boss"></button>
         <span>${encounters.map(() => '<i></i>').join('')}</span>
         <button data-step="1" aria-label="Next boss"></button></div>
-      <footer><button class="b p" id="go">Fight</button><button class="b" id="prep">Prepare</button><button class="b s" id="practice">Practice</button></footer>
+      <footer><button class="b p" id="go">Fight</button><button class="b" id="prep">Prepare</button><button class="b s" id="practice">Practice</button>${tutorial(sv)}</footer>
     </section>`);
+    this.tap('#tutorial', () => this.app.trial());
     this.portrait(sv);
   }
   portrait(sv, direction = 0) {
@@ -333,8 +384,9 @@ export class UI {
       <nav aria-label="Combo book">${tabs}</nav>
       <p class="does">${kit.mechanic}</p>${entries}
       <footer><span>${WINGS[wings][0]} wings · ${page.has(sv.book) === rows.length ? 'Unlocked' : 'Land all six'}
-        <br><i>Link within 1s of recovery · ◆ Discovered</i></span>
+        <br><i>Link within 1s of recovery · ◆ Discovered</i></span>${tryAspect}
         <button class="b p" id="bk">Back</button></footer></div></div>`);
+    this.tap('#tryAspect', () => this.app.trial(kit.id));
     this.tap('[data-p]', b => { this.app.audio.play('ui'); this.book(sv, back, +b.dataset.p); });
     this.tap('#bk', back);
   }
