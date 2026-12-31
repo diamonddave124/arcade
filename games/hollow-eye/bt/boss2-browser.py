@@ -152,7 +152,9 @@ with sync_playwright() as playwright:
     page.tap('#bk')
     page.tap('#pp')
     page.tap('#fg')
-    page.evaluate("run(120)")
+    assert page.evaluate("G.mode==='wardenIntro'")
+    page.keyboard.press('Escape')
+    page.evaluate("run(60)")
     assert page.evaluate("!s.duel && !G.audio.duel && !G.court.root.visible && s.b.act.id==='sweep'")
 
     # Warm each rig once before comparing the same frames across switches.

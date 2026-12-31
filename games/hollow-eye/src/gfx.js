@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { IMG } from './assets.gen.js';
 export { THREE };
 export const COL = { crimson: 0xc81f2d, bone: 0xf0e2c0, gold: 0xffa63a, violet: 0x9a5cff, blue: 0x5cc8ff, ink: 0x0c0b0e };
-export const U = { plates: { value: (() => { const t = new THREE.DataTexture(new Uint8Array(256 * 4), 256, 1); t.needsUpdate = true; return t; })() }, armorHot: { value: 0 }, eyeMask: { value: new THREE.Vector3() }, time: { value: 0 }, reveal: { value: 0 }, origin: { value: new THREE.Vector3() }, paper: { value: 0 }, woundA: { value: [0, 0, 0].map(() => new THREE.Vector3()) }, woundB: { value: [0, 0, 0].map(() => new THREE.Vector3()) }, woundK: { value: new THREE.Vector3() }, woundW: { value: new THREE.Vector3(.3, .3, .3) }, woundC: { value: new THREE.Color(1, .5, .1) } };
+export const U = { storm: { value: 0 }, plates: { value: (() => { const t = new THREE.DataTexture(new Uint8Array(256 * 4), 256, 1); t.needsUpdate = true; return t; })() }, armorHot: { value: 0 }, eyeMask: { value: new THREE.Vector3() }, time: { value: 0 }, reveal: { value: 0 }, origin: { value: new THREE.Vector3() }, paper: { value: 0 }, woundA: { value: [0, 0, 0].map(() => new THREE.Vector3()) }, woundB: { value: [0, 0, 0].map(() => new THREE.Vector3()) }, woundK: { value: new THREE.Vector3() }, woundW: { value: new THREE.Vector3(.3, .3, .3) }, woundC: { value: new THREE.Color(1, .5, .1) } };
 export const NOISE = `
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
@@ -19,7 +19,7 @@ export function patch(mat, o = {}) {
   const u = mat.userData.u = { uRim: { value: new THREE.Color(o.rim ?? 0) }, uRimP: { value: o.rimPow ?? 2.5 }, uFlash: { value: new THREE.Color(0) }, uDis: { value: 0 }, uDisC: { value: new THREE.Color(o.edge ?? 0xffa030) }, uTime: U.time, uReveal: U.reveal, uOrigin: U.origin };
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, u); if (o.wound) Object.assign(s.uniforms, { uWA: U.woundA, uWB: U.woundB, uWK: U.woundK, uWW: U.woundW, uWC: U.woundC, uPl: U.plates, uAH: U.armorHot });
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWP;varying vec3 vOP;${o.wound ? 'attribute float aId,aIn;uniform sampler2D uPl;varying vec3 vPl;' : ''}`).replace('#include <begin_vertex>', o.wound ? `#include <begin_vertex>\n{vec4 pl=texelFetch(uPl,ivec2(int(aId+.5),0),0);vPl=vec3(pl.r+(aId>.5?.05:0.),pl.g,aIn);transformed-=normal*.085*step(.7,pl.r)*(.35+.65*aIn);}` : '#include <begin_vertex>').replace('#include <project_vertex>', `#include <project_vertex>
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWP;varying vec3 vOP;${o.wound ? 'attribute float aId,aIn;uniform sampler2D uPl;varying vec3 vPl;' : ''}`).replace('#include <begin_vertex>', o.wound ? `#include <begin_vertex>\n{vec4 pl=texelFetch(uPl,ivec2(int(aId+.5),0),0);vPl=vec3(pl.r+(aId>.5?.05:0.),pl.g,aIn);transformed+=normal*(.16*pl.b-.085*step(.7,pl.r)*(.35+.65*aIn));}` : '#include <begin_vertex>').replace('#include <project_vertex>', `#include <project_vertex>
       vec4 wpp=vec4(transformed,1.);
       #ifdef USE_INSTANCING
         wpp=instanceMatrix*wpp;
