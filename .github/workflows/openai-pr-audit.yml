@@ -1,8 +1,8 @@
 name: OpenAI PR Audit
 
 on:
-  pull_request:
-    types: [opened, ready_for_review]
+  pull_request_target:
+    types: [opened, synchronize, ready_for_review]
   issue_comment:
     types: [created]
   workflow_dispatch:
@@ -19,11 +19,23 @@ permissions:
 env:
   PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
 
+# Scope cancellation to audit requests so ordinary PR comments cannot interrupt a run.
+concurrency:
+  group: >-
+    openai-pr-audit-${{ github.event.pull_request.number ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+       (github.event.comment.body == '/audit' || github.event.comment.body == '/openai-audit') && github.event.issue.number) ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.pr_number) ||
+      format('run-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 jobs:
   resolve:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      (github.event_name == 'pull_request_target' && !github.event.pull_request.draft &&
        github.event.pull_request.base.ref == github.event.repository.default_branch &&
        github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
@@ -42,7 +54,7 @@ jobs:
             if (!/^[1-9]\d*$/.test(number)) return core.setFailed('Invalid PR number')
             const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: Number(number)})
             if (pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) return
-            if (context.eventName === 'pull_request' &&
+            if (context.eventName === 'pull_request_target' &&
                 (pr.draft || pr.head.sha !== context.payload.pull_request.head.sha)) return
             core.setOutput('base', pr.base.sha)
             core.setOutput('head', pr.head.sha)
@@ -54,17 +66,28 @@ jobs:
       comment: ${{ steps.review.outputs.comment }}
     needs: resolve
     if: needs.resolve.outputs.head != ''
-    concurrency:
-      group: openai-pr-audit-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
-      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          # Use the same-repository PR revision for pull_request and the default branch for comments.
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Fetch PR commit objects
+        env:
+          BASE: ${{ needs.resolve.outputs.base }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [[ ! $BASE =~ ^[0-9a-f]{40}$ || ! $HEAD_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Invalid PR commit SHA' >&2
+            exit 1
+          fi
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          GIT_AUTH_HEADER="Authorization: Basic $auth" \
+            git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch \
+              --no-tags --no-recurse-submodules --no-write-fetch-head --refmap= origin "$BASE" "$HEAD_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
