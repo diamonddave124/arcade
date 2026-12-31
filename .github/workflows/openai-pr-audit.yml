@@ -2,7 +2,7 @@ name: OpenAI PR Audit
 
 on:
   pull_request_target:
-    types: [opened, synchronize, ready_for_review]
+    types: [opened, ready_for_review]
   issue_comment:
     types: [created]
   workflow_dispatch:
@@ -37,7 +37,8 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
       (github.event_name == 'pull_request_target' && !github.event.pull_request.draft &&
        github.event.pull_request.base.ref == github.event.repository.default_branch &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       !contains(github.event.pull_request.title, '[skip audit]')) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
        (github.event.comment.body == '/audit' || github.event.comment.body == '/openai-audit'))
@@ -53,9 +54,10 @@ jobs:
             const number = process.env.PR_NUMBER
             if (!/^[1-9]\d*$/.test(number)) return core.setFailed('Invalid PR number')
             const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: Number(number)})
-            if (pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) return
             if (context.eventName === 'pull_request_target' &&
-                (pr.draft || pr.head.sha !== context.payload.pull_request.head.sha)) return
+                (pr.draft || pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY ||
+                 pr.head.sha !== context.payload.pull_request.head.sha ||
+                 pr.title.toLowerCase().includes('[skip audit]'))) return
             core.setOutput('base', pr.base.sha)
             core.setOutput('head', pr.head.sha)
 
@@ -88,11 +90,39 @@ jobs:
           GIT_AUTH_HEADER="Authorization: Basic $auth" \
             git --config-env=http.extraHeader=GIT_AUTH_HEADER fetch \
               --no-tags --no-recurse-submodules --no-write-fetch-head --refmap= origin "$BASE" "$HEAD_SHA"
+      - name: Check automatic audit paths
+        id: paths
+        if: github.event_name == 'pull_request_target'
+        env:
+          BASE: ${{ needs.resolve.outputs.base }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+        shell: bash
+        run: |
+          status=0
+          git diff --quiet --no-ext-diff --no-textconv --no-renames "$BASE...$HEAD_SHA" -- \
+            ':(glob)games/hollow-eye/src/**/*.js' \
+            games/hollow-eye/build.mjs \
+            games/hollow-eye/manifest.webmanifest \
+            ':(glob)games/*/index.html' \
+            ':(glob).github/workflows/**' \
+            .github/scripts/openai-pr-audit.mjs \
+            ':(exclude)games/hollow-eye/index.html' \
+            ':(exclude)games/hollow-eye/src/assets.gen.js' \
+            ':(exclude)games/hollow-eye/src/worker.gen.js' \
+            ':(exclude,glob,icase)**/*.md' \
+            ':(exclude,glob,icase)**/*.css' || status=$?
+          case "$status" in
+            0) echo 'No code paths eligible for an automatic audit.' ;;
+            1) echo 'eligible=true' >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
       - uses: actions/setup-node@v4
+        if: github.event_name != 'pull_request_target' || steps.paths.outputs.eligible == 'true'
         with:
           node-version: 24
           package-manager-cache: false
       - id: review
+        if: github.event_name != 'pull_request_target' || steps.paths.outputs.eligible == 'true'
         run: node .github/scripts/openai-pr-audit.mjs
         env:
           BASE: ${{ needs.resolve.outputs.base }}

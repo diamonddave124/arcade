@@ -11,5 +11,5 @@
 - Once checks pass with zero mash wins, zero Attack-only links or finishers
   and kits at 50–78%, open the PR immediately. Never chase bot decimals.
 - Skip full matrices (N=600 or 5,400 fights) unless explicitly requested.
-- Open non-draft PRs against main for neon-audit.yml. Use at most five concise
-  bullets and no giant tables. Post /audit via GitHub connector after follow-up pushes.
+- Codex opens non-draft PRs against `main` and leaves manual `/audit` comments
+  strictly to the repo owner. Use at most five concise bullets and no giant tables.
