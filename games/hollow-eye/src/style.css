@@ -303,3 +303,27 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .phase-splits b,.phase-splits em{color:var(--accent);font-style:normal}
 .sys footer #practice{white-space:normal}
 #back-to-fight{position:absolute;right:calc(var(--sr) + 8*var(--u));top:calc(var(--st) + 53*var(--u));margin:0;min-height:44px}
+
+/* The Combat Trial. The halo lives on the fitted control, including when rotated. */
+#tutorial.untried,#tryAspect{color:var(--accent);border-color:var(--accent);background:linear-gradient(110deg,var(--wash),#0d0a11db)}
+.home #tutorial{min-width:calc(116*var(--u));padding-inline:calc(9*var(--u))}
+.loadout footer .b.s,.book #tryAspect{padding-inline:calc(9*var(--u));white-space:nowrap}
+.loadout footer{gap:calc(7*var(--u))}
+.loadout #fg{min-width:calc(105*var(--u));padding-inline:calc(12*var(--u))}
+#lesson{position:absolute;top:calc(var(--st) + 8*var(--u));left:50%;transform:translateX(-50%);pointer-events:none;text-align:center;white-space:nowrap;padding:calc(5*var(--u)) calc(22*var(--u));background:linear-gradient(90deg,transparent,#08070ae6 14%,#08070ae6 86%,transparent);text-shadow:0 1px 4px #000}
+#lesson::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:linear-gradient(90deg,transparent,#ffd599,transparent)}
+#lesson div{font:700 max(11px,calc(13*var(--u))) var(--cond);letter-spacing:.14em;color:#ffd599}
+#lesson b{font-size:max(14px,calc(19*var(--u)));color:#fff8e6}
+#leaveTrial{position:absolute;right:calc(var(--right) + 10*var(--u));top:calc(var(--st) + 8*var(--u));min-width:64px}
+.training #pause,.training #brk,.training #hint,.training #lkt,.training #link small,.training #link b::after,.training #stick{display:none}
+.keys .training #btns{display:block}
+.training #btns button{transition:opacity .14s}
+#btns.guiding button:not(.lit){opacity:.5!important;animation:none}
+#btns.guiding .lit{opacity:1;color:#fff;border-color:#fff;background:#573612ca;animation:none}
+#btns .lit::after{content:"";position:absolute;pointer-events:none;inset:-5px;border:2px solid #fff5c4;border-radius:50%;box-shadow:0 0 9px #ffb02b,inset 0 0 6px #ffbd36;animation:trialPulse .46s ease-in-out infinite alternate}
+#btns .lit.timing::after{transform:scale(var(--ring));transition:transform .06s linear}
+.reduced #btns .lit::after{animation:none}
+@keyframes trialPulse{to{box-shadow:0 0 15px 3px #ffaf32,inset 0 0 12px #fff5c4;border-color:white}}
+.trialCard{width:auto;text-align:center;padding:calc(28*var(--u))}
+.trialCard h2{color:var(--accent);font-size:calc(32*var(--u));letter-spacing:.1em;margin-bottom:calc(20*var(--u))}
+.trialCard footer{justify-content:center}
