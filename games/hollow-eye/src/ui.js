@@ -2,9 +2,13 @@ import { STING } from './sting.js';
 import { controls, readControls, encode, fit, arrange, resize } from './controls.js';
 import { BLADE, encounter, encounters, bladeStrings, stringName } from './duel.js';
 import { bestGrade, recordsFor, bossRecord } from './mastery.js';
-import { ASPECTS, owns } from './aspects.js';
-import { PLAYER as P, LEVEL, TRIALS, BOSS, WEAPONS, TIERS, STYLE } from './data.js'; import { BOOK, BOOK_ALL, FINISHERS, DOES, SAYS, WINGS, pageOf } from './combos.js';
-const MK = { judged: 'M3 21 16 8M12 8l10-6-6 10zM5 15l4 4', burn: 'M12 2c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 2-4 3-7 2 1 2 3 2 5 2-3 2-7 1-11z', crack: 'M4 4h16v9l-8 8-8-8zM13 4l-3 6 4 2-3 7', echo: 'M7 21C5 14 8 8 12 3M13 21c-2-6 0-11 5-15M4 12l3 1M17 15l3 1', slow: 'M6 3h12M6 21h12M7 3c0 5 4 6 5 9-1 3-5 4-5 9M17 3c0 5-4 6-5 9 1 3 5 4 5 9' };
+import { ASPECTS } from './aspects.js';
+import { PLAYER as P, LEVEL, TRIALS, BOSS, WEAPONS, TIERS, STYLE } from './data.js'; import { BOOK, BOOK_ALL, SAYS, WINGS, pageOf } from './combos.js';
+const MK = {
+  magma: 'M2 20 4 8l5 8 3-14 3 14 5-8 2 12z',
+  portal: 'M12 2a7 10 0 1 0 .1 0M12 6v12',
+  clone: 'M9 3 2 18h7l4-9zM16 4l-6 17h12z',
+  judged: 'M3 21 16 8M12 8l10-6-6 10zM5 15l4 4', burn: 'M12 2c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 2-4 3-7 2 1 2 3 2 5 2-3 2-7 1-11z', crack: 'M4 4h16v9l-8 8-8-8zM13 4l-3 6 4 2-3 7', echo: 'M7 21C5 14 8 8 12 3M13 21c-2-6 0-11 5-15M4 12l3 1M17 15l3 1', slow: 'M6 3h12M6 21h12M7 3c0 5 4 6 5 9-1 3-5 4-5 9M17 3c0 5-4 6-5 9 1 3 5 4 5 9' };
 const $ = s => document.querySelector(s); export { $ };
 const ARCADE = '<a id="arcade" href="../../">Arcade</a>';
 const glyphs = {
@@ -152,7 +156,7 @@ export class UI {
       ${row('Weapon', Object.entries(WEAPONS).map(([id, w]) => card('w', id, sv.weapon === id, w.name, weapons[id])))}
       ${row('Aspect', Object.entries(ASPECTS).map(([id, k]) =>
         card('aspect', id, k === selected, k.name, k.passive.split(' · ')[1], false, k.accent)))}
-      <div class="kit"><span><strong style="color:${selected.accent}">1 ${selected.skills.rift} · 2 ${selected.skills.crescent} · 5 ${selected.skills.overdrive}</strong><br>${selected.finishers.map(to => FINISHERS[to][1]).join(' · ')} · ${selected.special === 'star' ? 'Falling Star' : 'Shatter'}</span>
+      <div class="kit"><span><strong style="color:${selected.accent}">1 ${selected.skills.rift} · 2 ${selected.skills.crescent} · 5 ${selected.skills.overdrive}</strong><br>${selected.skills.overdrive} + any Surge pair · ${selected.fin.name}</span>
         ${sv.looks.length > 1 ? `<span class="lk">${WINGS[sv.look][0]} wings ${sv.looks.map(l => `<button class="sw${sv.look === l ? ' on' : ''}" data-l="${l}" aria-pressed="${sv.look === l}" aria-label="${WINGS[l][0]} wings"><i style="background:${WINGS[l][1]}"></i></button>`).join('')}</span>` :
         `<span>Level ${sv.lvl}${next ? ' · New look at ' + next : ' · Full power'}</span>`}</div>
       <footer><button class="b s" id="bk">Back</button><button class="b s" id="pr">Practice</button>
@@ -216,7 +220,8 @@ export class UI {
     const urgent = left > 0 && left <= .28;
     if (urgent && !this.last.urgent) this.app.audio.play('linkTick');
     const count = p.chainT > 0 ? p.seen.length : 0;
-    const ready = count >= 2 && s.finCd <= 0;
+    const ready = p.od > 0 && s.finCd <= 0 && left > 0 &&
+      (p.pv === 'rift' || p.pv === 'crescent');
     this.cls(this.chain, 'on', left > 0 || count > 0, 'chain');
     this.cls(this.chain, 'urgent', urgent, 'urgent');
     if (urgent) this.chain.style.setProperty('--left', (left / .28).toFixed(2));
@@ -236,7 +241,18 @@ export class UI {
      $('#link').className = ''; this.chipP = this.chipB = this.pv = this.bv = 1; this.fillK = null;
   }
   update(dt, s) { const p = s.p, b = s.b, hp = p.hp / p.maxHp; let bh = b.hp / b.maxHp; if (this.fillK != null) bh = this.fillK; if (hp < this.pv - .001) this.holdP = .5; this.pv = hp; if ((this.holdP -= dt) < 0) this.chipP += (hp - this.chipP) * Math.min(1, dt * 7); if (this.chipP < hp) this.chipP = hp; if (bh < this.bv - .0005) this.holdB = .55; this.bv = bh; if ((this.holdB -= dt) < 0) this.chipB += (bh - this.chipB) * Math.min(1, dt * 6); if (this.chipB < bh) this.chipB = bh;
-    this.sx(this.hp, hp, 'a'); this.sx(this.hpc, this.chipP, 'b'); this.sx(this.st, p.st / P.stamina, 'c'); this.sx(this.bf, bh, 'd'); this.sx(this.bc, this.chipB, 'e'); this.sx(this.sf, b.stag / BOSS.stagger, 'f'); for (let i = 0; i < 5; i++) { const v = Math.max(0, Math.min(1, p.surge - i)) * 100 | 0; if (this.last['p' + i] !== v) { this.last['p' + i] = v; this.pip[i].style.height = v + '%'; } } const od = p.od > 0; this.cls(this.pips, 'full', od || p.surge >= 5, 'full'); this.cls(this.s1, 'rdy', od || p.surge >= 1, 's1'); this.cls(this.s2, 'rdy', od || p.surge >= 2, 's2'); { const can = n => od || p.surge >= n, star = s.starReady && can(1), cross = s.crossReady && can(2), sh = !!s.wave; this.cls(this.s1, 'lk', star, 'l1'); this.cls(this.s2, 'lk', cross, 'l2'); this.cls(this.heavy, 'lk', sh, 'l3'); const N = s.W.combo.length, n = p.state === 'atk' ? p.combo + 1 : p.comboT > 0 || p.hold > 0 ? p.combo + 1 : 0, held = p.hold > 0 && p.state !== 'atk', key = `${N}|${n}|${held}|${document.body.id}`; if (this.last.dt !== key) { this.last.dt = key; this.dots.innerHTML = Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join(''); this.dots.className = (n ? 'sh' : '') + (held ? ' held' : ''); } const kt = this.app.isKeys() ? (star ? '1: Falling Star' : cross ? '2: Crossmoon' : sh ? 'K: Shatter' : '') : ''; if (this.last.kt !== kt) { this.last.kt = kt; $('#lkt').textContent = kt; } }
+    this.sx(this.hp, hp, 'a'); this.sx(this.hpc, this.chipP, 'b'); this.sx(this.st, p.st / P.stamina, 'c'); this.sx(this.bf, bh, 'd'); this.sx(this.bc, this.chipB, 'e'); this.sx(this.sf, b.stag / BOSS.stagger, 'f'); for (let i = 0; i < 5; i++) { const v = Math.max(0, Math.min(1, p.surge - i)) * 100 | 0; if (this.last['p' + i] !== v) { this.last['p' + i] = v; this.pip[i].style.height = v + '%'; } } const od = p.od > 0; this.cls(this.pips, 'full', od || p.surge >= 5, 'full'); this.cls(this.s1, 'rdy', od || p.surge >= 1, 's1'); this.cls(this.s2, 'rdy', od || p.surge >= 2, 's2');
+    {
+      const first = s.linkTime('rift') > 0 && (od || p.surge >= 1);
+      const second = s.linkTime('crescent') > 0 && (od || p.surge >= 2);
+      this.cls(this.s1, 'lk', first, 'l1');
+      this.cls(this.s2, 'lk', second, 'l2');
+      this.cls(this.heavy, 'lk', s.linkTime('heavy') > 0, 'l3');
+      this.cls(this.light, 'lk', s.linkTime('light') > 0, 'l4');
+      const N = s.W.combo.length, n = p.state === 'atk' ? p.combo + 1 : p.comboT > 0 || p.hold > 0 ? p.combo + 1 : 0, held = p.hold > 0 && p.state !== 'atk', key = `${N}|${n}|${held}|${document.body.id}`; if (this.last.dt !== key) { this.last.dt = key; this.dots.innerHTML = Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join(''); this.dots.className = (n ? 'sh' : '') + (held ? ' held' : ''); }
+      const follow = first ? 'rift' : second ? 'crescent' : s.linkTime('heavy') ? 'heavy' : '';
+      const move = s.kit.moves[p.pv + '>' + follow];
+      const kt = this.app.isKeys() && move ? this.labels[follow] + ' · ' + move.name : ''; if (this.last.kt !== kt) { this.last.kt = kt; $('#lkt').textContent = kt; } }
     for (const k in this.mk) { const m = b.m && b.m[k]; this.cls(this.mk[k], 'end', !!m && m.t < 1, 'mk' + k); }
     if (this.stB && s.styleL) { const a = STYLE.step[s.styleL - 1], z = STYLE.step[s.styleL] || 138; this.sx(this.stB, (s.style - a) / (z - a), 'sty'); } this.cls(this.s3, 'rdy', !od && p.surge >= 5, 's3'); this.cls(this.bossE, 'stg', b.state === 'stagger' || b.state === 'finish', 'stg'); if (this.last.fl !== p.flasks) { this.last.fl = p.flasks; this.healN.textContent = `HEAL ${p.flasks}`; this.heal.classList.toggle('out', !p.flasks); } }
   cue(parry) { this.cueE.className = parry ? 'w' : 'r'; }
@@ -300,17 +316,42 @@ export class UI {
     ], {duration: 240, easing: 'ease-out'});
   }
   found(sv) { return BOOK.reduce((a, _, i) => a + pageOf(i).has(sv.book), 0); }
-  book(sv, back, at = 0) {
-    this.setSkills(sv.selectedAspect);
-    const label = text => text.replace(/\b(Rift|Crescent|Overdrive)\b/g, role => this.labels[role.toLowerCase()]);
-    const badges = key => Object.values(ASPECTS).filter(k => owns(k, key))
-      .map(k => `<i style="color:${k.accent}">${k.name}</i>`).join(' ');
-    const g = BOOK[at], pg = pageOf(at), n = pg.has(sv.book), all = pg.keys.length, W = WINGS[g.wings][0];
-    this.screen(`<div class="veil"><div class="book panel"><nav>${BOOK.map((b, i) => `<button data-p="${i}" aria-pressed="${i === at}" class="${i === at ? 'on' : ''}">${label(b.tab)}<small>${pageOf(i).has(sv.book)}/${pageOf(i).keys.length}</small></button>`).join('')}</nav><p class="does">${g.to === 'fin' ? 'The biggest moves you have. They leave you open, so pick your moment' : `Ending a combo with <b>${label(g.tab)}</b> ${DOES[g.to]}`}</p><div class="rows${g.to === 'fin' ? ' f' : ''}">${g.rows.map(r => `<span class="owners">${badges(r.slots[0][0])}</span><span>${label(r.from)}${g.to === 'fin' ? '' : ' then'}</span>${[0, 1, 2].slice(0, g.to === 'fin' ? 1 : 3).map(i => { const s = r.slots[i], v = s && sv.book[s[0]]; return s ? `<b class="${v ? v > 1 ? 'gold' : '' : 'no'}">${v ? s[1] : '?'}</b>` : '<b></b>'; }).join('')}`).join('')}</div><footer><span>${n === all ? `Page complete. ${W} wings are yours` : `Fill this page to earn ${W} wings`}<br><i>Gold names were landed right after a parry or perfect dodge</i></span><button class="b p" id="bk">Back</button></footer></div></div>`);
-    this.tap('[data-p]', b => { this.app.audio.play('ui'); this.book(sv, back, +b.dataset.p); }); this.tap('#bk', back);
+  book(sv, back, at = BOOK.findIndex(page => page.kit.id === sv.selectedAspect)) {
+    const { kit, rows, wings } = BOOK[at], page = pageOf(at);
+    const tabs = BOOK.map(({kit}, i) => {
+      const p = pageOf(i);
+      return `<button data-p="${i}" aria-pressed="${i === at}" class="${i === at ? 'on' : ''}">
+        ${kit.name}<small>${p.has(sv.book)}/${p.keys.length}</small></button>`;
+    }).join('');
+    const entries = rows.map(({key, recipe, name, effect}) => {
+      const v = sv.book[key];
+      return `<div class="recipe${key === kit.fin.key ? ' signature' : ''}">
+        <span>${recipe}</span><b class="${v > 1 ? 'gold' : ''}">${v ? '◆' : '◇'} ${name}</b>
+        <span>${effect}</span></div>`;
+    }).join('');
+    this.screen(`<div class="veil"><div class="book panel" style="--accent:${kit.accent}">
+      <nav aria-label="Combo book">${tabs}</nav>
+      <p class="does">${kit.mechanic}</p>${entries}
+      <footer><span>${WINGS[wings][0]} wings · ${page.has(sv.book) === rows.length ? 'Unlocked' : 'Land all six'}
+        <br><i>Link within 1s of recovery · ◆ Discovered</i></span>
+        <button class="b p" id="bk">Back</button></footer></div></div>`);
+    this.tap('[data-p]', b => { this.app.audio.play('ui'); this.book(sv, back, +b.dataset.p); });
+    this.tap('#bk', back);
   }
   how(back, keys) { const k = (a, b) => keys ? b : a; this.screen(`<div class="veil"><div class="menu"><div class="how"><b>White flash</b><span>Tap ${k('Parry', 'F')} when it flashes, then hit back for double damage</span><b>Red flash</b><span>${k('Dodge', 'Space')}. Red attacks cannot be blocked</span><b>He gets stuck or dazed</b><span>Tap Heavy at the gold target</span><b>${k('Attack', 'Left click or J')}</b><span>Dodge or parry after the swing lands</span><b>${k('Heavy', 'Right click or K')}</b><span>Tap to stagger. Hits harder during a punish</span><b>${k(Object.values(ASPECTS[this.app.sv.selectedAspect].skills).join(', '), '1, 2, 3')}</b><span>Cost 1, 2 and 5 Surge. Fighting well fills it</span><b>Break him</b><span>Appears when he is staggered. One huge finisher</span><b>${k('Heal', 'R')}</b><span>Three flasks. Drink when he is far away</span></div><button class="b s" id="cb">Combos</button><button class="b p" id="bk">Got it</button></div></div>`); this.tap('#bk', back); this.tap('#cb', () => this.combos(back, keys)); }
-  combos(back, keys) { const k = (a, b) => keys ? b : a; this.screen(`<div class="veil"><div class="menu"><div class="how"><b>Link within one second</b><span>Use a pair listed for your Aspect in the Combo book</span><b>Three different combos</b><span>At two diamonds, use a new pair ending in ${ASPECTS[this.app.sv.selectedAspect].finishers.map(x => this.labels[x]).join(" or ")}</span><b>Your last button matters most</b><span>Attack burns him. Heavy cracks his armor. ${this.labels.rift} repeats your hits.<br>${this.labels.crescent} slows his next swing.</span><b>Press right as a hit lands</b><span>Brighter and stronger. Needs a clean press, not mashing</span><b>After a parry or perfect dodge</b><span>White gold, the strongest version of a combo</span><b>Finishers leave you open</b><span>Use them during a punish</span><b>Also try</b><span>${ASPECTS[this.app.sv.selectedAspect].special === "star" ? "Attack x3 then " + this.labels.rift : this.labels.crescent + " then Heavy"}</span></div><button class="b s" id="hb">Basics</button><button class="b p" id="bk">Got it</button></div></div>`); this.tap('#bk', back); this.tap('#hb', () => this.how(back, keys)); }
+  combos(back, keys) {
+    const kit = ASPECTS[this.app.sv.selectedAspect];
+    const example = kit.moves['rift>light'];
+    this.screen(`<div class="veil"><div class="menu"><div class="how">
+      <b>${kit.name}</b><span>${kit.mechanic}</span>
+      <b>Link within one second</b><span>Recovery pauses the timer. Follow-ups can spend your dodge reserve.</span>
+      <b>${kit.skills.rift} → Attack</b><span>${example.name} · ${example.effect}</span>
+      <b>${kit.fin.name}</b><span>Land any Surge pair during ${kit.skills.overdrive}.</span>
+      <b>White gold</b><span>Link after a parry or perfect dodge for extra power.</span>
+      </div><button class="b s" id="hb">Basics</button><button class="b p" id="bk">Got it</button></div></div>`);
+    this.tap('#bk', back);
+    this.tap('#hb', () => this.how(back, keys));
+  }
   pauseMenu(sv, on) {
     this.screen(`${ARCADE}<div class="veil"><div class="paused panel">
       <h2>Paused</h2><p>${encounter(sv.selectedBoss).name} · ${on.drill ? 'Practice' : TIERS[sv.tier].name}</p>

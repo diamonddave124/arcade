@@ -48,7 +48,28 @@ export function makeMoves(mix) {
     rift: { away: 1, build: mix({ hips: [.3, -.5, 0], chest: [.35, -.7, 0], head: [-.35, .9, 0], ...arms([-.35, .9, .35], -.9, [.35, 0, .3], -.9), ...sw(5.2), ...legs(.7, .9, -1.05, 1.15, .2), y: -.2, sp: .15, li: -.4 }), blow: mix({ hips: [0, .4, 0], chest: [-.05, .7, 0], head: [.2, -.4, 0], ...arms([-1.45, 0, -1.4], 0, [.35, 0, .5], -.3), ...sw(3.08), ...legs(.6, .15, -.7, .5, .16), y: -.16, sp: .4, li: -.2 }), rise: 0 },
     crescent: { build: mix({ hips: [.1, 0, 0], chest: [.3, 0, 0], head: [.35, 0, 0], ...arms([-1.15, .85, .3], -1.4, [-1.15, -.85, -.3], -1.4), ...sw(3.4, .6), ...dangle, sp: .2, li: -.3 }), blow: mix({ hips: [-.15, 0, 0], chest: [-.55, 0, 0], head: [-.4, 0, 0], ...arms([-.9, 0, -1.5], 0, [-.9, 0, 1.5], 0), ...sw(3), ...legs(.4, .5, -.25, .9, .12), sp: 1.1, li: .8 }), rise: 1.1 },
   };
-  return { light: l, heavy: h, rift: s1, crescent: s2, fin: F };
+  // Timed from actual weapon contact. Reuse poses, with per-move footwork.
+  const [draw, thrust] = l[1].keys;
+  const surge = {
+    Riposte: { keys: [draw, [.035, thrust[1], 84], [.08, draw[1], 72], [.26, thrust[1], 90]],
+      fwd: [.85,-.08,.1], trail: [-.06,.18] },
+    Verdict: { ...h[0], hop: [.32,-.16,0], fwd: [.6,-.12,.01] },
+    Bastion: { ...l[1], hop: null, fwd: [1,-.18,.01] },
+    Sanctuary: { ...l[1], hop: null, fwd: [1.1,-.03,.02] },
+    Judgement: { ...h[1], hop: [.38,-.2,.02] },
+    'Battering Ram': { keys: [[-.05,h[0].load,40],[.24,l[2].keys[1][1],72]], fwd: [1.2,-.13,.02] },
+    Ruin: { ...h[0], fwd: [1.2,-.22,0] },
+    Faultline: { ...h[1], hop: [1.4,-.22,.02] },
+    'Cinder Crush': { ...l[0], hop: [.52,-.08,.21] },
+    Cataclysm: { ...s2[2], hop: [1.2,-.12,.36] },
+    'Mirror Cut': { ...s2[0], spin: null, fwd: [.72,-.12,.03] },
+    'Phantom Rend': h[2],
+    'Thread Barrage': { ...s2[2], fwd: [-.6,-.06,.02] },
+    Collapse: { ...l[2], flip: null, hop: [.8,-.18,.08] },
+    Loom: s1[2]
+  };
+  return { light: l, heavy: h, surge, fin: { warden: F.light,
+    breaker: { ...F.heavy, rise: 3.1 }, weaver: F.rift } };
 }
 export const HITS = { rift: .36, crescent: .24 };
 export const hopAt = (H, u) => { const s = clamp((u - H[1]) / (H[2] - H[1])); return H[0] * Math.sin(PI * Math.pow(s, H[3] || 1)); };

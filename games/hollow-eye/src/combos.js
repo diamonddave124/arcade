@@ -1,68 +1,20 @@
-// Move labels. The sim rotates v=0..2. Staging lives in scenes.js and links.js.
-export const COMBOS = {
-  'dodge>light': 'Burning Double',
-  'parry>light': 'The Answer',
-  'heavy>light': 'Aftershock',
-  'rift>light': 'Echo',
-  'crescent>light': 'Moonsplit',
-  'overdrive>light': 'First Light',
-  'light>heavy': 'The Nail',
-  'dodge>heavy': 'Meteor',
-  'parry>heavy': 'Verdict',
-  'rift>heavy': 'Landfall',
-  'crescent>heavy': 'Moonfall',
-  'overdrive>heavy': 'Skyfall',
-  'light>rift': 'Needle',
-  'heavy>rift': 'Riftquake',
-  'dodge>rift': 'Ghost Road',
-  'parry>rift': 'Stopped Clock',
-  'crescent>rift': 'Wave Rider',
-  'overdrive>rift': 'Blue Shift',
-  'light>crescent': 'Twin Moons',
-  'heavy>crescent': 'Split Earth',
-  'dodge>crescent': 'Mirror Moon',
-  'parry>crescent': 'White Moon',
-  'rift>crescent': 'Crossmoon',
-  'overdrive>crescent': 'Blue Tide',
-};
-// The third different link in a row. The last button decides which one you get.
-export const FINISHERS = { light: ['swords', 'Rain of Swords'], heavy: ['sun', 'Black Sun'], rift: ['horizon', 'Horizon'], crescent: ['wing', 'Ink Wing'] };
-// Versions with a set piece of their own (pieces.js) are announced by their own name.
-export const NAMES = {
-  'rift>light:1': 'Firebird',
-  'rift>light:2': 'Kaleidoscope',
-  'light>rift:1': 'Zipper',
-  'crescent>light:2': 'Boomerangs',
-  'rift>crescent:2': 'Moonrise',
-  'dodge>light:1': 'Ring of Fire',
-  'dodge>light:2': 'Firefall',
-  'parry>light:1': 'Judgement',
-  'parry>light:2': 'Halo',
-  'parry>heavy:1': 'Guillotine',
-  'parry>heavy:2': 'Gavel',
-  'parry>rift:2': 'Midnight',
-  'parry>crescent:1': 'Moonbow',
-  'parry>crescent:2': 'War Fan',
-  'light>heavy:2': 'Uppercut',
-  'dodge>heavy:2': 'Timber',
-  'rift>heavy:1': "Heaven's Fist",
-  'rift>heavy:2': 'Pistons',
-  'crescent>heavy:2': 'Pendulum',
-  'overdrive>heavy:1': 'Monolith',
-  'heavy>rift:1': 'Maw',
-  'heavy>crescent:1': 'Geode',
-  'light>crescent:2': 'Firewheel',
-  'overdrive>crescent:2': 'Waterspout',
-  'crescent>rift:2': 'Flock',
-  'dodge>rift:1': 'Crossing',
-};
+import { ASPECTS } from './aspects.js';
 
-// ---------- the combo book ----------
-export const SAYS = { light: 'Attack', heavy: 'Heavy', rift: 'Rift', crescent: 'Crescent', dodge: 'Dodge', parry: 'Parry', overdrive: 'Overdrive' };
-export const EFFECT = { light: 'Burning wound', heavy: 'Armor cracked', rift: 'Echo hits', crescent: 'Slower swing', star: 'Aerial barrage', shatter: 'Magma burst' };
-export const DOES = { light: 'sets him burning', heavy: 'cracks his armor, so every hit hurts more', rift: 'leaves a tear that repeats your next hits', crescent: 'makes his next swing come late' };
+// Weapon-only links retain their original staging and legacy save keys.
+export const COMBOS = {
+  'dodge>light': 'Burning Double', 'parry>light': 'The Answer',
+  'heavy>light': 'Aftershock', 'light>heavy': 'The Nail',
+  'dodge>heavy': 'Meteor', 'parry>heavy': 'Reversal'
+};
+export const NAMES = {
+  'dodge>light:1': 'Ring of Fire', 'dodge>light:2': 'Firefall',
+  'parry>light:1': 'Reprisal', 'parry>light:2': 'Halo',
+  'parry>heavy:1': 'Guillotine', 'parry>heavy:2': 'Gavel',
+  'light>heavy:2': 'Uppercut', 'dodge>heavy:2': 'Timber'
+};
+export const SAYS = { light: 'Attack', heavy: 'Heavy', dodge: 'Dodge', parry: 'Parry' };
+export const EFFECT = { light: 'Burning wound', heavy: 'Armor cracked' };
 export const WINGS = { crimson: ['Crimson', '#b01c2a'], ashen: ['Ashen', '#7a68a8'], dawn: ['Dawn', '#e8b45a'], ember: ['Ember', '#f0701c'], basalt: ['Basalt', '#77706a'], void: ['Void', '#1f8f96'], moon: ['Moon', '#c4d6ee'], ink: ['Ink', '#2a1518'], monarch: ['Monarch', '#6a2fd0'] };
-// one entry per name you can see on screen. key is id:v when that version has a name of its own
 export const keyOf = (id, v) => NAMES[id + ':' + v] ? id + ':' + v : id;
 // Unnamed visuals share the base entry. Only a landed hit fills the book.
 export function nextVariant(id, book, start) {
@@ -72,7 +24,35 @@ export function nextVariant(id, book, start) {
   }
   return start;
 }
-export const BOOK = Object.keys(FINISHERS).map((to, i) => ({ to, tab: SAYS[to], wings: ['ember', 'basalt', 'void', 'moon'][i], rows: Object.keys(COMBOS).filter(id => id.endsWith('>' + to)).map(id => ({ from: SAYS[id.split('>')[0]], slots: [[id, COMBOS[id]], ...[0, 1, 2].filter(v => NAMES[id + ':' + v]).map(v => [id + ':' + v, NAMES[id + ':' + v]])] })) }));
-BOOK.push({ to: 'fin', tab: 'Finishers', wings: 'monarch', rows: [...Object.keys(FINISHERS).map(to => ({ from: `Three different combos, last one ends with ${SAYS[to]}`, slots: [['fin:' + to, FINISHERS[to][1]]] })), { from: 'Attack three times, then Rift', slots: [['star', 'Falling Star']] }, { from: 'QUAKE, then Heavy before the spikes fade', slots: [['shatter', 'Shatter']] }] });
-export const pageOf = i => { const k = BOOK[i].rows.flatMap(r => r.slots.map(s => s[0])); return { keys: k, has: b => k.filter(x => b[x]).length }; };
-export const BOOK_ALL = BOOK.reduce((a, _, i) => a + pageOf(i).keys.length, 0);
+
+export const BOOK = Object.values(ASPECTS).map((kit, i) => {
+  const labels = { ...SAYS, ...kit.skills };
+  const rows = Object.entries(kit.moves).map(([pair, move]) => ({
+    ...move, recipe: pair.split('>').map(role => labels[role]).join(' → ')
+  }));
+  rows.push({ ...kit.fin, recipe: labels.overdrive + ' + any pair' });
+  return { kit, rows, wings: ['moon', 'ember', 'void'][i] };
+});
+export const pageOf = i => {
+  const keys = BOOK[i].rows.map(r => r.key);
+  return { keys, has: book => keys.filter(key => book[key]).length };
+};
+export const BOOK_ALL = BOOK.reduce((n, page) => n + page.rows.length, 0);
+
+// Preserve every earned color. Keep the other page rewards attainable too.
+export function unlockWings(sv) {
+  const unlocked = [];
+  const grant = id => {
+    if (sv.looks.includes(id)) return;
+    sv.looks.push(id);
+    unlocked.push(WINGS[id][0]);
+  };
+  let complete = 0;
+  BOOK.forEach(({ wings }, i) => {
+    const page = pageOf(i);
+    if (page.has(sv.book) === page.keys.length) { grant(wings); complete++; }
+  });
+  if (BOOK.every(({kit}) => sv.book[kit.fin.key])) grant('basalt');
+  if (complete === BOOK.length) grant('monarch');
+  return unlocked;
+}

@@ -147,7 +147,14 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .b em{font-style:normal;color:#c9b88e;margin-left:calc(4*var(--u))}
 .sw{width:calc(34*var(--u));height:calc(34*var(--u));padding:calc(6*var(--u))}.sw i{display:block;width:100%;height:100%;transform:rotate(45deg) scale(.82);border:1.5px solid #6d5528}.sw.on i{border-color:#fff;box-shadow:0 0 calc(7*var(--u)) #ffd28a}.lk{display:flex;align-items:center}
 .book nav{display:flex;border-bottom:1px solid #6d5528}.book nav button{flex:1;padding:calc(9*var(--u)) 0 calc(8*var(--u));font-size:calc(18*var(--u));color:#d3c8b5}.book nav small{font:600 calc(11.5*var(--u))/1 "Avenir Next Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;margin-left:calc(5*var(--u));color:#c2b7a8}.book nav .on{color:var(--accent);background:var(--wash);box-shadow:inset 0 -2px var(--accent)}.book nav .on small{color:var(--accent)}
-.does{font-size:calc(17*var(--u));color:#d9cba8;margin:calc(9*var(--u)) 0 calc(6*var(--u))}.does b{color:#ffc46a;font-weight:600}.rows{display:grid;grid-template-columns:auto 1fr 1fr 1fr;column-gap:calc(18*var(--u));font-size:calc(17.5*var(--u));min-height:calc(168*var(--u));align-content:start}.rows span,.rows b{height:calc(28*var(--u));line-height:calc(28*var(--u));white-space:nowrap;font-weight:600}.rows span{color:#b9a983}.rows.f{grid-template-columns:auto 1fr}.rows .no{color:#a99c85}.rows .gold{color:#ffc46a;text-shadow:0 0 calc(8*var(--u)) rgba(255,170,60,.55)}
+.book .does{color:var(--accent);margin:calc(8*var(--u)) 0;text-align:center}
+.book .recipe{display:grid;grid-template-columns:28% 26% 46%;align-items:center;min-height:calc(31*var(--u));border-top:1px solid #fff3d51c;white-space:nowrap;font-size:max(13px,calc(18*var(--u)))}
+.recipe span:first-child{color:var(--accent);font:600 max(11px,calc(14*var(--u))) system-ui,sans-serif}
+.recipe span:last-child{color:#d9cdbb}
+.recipe .gold{color:#ffce76}
+.recipe.signature{background:var(--wash);border-block:1px solid var(--accent);color:var(--accent)}
+#marks [data-m=magma]{color:#ff7642}
+#marks [data-m=clone],#marks [data-m=portal],#marks [data-m=echo]{color:#91bbff}
 .book footer{display:flex;justify-content:space-between;align-items:center;font-size:calc(16*var(--u));line-height:1.3;color:#d9cba8;margin-top:calc(4*var(--u))}.book footer i{font-style:normal;font-size:calc(14.5*var(--u));color:#c2b7a8}.book footer .b{margin:0}
 #marks svg{fill:rgba(12,7,7,.6)}#pp{margin-left:calc(8*var(--u));margin-right:auto}
 
@@ -164,11 +171,8 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 #punishTarget svg{width:100%;height:100%;padding:10%;fill:none;stroke:#fff0bf;stroke-width:2;stroke-linejoin:round}
 #punishTarget::after{content:"";position:absolute;top:100%;left:30%;width:40%;height:26%;background:#ffd37c;clip-path:polygon(0 0,100% 0,50% 100%)}
 
-#pips:after,.owners i{font:600 calc(11*var(--u))/1.6 system-ui;letter-spacing:.04em}
+#pips:after{font:600 calc(11*var(--u))/1.6 system-ui;letter-spacing:.04em}
 #pips:after{content:attr(data-aspect) attr(data-tier);color:var(--ink);text-shadow:0 1px 3px #000;text-transform:uppercase}
-.book .rows{grid-template-columns:auto auto repeat(3,1fr);column-gap:calc(10*var(--u))}
-.book .rows.f{grid-template-columns:auto auto 1fr}
-.owners i{letter-spacing:0}
 .rank.record{animation:record .85s ease-out}
 @keyframes record{35%{box-shadow:inset 0 0 0 1px #ffcd72,0 0 14px #c4203244;background:#a728253b}}
 @media(prefers-reduced-motion:reduce){.rank.record{animation:none}}
@@ -267,13 +271,9 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .paused footer button{padding-inline:calc(12*var(--u))}
 .paused #lv{color:#ffb6a5}
 .book nav button{min-height:44px;font-size:max(14px,calc(18*var(--u)))}
-.book .rows{font-size:max(13px,calc(17.5*var(--u)))}
-.book .rows b:not(.no){font-weight:700}
 .book .does,.book footer{font-size:max(13px,calc(17*var(--u)))}
 .book footer i{font-size:max(11px,calc(14.5*var(--u)))}
-.book .rows>*{border-bottom:1px solid #fff3d516}
 .book footer{margin-top:calc(10*var(--u))}
-.book .owners i{font-size:max(9px,calc(11*var(--u)));font-style:normal}
 .sys #arcade{font-size:1.1em}
 .sys .b{border-color:var(--line)}
 .sys .stat button{color:var(--accent);border-color:var(--line)}

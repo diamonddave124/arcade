@@ -30,6 +30,18 @@ export const PIECES = {
   'crescent>light:2': ['boomerangs'],
   'rift>crescent:2': ['moonrise', 0, .05],
 };
+// Sweep start/end (Hz), duration, envelope spacing and pulse count.
+const SURGE = {
+  Riposte: [1730, 840, .105, .117, 2], Verdict: [2110, 185, .28],
+  Bastion: [520, 1640, .21, .04, 3], Sanctuary: [660, 2760, .14],
+  Judgement: [2470, 720, .31, .032, 3], Crownfall: [188, 1580, .36, .095, 3],
+  'Battering Ram': [162, 42, .16], Ruin: [340, 44, .28],
+  Faultline: [143, 35, .16, .065, 4], 'Cinder Crush': [94, 420, .14, .032, 3],
+  Cataclysm: [225, 39, .37, .068, 3], Anvil: [87, 380, .46],
+  'Mirror Cut': [1360, 320, .13, .015, 2], 'Phantom Rend': [870, 163, .19, .22, 2],
+  'Thread Barrage': [420, 1860, .095, .024, 4], Collapse: [2400, 82, .28],
+  Loom: [185, 2140, .12, .065, 2], Eclipse: [1140, 162, .12, .066, 6]
+};
 export class Audio {
   constructor() { this.sources = new Set(); this.last = {}; this.turn = {}; this.voices = []; this.row = 0; this.on = true; this.ok = false; this.level = 0; this.playing = false; }
   // WebKit may accept the release gesture only. Retry after interruptions
@@ -185,6 +197,16 @@ export class Audio {
       case 'feint':
         for (const at of [.03,.21]) this.tone('triangle',540,110,.27,.01,.09,{to:this.warn,at});
         break;
+    }
+  }
+  surge(name, beat) {
+    if (!this.ok || !this.on) return;
+    const [a,b,d,gap=0,n=1] = SURGE[name], to = this.combo;
+    const low = a < 400 && b < 500;
+    for (let i=0; i<n; i++) {
+      const at = i*(beat || gap);
+      this.tone(low ? 'triangle' : 'sine', a, b, low ? .36 : .14, .003, d, {at,to});
+      this.hiss(low ? 'lowpass' : 'bandpass', a*3, b*2, 1.5, low ? .39 : .19, .006, d*.76, {at,to});
     }
   }
   play(n, p) {

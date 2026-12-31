@@ -59,7 +59,7 @@ export class HunterAnim {
     this.m.swordL.rotation.set(...rest.sl);
   }
   // a linked move has begun: he performs it instead of swinging the plain way
-  begin(lk) { this.glow = 0; this.fin = null; this.mv = { to: lk.to, M: MV[lk.to][(lk.v + (FROM[lk.from] || 0)) % 3], u: -9, st: 0, hit: 0, big: lk.tier > 1 || lk.q > 1 }; }
+  begin(lk) { this.glow = 0; this.fin = null; this.mv = { to: lk.to, M: MV.surge[lk.move?.name] || MV[lk.to][(lk.v + (FROM[lk.from] || 0)) % 3], u: -9, st: 0, hit: 0, big: lk.tier > 1 || lk.q > 1 }; }
   // finisher: hold the image for d seconds, then break it
   finish(to, d) { this.fin = { F: MV.fin[to], to, t: 0, d }; this.mv = null; }
   drop() { this.mv = this.fin = null; }
@@ -78,13 +78,13 @@ export class HunterAnim {
     if (p.state === 'ward') return [P0.guard, 36];
     if (p.state === 'free' && p.thrust > 0) return [P0.thrust, 54];
     if (p.state === 'rush') return [p.did ? P0.slam : P0.rift, 40];
-    if (p.state === 'cres' && p.slam) return [p.t < .17 ? P0.charge : P0.slam, 36];
+    if (p.state === 'cres' && p.slam && !this.cur) return [p.t < .17 ? P0.charge : P0.slam, 36];
     const c0 = this.cur; if (c0) { if (c0.F) return c0.t < c0.d - .03 ? [c0.F.build, 15] : [c0.F.blow, 60]; if (c0.u < -5) return [c0.M.load, 18]; for (const [e, P, k] of c0.M.keys) if (c0.u <= e) { if (P) return [P, k]; break; } }
     const w = this.m.weapon, W = WEAPONS[w], C = CL[w], seq = (c, m) => { const t = p.t; if (t < m.hit * .55) return [c[0], 34 * Math.min(1.3, .16 / m.hit + .25)]; if (t < m.next + .06) return [c[1], 42]; return [REST[w], 10]; };
     switch (p.state) {
       case 'atk': return seq(C.l[p.combo], W.combo[p.combo]); case 'heavy': return seq(C.h, W.heavy); case 'cres': return seq(C.c, { hit: .24, next: .45 });
       case 'guard': return p.guardT > 5 ? [P0.parry, 40] : [P0.guard, 34]; case 'dodge': return [p.back ? P0.dodgeB : P0.dodgeF, 30];
-      case 'hurt': return [P0.hurt, 26]; case 'heal': return [P0.heal, 14]; case 'rift': return [P0.rift, 40]; case 'star': { const X = PD.star, k = (p.t - X.first) / X.gap; if (p.t > X.end - .02) return [P0.slam, 55]; if (p.t > X.dive - .03) return [P0.dive, 45]; if (p.t > X.rise) return [P0.leapUp, 26]; const c = C.l[Math.max(0, Math.floor(k)) % C.l.length]; return [k < 0 ? P0.rift : c[1], 60]; } case 'ignite': return [P0.burst, 28]; case 'dead': return [P0.dead, 6]; case 'clash': return [P0.clash, 22];
+      case 'hurt': return [P0.hurt, 26]; case 'heal': return [P0.heal, 14]; case 'rift': return [P0.rift, 40]; case 'ignite': return [P0.burst, 28]; case 'dead': return [P0.dead, 6]; case 'clash': return [P0.clash, 22];
       case 'exec': { const t = p.t, X = PD.exec; if (t < .24) return [P0.dodgeF, 26]; for (let i = 0; i < 3; i++) if (t < X.cuts[i] + .06) { const c = C.l[i % C.l.length]; return [t < X.cuts[i] - .07 ? c[0] : c[1], 48]; } return t < X.land - .03 ? [P0.leapUp, 18] : [P0.slam, 44]; }
     } return [REST[w], 11];
   }
