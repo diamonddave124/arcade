@@ -2,7 +2,7 @@ name: Gemini 4 Neon Audit
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, ready_for_review]
   issue_comment:
     types: [created]
 
@@ -17,7 +17,8 @@ jobs:
       (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
        github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-       contains(github.event.comment.body, '/neon-audit'))
+       github.event.comment.body == '/audit' &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     concurrency:
       group: neon-audit-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: true
@@ -47,16 +48,16 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         with:
           script: |
-            const {execFileSync} = require('node:child_process')
+            const {execFileSync, spawn} = require('node:child_process')
             const {BASE, HEAD_SHA, GEMINI_API_KEY} = process.env
             const git = (...args) => execFileSync('git', args, {
-              encoding: 'utf8', maxBuffer: 2_000_000, stdio: ['ignore','pipe','pipe'],
+              encoding: 'utf8', maxBuffer: 64 * 1024, stdio: ['ignore','pipe','pipe'],
               env: {PATH: process.env.PATH}
             })
             const heading = '## Gemini 4 Neon Audit'
             const issue = {...context.repo, issue_number: context.issue.number}
             let message
-            let failure = 'Unable to read audit rules or PR changes. Check commit availability and the 2 MB diff limit.'
+            let failure = 'Unable to read audit rules or PR changes. Check commit availability and the size of GEMINI.md.'
             try {
               const range = BASE + '...' + HEAD_SHA
               // Keep the built page, embedded images and bundled audio worker out of both inputs.
@@ -64,48 +65,104 @@ jobs:
                 ':(exclude)games/hollow-eye/index.html',
                 ':(exclude)games/hollow-eye/src/assets.gen.js',
                 ':(exclude)games/hollow-eye/src/worker.gen.js']
-              const diff = git('diff', '--no-ext-diff', '--no-textconv', ...scope)
-              const paths = git('diff', '--no-renames', '--diff-filter=AMT', '--name-only', '-z', ...scope)
-                .split('\0').filter(path => /\.html$/i.test(path) ||
-                  /^games\/hollow-eye\/src\/.*\.(js|css)$/i.test(path) ||
-                  path === 'games/hollow-eye/build.mjs')
-              const files = []
-              let total = 0
-              failure = 'Review files exceed the 512 KiB per-file or 2 MB combined audit limit. Split the PR.'
-              for (const path of paths) {
-                const blob = HEAD_SHA + ':' + path
-                const size = Number(git('cat-file', '-s', blob))
-                total += size
-                if (size > 524288 || total > 2000000) throw new Error()
-                files.push({path, text: git('cat-file', 'blob', blob)})
-              }
-              // Bootstrap the first PR introducing GEMINI.md.
-              const rules = git('ls-tree', BASE, '--', 'GEMINI.md')
-                ? git('cat-file', 'blob', BASE + ':GEMINI.md')
-                : git('cat-file', 'blob', HEAD_SHA + ':GEMINI.md')
-              failure = 'Missing GEMINI_API_KEY. Configure the repository Actions secret.'
-              if (!GEMINI_API_KEY) throw new Error()
-              failure = 'Gemini API request failed or timed out. Check connectivity and retry.'
-              const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY},
-                redirect: 'error',
-                signal: AbortSignal.timeout(240000),
-                body: JSON.stringify({
-                  systemInstruction: {parts: [{text: rules}]},
-                  contents: [{role: 'user', parts: [{text: JSON.stringify({diff, files})}]}],
-                  generationConfig: { thinkingConfig: { thinkingLevel: "medium" }, maxOutputTokens: 16384 }
-                })
+              // Bound memory even for a single enormous minified line. Stop Git
+              // once the patch prefix is full and flag partial coverage in the PR.
+              const limit = 32 * 1024
+              const child = spawn('git', ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', ...scope], {
+                stdio: ['ignore', 'pipe', 'ignore'], env: {PATH: process.env.PATH}
               })
-              if (!response.ok) {
-                failure = 'Gemini API returned HTTP ' + response.status + '. Check model access, credentials and quota.'
-                throw new Error()
+              const done = new Promise((resolve, reject) => {
+                child.once('error', reject)
+                child.once('close', resolve)
+              })
+              let patch = Buffer.alloc(0)
+              for await (const chunk of child.stdout) {
+                patch = Buffer.concat([patch, chunk.subarray(0, limit + 1 - patch.length)])
+                if (patch.length > limit) {
+                  child.kill()
+                  break
+                }
               }
-              failure = 'Gemini returned an incomplete, invalid or oversized review. Retry the audit.'
-              const candidate = (await response.json()).candidates?.[0]
-              const review = candidate?.content?.parts?.filter(p => !p.thought).map(p => p.text).join('').trim()
-              if (!review || candidate.finishReason !== 'STOP' || review.length > 65000) throw new Error()
-              message = review.replaceAll(GEMINI_API_KEY, '[redacted]')
+              const code = await done
+              if (code !== 0 && patch.length <= limit) throw new Error()
+              if (!patch.length) {
+                message = 'No auditable changes after generated files were excluded. Gemini was not called.'
+              } else {
+                // Bootstrap the first PR introducing GEMINI.md.
+                const rules = git('ls-tree', BASE, '--', 'GEMINI.md')
+                  ? git('cat-file', 'blob', BASE + ':GEMINI.md')
+                  : git('cat-file', 'blob', HEAD_SHA + ':GEMINI.md')
+                failure = 'Missing GEMINI_API_KEY. Configure the repository Actions secret.'
+                if (!GEMINI_API_KEY) throw new Error()
+                // Budget the serialized user input, including JSON escaping. Leave
+                // room for trusted rules and prioritize the patch over duplicate blobs.
+                failure = 'GEMINI.md exceeds the audit input budget. Shorten the rules before retrying.'
+                const budget = limit - Buffer.byteLength(rules)
+                if (budget < 8192) throw new Error()
+                const input = {diff: patch.toString('utf8'), files: [], partial: false}
+                const fits = () => Buffer.byteLength(JSON.stringify(input)) <= budget
+                input.partial = patch.length > limit
+                while (!fits()) {
+                  input.partial = true
+                  input.diff = input.diff.slice(0, Math.floor(input.diff.length * .9))
+                }
+                if (!input.partial) {
+                  failure = 'Unable to load supplemental context from the PR head.'
+                  const paths = git('diff', '--no-renames', '--diff-filter=AMT', '--name-only', '-z', ...scope)
+                  for (const path of paths.split('\0')) {
+                    if (!/\.html$/i.test(path) && !/^games\/hollow-eye\/(src|bt)\//.test(path) &&
+                        path !== 'games/hollow-eye/build.mjs') continue
+                    const blob = HEAD_SHA + ':' + path
+                    if (Number(git('cat-file', '-s', blob)) > budget) continue
+                    input.files.push({path, text: git('cat-file', 'blob', blob)})
+                    if (!fits()) input.files.pop()
+                  }
+                }
+                const body = JSON.stringify({
+                  systemInstruction: {parts: [{text: rules}]},
+                  contents: [{role: 'user', parts: [{text: JSON.stringify(input)}]}],
+                  generationConfig: {thinkingConfig: {thinkingLevel: 'medium'}, maxOutputTokens: 4096}
+                })
+                const delays = [20, 45]
+                let response
+                for (let attempt = 0; ; attempt++) {
+                  failure = 'Gemini API request failed or timed out. Check connectivity and retry.'
+                  response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent', {
+                    method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY},
+                    redirect: 'error', signal: AbortSignal.timeout(240000), body
+                  })
+                  if (response.ok) break
+                  failure = 'Gemini API returned HTTP ' + response.status + '. Check model access and credentials.'
+                  if (response.status !== 429) throw new Error()
+
+                  // Only expose allowlisted fields. Never log headers or raw responses.
+                  const {error = {}} = await response.json().catch(() => ({}))
+                  const details = Array.isArray(error.details) ? error.details : []
+                  const quotas = details.flatMap(d => d.violations || []).map(v =>
+                    [v.quotaId, v.quotaMetric, v.description].filter(Boolean).join(' '))
+                  const reason = [error.message, ...quotas, ...details.flatMap(d => [d.reason, d.metadata?.quota_limit, d.metadata?.quota_metric])].filter(Boolean).join(' | ')
+                    .replaceAll(GEMINI_API_KEY, '[redacted]')
+                    .replace(/AIza[\w-]+|(?:key|token|authorization)\s*[:=]\s*\S+/gi, '[redacted]')
+                    .replace(/[\r\n`<>]+/g, ' ')
+                  const hard = /per[ _-]?day|daily|\brpd\b|spend|billing|budget|credit|limit:\s*0\b/i.test(reason)
+                  const minute = !hard && /per[ _-]?minute|\b[tr]pm\b/i.test(reason)
+                  const hint = hard ? 'Check daily limits and billing.' : minute ?
+                    'Per-minute quota exhausted. Retry later with /audit.' : 'Check the Gemini quota dashboard.'
+                  failure = 'Gemini HTTP 429. ' + hint + ' `' + (reason.slice(0, 900) || 'No quota detail provided') + '`'
+                  if (!minute || attempt >= delays.length) throw new Error()
+                  const retry = details.find(d => d.retryDelay)?.retryDelay
+                  const wait = Math.max(delays[attempt], Number(response.headers.get('retry-after')), Math.ceil(parseFloat(retry || 0)))
+                  if (!Number.isFinite(wait) || wait > 60) throw new Error()
+                  core.warning(failure + ' Retrying in ' + wait + 's.')
+                  await new Promise(resolve => setTimeout(resolve, wait * 1000))
+                }
+                failure = 'Gemini returned an incomplete, invalid or oversized review. Retry the audit.'
+                const candidate = (await response.json()).candidates?.[0]
+                const review = candidate?.content?.parts?.filter(p => !p.thought).map(p => p.text).join('').trim()
+                if (!review || candidate.finishReason !== 'STOP' || review.length > 65000) throw new Error()
+                message = (input.partial ? '**Partial audit.** Only the beginning of the diff fit the 32 KiB input budget.\n\n' : '') +
+                  review.replaceAll(GEMINI_API_KEY, '[redacted]')
+              }
             } catch {
               message = '**Audit failed.** ' + failure
               core.setFailed(failure)
