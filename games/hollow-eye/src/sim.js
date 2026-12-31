@@ -1,3 +1,4 @@
+import { STING, stingHP, stepSting, stingMoves } from './sting.js';
 import { BLADE, bossOf, duelGap, separateDuel, bladeReach, deflect, stepDuel, duelMultiplier, encounter, hammerHeavy, heavyPosture } from './duel.js';
 import { ASPECTS, aspectOf } from './aspects.js';
 import { ARENA, PLAYER as P, ATTACKS as A, BOSS as B, LEVEL, WEAPONS, TIERS, STYLE, MARKS } from './data.js';
@@ -12,6 +13,8 @@ export class Sim {
   reset(firstTime = false) {
     this.boss = bossOf(this.stats.boss);
     this.duel = this.boss === BLADE;
+    this.sting = this.boss === STING;
+    this.eye = this.boss === B.id;
     if (this.practice && !encounter(this.boss).drills.includes(this.practice.id)) this.practice = null;
     this.aspect = aspectOf(this.stats.aspect);
     this.kit = ASPECTS[this.aspect];
@@ -20,7 +23,8 @@ export class Sim {
     this.time = 0; this.hitstop = 0; this.slowT = 0; this.over = null; this.running = false;
     this.p = { x: 0, z: 6.2, vx: 0, vz: 0, yaw: Math.PI, hp: maxHp, maxHp, st: P.stamina, stDelay: 0, surge: 1, flasks: P.flasks,
       state: 'free', t: 0, combo: 0, comboT: 0, inv: 0, ward: 0, guardT: 9, lastGuard: -9, od: 0, move: 0, did: false, dir: [0, 1], buf: null, bufT: 0, stepT: 0, y: 0, rip: 0, hold: 0, str: 0, strT: 0, get riftT() { return this.pv === 'rift' ? this.skillT : 0; }, pv: null, pvT: 0, skillT: 0, lk: null, seen: [], chainT: 0, gold: 0, lock: 0, hitAt: -9, prT: -9, clean: null }; this.wave = null; this.used = {}; this.sinceStar = 99; this.finCd = 0;
-    this.b = { x: 0, z: -2.2, yaw: 0, hp: B.hp * this.tier.hp, maxHp: B.hp * this.tier.hp, y: 0, air: false, stag: 0, stagDelay: 0, phase: 0, state: 'idle', t: 0, gap: 0.9, queue: [], act: null, move: 0, headDown: false, headX: 0, headZ: 0, lastS: -1, n: 0, flinch: 0, delay: 0, m: {} };
+    const bossHP = (this.sting ? stingHP : B.hp) * this.tier.hp;
+    this.b = { x: 0, z: -2.2, yaw: 0, hp: bossHP, maxHp: bossHP, y: 0, air: false, stag: 0, stagDelay: 0, phase: 0, state: 'idle', t: 0, gap: 0.9, queue: [], act: null, move: 0, headDown: false, headX: 0, headZ: 0, lastS: -1, n: 0, flinch: 0, delay: 0, m: {} };
     this.hand = { state: 'rest', t: 0 };
     this.handN = 0; this.soft = false;
     this.pendingStagger = false; this.lateRing = 0; this.beam = null;
@@ -28,14 +32,14 @@ export class Sim {
     this.s = { dealt: 0, damageTaken: 0, punishes: 0, parries: 0, perfects: 0, hits: 0, handParries: 0, eyeHits: 0, execs: 0, clashes: 0, top: 0, flasksUsed: 0, killer: null };
     this.lethal = null;
     this.splits = this.practice ? null : Array.from({ length: 3 }, () => ({ time: 0, hits: 0 }));
-    this.bt = 0; this.rad = B.body;
+    this.bt = 0; this.rad = this.sting ? 2.8 : B.body;
   }
   get tempo() { return this.practice ? this.practice.speed : B.phases[this.b.phase].tempo * this.tier.tempo; }
   get rate() { return this.p.od > 0 ? P.overdrive.rate : 1; }
   dist() { return Math.hypot(this.p.x - this.b.x, this.p.z - this.b.z); }
   distanceBand(d = this.dist()) {
     if (d >= 10) return 'far';
-    return d < (this.duel ? bladeReach.cut : A.sweep.range) ? 'close' : 'mid';
+    return d < (this.sting ? 5.4 : this.duel ? bladeReach.cut : A.sweep.range) ? 'close' : 'mid';
   }
   toBoss() { return Math.atan2(this.b.x - this.p.x, this.b.z - this.p.z); }
 
@@ -55,9 +59,9 @@ export class Sim {
     for (let i = this.delayed.length - 1; i >= 0; i--) { const d = this.delayed[i]; d.t -= dt; if (d.t <= 0) { this.delayed.splice(i, 1); d.f(); } }
     // walls and body collision
     const r = Math.hypot(p.x, p.z), R = ARENA.radius - 0.6; if (r > R) { p.x *= R / r; p.z *= R / r; }
-    const low = this.b.state === 'stagger' || this.b.state === 'finish'; this.rad += ((low ? 2.95 : B.body) - this.rad) * Math.min(1, dt * 9);
+    const low = this.b.state === 'stagger' || this.b.state === 'finish'; this.rad += ((low ? 2.95 : this.sting ? 2.8 : B.body) - this.rad) * Math.min(1, dt * 9);
     if (this.b.headDown && p.state !== 'rift' && p.state !== 'dodge' && p.state !== 'exec' && p.state !== 'star') { const hx = p.x - this.b.headX, hz = p.z - this.b.headZ, hd = Math.hypot(hx, hz) || .01; if (hd < 1.65) { const m = Math.min(1.65 - hd, dt * 9); p.x += hx / hd * m; p.z += hz / hd * m; } }
-    if (this.duel) return separateDuel(this, R);
+    if (this.duel || this.sting) return separateDuel(this, R);
     const d = this.dist();
     if (d < this.rad && p.state !== 'rift' && p.state !== 'star' && !this.b.air && this.b.state !== 'dead') { const k = this.rad / (d || 1); p.x = this.b.x + (p.x - this.b.x) * k; p.z = this.b.z + (p.z - this.b.z) * k; }
   }
@@ -121,7 +125,7 @@ export class Sim {
   }
   // damage from a mark. Only Weaver recovers Surge from echo damage
   bleed(dmg, kind) { const b = this.b; if (b.state === 'dead' || b.state === 'trans' || b.state === 'finish' || this.over) return; const floor = this.floor(), hp0 = b.hp; b.hp = Math.max(b.hp - dmg, floor * b.maxHp); if (this.practice) b.hp = Math.max(b.hp, b.maxHp * .7); this.s.dealt += hp0 - b.hp; this.s[kind] = (this.s[kind] || 0) + hp0 - b.hp; if (kind === 'echo' && this.aspect === 'weaver' && b.hp < hp0) this.addSurge(.1); this.emit('bleed', { kind, dmg }); this.turnPoint(floor); }
-  floor() { const b = this.b; return b.phase < 2 ? B.phases[b.phase].until : B.finisherAt; }
+  floor() { const b = this.b; if (this.sting) return [.66,.33,0][b.phase]; return b.phase < 2 ? B.phases[b.phase].until : B.finisherAt; }
   turnPoint(floor) { const b = this.b; if (!this.practice && b.hp <= floor * b.maxHp + 0.01) { if (b.phase < 2) this.phaseShift(); else if (b.state !== 'finish') this.finishReady(); } }
   dropCombo() { const p = this.p; p.pv = p.lk = null; p.seen = []; p.gold = 0; p.hold = 0; p.comboT = 0; p.str = 0; p.strT = 0; }
   odCost(c) { const p = this.p; if (p.od > 0) p.od = Math.max(0.01, p.od - c * P.overdrive.pipTime); else p.surge -= c; }
@@ -322,7 +326,7 @@ export class Sim {
     if (p.t < m.hit) { p.yaw += angDiff(y, p.yaw) * Math.min(1, dt * 25); const gap = d - Math.max(this.duel ? duelGap : 2.1, this.rad + .15); if (gap > 0 && d < 8.5) { const v = Math.min(m.lunge / m.hit * this.rate, gap / Math.max(dt, m.hit - p.t + dt)); p.x += Math.sin(y) * v * dt; p.z += Math.cos(y) * v * dt; } }
     if (!p.did && p.t >= m.hit) {
       p.did = true;
-      const eyeD = this.b.headDown ? Math.hypot(p.x - this.b.headX, p.z - this.b.headZ) : 99;
+      const eyeD = this.sting && this.b.headDown ? Math.max(0,d-1.1) : this.b.headDown ? Math.hypot(p.x - this.b.headX, p.z - this.b.headZ) : 99;
       if (!this.b.air && d < this.W.reach + (this.rad > 2 ? .6 : 0) + (heavy ? 0.5 : 0) || eyeD < 3.1) {
         if (this.duel && deflect(this, m, p.lk, heavy || p.combo === this.W.combo.length - 1)) {
           p.lk = null;
@@ -404,6 +408,28 @@ export class Sim {
     if (this.duel && kind === 'heavy' && this.stats.weapon === 'hammer') dmg *= hammerHeavy[this.aspect];
     dmg *= (1 + this.stats.str * LEVEL.str) * (p.od > 0 ? P.overdrive.dmg : 1) * STYLE.dmg[this.styleL]; if (kind !== 'hand') this.addStyle(kind === 'light' ? .8 * 13 / this.W.combo[0].dmg + .5 : 2);
     let rip = false; if (p.rip > 0 && ['light', 'finish', 'heavy'].includes(kind)) { rip = true; p.rip = 0; dmg *= P.parry.riposte; stop = Math.max(stop || 0, 0.09); }
+    if (this.sting) {
+      // Committed attacks brace the plates. Counters bypass them, and the
+      // slower weapons get more force per opening between the claws.
+      if (punish || rip) dmg *= this.W === WEAPONS.hammer ? 1.7 : this.W === WEAPONS.sword ? 1.4 : 1;
+      else if (b.act && !b.act.done && p.gold <= 0) {
+        dmg *= .62;
+        stag *= .52;
+      }
+      // Blunt weapon contacts splinter the shell. Keep skill damage shared.
+      if (this.W === WEAPONS.hammer && ['light','finish','heavy'].includes(kind)) {
+        dmg *= 1.5;
+        if (kind === 'heavy' && (punish || rip || !b.act || b.act.done)) stag *= 1.8;
+      }
+      // Weaver has no Heavy finisher. Its hammer can instead open the
+      // shell with The Rift. Only a clean parry can amplify a riposte.
+      if (this.aspect === 'weaver' && this.W === WEAPONS.hammer) {
+        if (kind === 'rift') stag += 12;
+        if (rip) dmg *= 1.8;
+        if (p.rushed && kind === 'light' && !eye) dmg *= .5;
+      }
+      if (punish || kind === 'shatter') b.cracks = Math.min(3,(b.cracks || 0)+1);
+    }
     if (this.duel) {
       dmg *= duelMultiplier(this, punish, rip);
       if (kind === 'heavy') stag *= heavyPosture(this, punish, rip);
@@ -437,7 +463,7 @@ export class Sim {
     this.emit('clear');
   }
   phaseShift() {
-    const b = this.b, p = this.p; this.clearActs(); this.clearMarks(); this.wave = null; this.emit('waveGone'); this.pendingStagger = false; b.phase++; if (this.duel) b.n = 0; b.state = 'trans'; b.t = 0; b.dur = b.phase === 2 ? 3.4 : 2.3; b.stag = 0;
+    const b = this.b, p = this.p; this.clearActs(); this.clearMarks(); this.wave = null; this.emit('waveGone'); this.pendingStagger = false; b.phase++; if (!this.eye) b.n = 0; b.state = 'trans'; b.t = 0; b.dur = b.phase === 2 ? 3.4 : 2.3; b.stag = 0;
     const y = this.toBoss(); if (this.dist() < 6 && p.state !== 'dodge') { p.vx = -Math.sin(y) * 13; p.vz = -Math.cos(y) * 13; p.hurtDur = 0.45; this.set('hurt'); } p.inv = b.dur;
     p.flasks = Math.min(P.flasks, p.flasks + P.phaseFlask); this.emit('phase', { n: b.phase });
   }
@@ -452,6 +478,7 @@ export class Sim {
     if (b.state === 'stagger') { b.stag = B.stagger * Math.max(0, 1 - b.t / B.staggerTime); if (b.t >= B.staggerTime) { b.state = 'idle'; b.t = 0; b.gap = 0.7; b.stag = 0; this.emit('staggerEnd'); } this.stepHand(dt); return; }
     if (b.state === 'trans') { if (b.t >= b.dur) { b.state = 'idle'; b.t = 0; b.gap = 0.8; b.fresh = 2; this.emit('phaseGo', { n: b.phase }); } this.stepHand(dt); return; }
     if (p.state === 'dead') { this.stepHand(dt); return; }
+    if (this.sting) return stepSting(this, dt);
     if (this.duel) return stepDuel(this, dt);
     if (this.lateRing > 0) { this.lateRing -= dt; if (this.lateRing <= 0) { const r = { x: b.x, z: b.z, r: 1.2, n: 0, id: 'leap' }; this.rings.push(r); this.emit('ring', r); } }
     this.stepHand(dt);
@@ -524,7 +551,7 @@ export class Sim {
     // Decide at the chain boundary, after recovery. Keep the rolled neutral
     // gap, independent Hand clock and any already telegraphed hazards.
     if (next && !this.practice) {
-      const reach = this.duel ? bladeReach[next] : next === 'hammer' ? hammerReach + A.hammer.radius : A[next].range;
+      const reach = this.sting ? stingMoves[next].range : this.duel ? bladeReach[next] : next === 'hammer' ? hammerReach + A.hammer.radius : A[next].range;
       if (reach != null && this.dist() >= reach) b.queue.length = 0;
     }
     b.act = null; b.headDown = false; b.y = 0; b.air = false; this.beam = null;

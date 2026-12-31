@@ -1,3 +1,4 @@
+import { STING } from './sting.js';
 import { controls, readControls, encode, fit, arrange, resize } from './controls.js';
 import { BLADE, encounter, encounters, bladeStrings, stringName } from './duel.js';
 import { bestGrade, recordsFor, bossRecord } from './mastery.js';
@@ -139,7 +140,7 @@ export class UI {
       <span>${name}</span>${cells.join('')}</div>`;
     const tiers = TIERS.map((t, i) => {
       const locked = i > sv.tierMax, best = records[sv.selectedAspect]?.[i];
-      const note = ['Base challenge', sv.selectedBoss === BLADE ? 'Faster cuts' : 'New attacks', 'Highest challenge'][i];
+      const note = ['Base challenge', sv.selectedBoss === STING ? 'Faster strikes' : sv.selectedBoss === BLADE ? 'Faster cuts' : 'New attacks', 'Highest challenge'][i];
       return card('t', i, sv.tier === i, t.name, locked ? 'Beat ' + TIERS[i - 1].name :
         best ? `${selected.name} · ${bestGrade('', best.grade) || '—'} · ${Number(best.time)}s` : note, locked);
     });
@@ -326,7 +327,7 @@ export class UI {
     const st = (k, n, w) => `<div class="stat"><span>${n}<small>${w}</small></span><b id="v${k}">${sv[k]}</b><button data-s="${k}" aria-label="Raise ${n}">+</button></div>`;
     const { win, s, delta, previous } = d;
     const blade = d.bossId === BLADE;
-    const trials = blade ? TRIALS.filter(t => t.id !== 'hand') : TRIALS;
+    const trials = blade || d.bossId === STING ? TRIALS.filter(t => t.id !== 'hand') : TRIALS;
     const badge = delta === null ? 'First PB' : delta === 0 ? 'PB tied' :
       delta < 0 ? `New PB · −${-delta}s` : `+${delta}s`;
     const result = win
@@ -364,7 +365,7 @@ export class UI {
         </div>
       </div>
       <div class="phase-splits" aria-label="Phase splits">${splits}</div>
-      <div class="trials">${trials.map(t => `<span class="${sv.trials[t.id] ? 'ok' : ''}">${sv.trials[t.id] ? '✓' : '◇'} ${blade && t.id === 'eye' ? 'Strike the exposed Blade 12 times in one fight' : t.text}</span>`).join('')}</div>
+      <div class="trials">${trials.map(t => `<span class="${sv.trials[t.id] ? 'ok' : ''}">${sv.trials[t.id] ? '✓' : '◇'} ${d.bossId === STING && t.id === 'eye' ? 'Strike the exposed shell 12 times in one fight' : blade && t.id === 'eye' ? 'Strike the exposed Blade 12 times in one fight' : t.text}</span>`).join('')}</div>
       <footer>${ARCADE}<button class="b s" id="bo">Combo book${d.found ? ' +' + d.found : ''}</button>
         <button class="b s" id="pp">Prepare</button><button class="b s" id="practice">${d.target ? `Practice ${d.target}` : 'Practice'}</button><button class="b p" id="ag">Rematch</button></footer>
     </section></div>`);

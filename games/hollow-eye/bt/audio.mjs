@@ -73,3 +73,19 @@ for (const cue of ['stoneWake','eyeHorn','stoneBreak','breakHim','skyShock']) {
     assert.ok([start,end,level,attack,decay].every(v=>Number.isFinite(v) && v>0), cue);
 }
 console.log('PASS: Warden wake, impact and phase envelopes and mute');
+
+for (const id of ['impale','crusher','shear','skitter']) {
+  const sound = new Audio(), score = [];
+  const note = (...args) => score.push(args);
+  Object.assign(sound,{ok:true,on:false,play:note,tone:note,hiss:note});
+  sound.quarryCue(id,false,true);
+  sound.quarryCue(id,true);
+  assert.equal(score.length,0);
+  sound.on=true;
+  sound.quarryCue(id,false,true);
+  assert.equal(score[0][0],'chimeLow');
+  const tells=score.length;
+  sound.quarryCue(id,true);
+  assert.ok(tells>1 && score.length>tells);
+}
+console.log('PASS: quarry warnings, impacts and mute');

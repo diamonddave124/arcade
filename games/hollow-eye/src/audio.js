@@ -73,7 +73,8 @@ export class Audio {
     this.sources.add(source);
     source.onended = () => this.sources.delete(source);
   }
-  reset(duel) {
+  reset(duel, sting = false) {
+    this.sting = sting;
     clearTimeout(this.stopTimer);
     this.duel = duel;
     this.playing = false;
@@ -141,6 +142,28 @@ export class Audio {
   build(n) { this.cut(this.bld); this.bld = this.say(n, { pan: 0, pr: 3 }); }
   finish(n) { this.cut(this.bld, .012); this.bld = null; this.say(n, { pan: 0, pr: 3, fix: 1 }); this.say('chord', { pan: 0, fix: 1, g: .9, at: .02 }); this.row = 0; }
   groan(g = 1) { if (!this.ok) return; const t = this.now(); if (t - (this.gT ?? -9) < 4.2) return; this.gT = t; this.say('groan', { g, at: .05 }); }
+  quarryCue(id, impact, parry) {
+    if (!this.ok || !this.on) return;
+    const to = impact ? this.hits : this.warn;
+    if (!impact) {
+      this.play(parry ? 'chimeLow' : 'drum');
+      for (const at of id==='skitter' ? [.04,.12,.2,.26,.31] : [.04,.13]) {
+        this.tone('triangle',1320,390,.19,.001,.039,{at,to});
+        this.hiss('bandpass',3200,1400,3,.31,.001,.035,{at,to});
+      }
+    }
+    if (id==='impale' || id==='flick' || id==='lash' || id==='acid') {
+      this.hiss('highpass',impact ? 1800 : 6400,impact ? 8100 : 2500,1,.22,.006,impact ? .1 : .42,{to});
+      this.tone('triangle',impact ? 1700 : 340,impact ? 115 : 1780,.24,.008,impact ? .09 : .23,{to});
+    } else if (impact && (id==='crusher' || id==='quarry')) {
+      this.tone('sine',172,37,.92,.003,.55,{to});
+      this.hiss('lowpass',2100,90,1,.77,.003,.54,{to,rev:1});
+      for (const at of [.07,.13,.21]) this.tone('triangle',510,95,.18,.002,.14,{at,to});
+    } else if (impact) {
+      this.hiss('bandpass',4800,940,1.2,.6,.003,.19,{to});
+      for (const f of [992,2370,3810]) this.tone('sine',f,f*.95,.125,.001,.35,{to});
+    } else if (id==='skitter') this.hiss('bandpass',160,2100,2,.42,.19,.34,{to});
+  }
   bladeTell(id, parry) {
     if (!this.ok || !this.on) return;
     if (id === 'step') return this.play('mirror');
@@ -248,9 +271,19 @@ export class Audio {
   stop(t = .3) { if (!this.ok) return; this.music.gain.cancelScheduledValues(this.now()); this.music.gain.setTargetAtTime(0, this.now(), t); clearTimeout(this.stopTimer); this.stopTimer = setTimeout(() => { if (this.music.gain.value < .02) this.playing = false; }, t * 5000); }
   duck(v = .25, t = .25) { if (!this.ok) return; const g = this.duckG.gain, n = this.now(); g.cancelScheduledValues(n); g.setTargetAtTime(v, n, .01); g.setTargetAtTime(1, n + t, .12); }
   muffle(on) { if (this.ok) this.lp.frequency.setTargetAtTime(on ? 420 : 18000, this.now(), on ? .03 : .15); }
-  update() { if (!this.ok || !this.playing || !this.on) { if (this.ctx) this.next = this.now() + .05; return; } const c = this.ctx; if (this.next < this.now() - .2) this.next = this.now() + .02; while (this.next < this.now() + .14) { this.seq(this.step, this.next - this.now()); this.step++; this.next += 60 / (this.duel ? [108,124,150][this.level] : this.level >= 2 ? 164 : 152) / 4; } }
+  update() { if (!this.ok || !this.playing || !this.on) { if (this.ctx) this.next = this.now() + .05; return; } const c = this.ctx; if (this.next < this.now() - .2) this.next = this.now() + .02; while (this.next < this.now() + .14) { this.seq(this.step, this.next - this.now()); this.step++; this.next += 60 / (this.sting ? [94,110,128][this.level] : this.duel ? [108,124,150][this.level] : this.level >= 2 ? 164 : 152) / 4; } }
   seq(i, at) {
     if (at < 0) at = 0; const s = i % 16, bar = Math.floor(i / 16), L = this.level, to = this.music; const root = [41.2, 41.2, 43.65, 38.9, 41.2, 41.2, 49, 46.25][bar % 8];
+    if (this.sting) {
+      // Offset stone drums and a low, slowly beating pair of quarry drones.
+      if (!s) for (const f of [73.42,74.1]) this.tone('triangle',f,f*.99,.24,.14,2.6,{at,to});
+      if ([0,3,8,14].includes(s) || (L && s===11)) {
+        this.tone('sine',s===0 ? 166 : 127,42,.72,.003,.38,{at,to});
+        this.hiss('lowpass',1310,106,.75,.32,.006,.19,{at,to});
+      }
+      if (s%4===2 || (L===2 && s%2)) this.hiss('bandpass',1940,620,2,.21,.002,.084,{at,to});
+      return;
+    }
     if (this.duel) {
       // Plucked double stops over a slow drum. Mirror the answer in phase
       // two, then fill the gaps with wind and a quicker low pulse.

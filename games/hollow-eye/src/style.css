@@ -176,6 +176,9 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
   --accent:#ffda94;--line:#b48a57;--wash:#731f2c99;--deep:#761121;
   --cond:"Avenir Next Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;
 }
+#stage.sting{--accent:#ffcd61;--line:#c09048;--wash:#75401399;--deep:#5a300e}
+.sting .hero p{color:#f6dfb9;white-space:nowrap}
+.sting #hint{top:3%;font-size:calc(16*var(--u))}
 #stage.duel{--accent:#a1f3eb;--line:#69afa9;--wash:#24596599;--deep:#144654}
 #screen button,#ebar button{cursor:pointer;transition:transform .13s,border-color .18s,background-color .18s}
 #screen button:active,#ebar button:active{transform:scale(.96)}
@@ -244,7 +247,7 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .choices .on b,.choices [data-aspect] b{color:var(--ink)}
 .choices .lock{opacity:.74}
 .choices .lock b:before{content:"◇ ";font-size:.8em}
-.choices [data-boss]{flex-direction:row;align-items:center;justify-content:space-between}
+.choices [data-boss]{align-items:center;justify-content:center;padding-inline:2px}
 .choices [data-boss] span{color:var(--accent);margin:0}
 .kit{justify-content:space-between;min-height:calc(26*var(--u));white-space:nowrap}
 .lk{gap:2px}
