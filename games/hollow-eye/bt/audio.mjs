@@ -1,3 +1,4 @@
+import { BOOK } from '../src/combos.js';
 import assert from 'node:assert/strict';
 import { bladeMoves } from '../src/duel.js';
 import { Audio } from '../src/audio.js';
@@ -90,3 +91,19 @@ for (const id of ['impale','crusher','shear','skitter']) {
   assert.ok(tells>1 && score.length>tells);
 }
 console.log('PASS: quarry warnings, impacts and mute');
+
+const surge = new Set();
+for (const {rows} of BOOK) for (const {name} of rows) {
+  const sound = new Audio(), score = [];
+  const record = (...args) => score.push(args);
+  Object.assign(sound, {ok:true, on:false, tone:record, hiss:record});
+  sound.surge(name);
+  assert.equal(score.length,0);
+  sound.on = true;
+  sound.surge(name);
+  assert.ok(score.length >= 2);
+  for (const args of score) assert.ok(args.slice(1,-1).every(v => v>0 && Number.isFinite(v)));
+  surge.add(JSON.stringify(score));
+}
+assert.equal(surge.size,18);
+console.log('PASS: 18 distinct Surge envelopes and mute');

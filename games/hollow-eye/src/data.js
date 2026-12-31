@@ -22,13 +22,11 @@ export const PLAYER = {
   overdrive: { cost: 5, time: 7, phaseTime: 6.5, rate: 1.35, dmg: 1.5, taken: 0.6, pipTime: 0.9 },
   // links: a skill becomes a stronger version of itself when it follows the right move
   hold: { time: 1.3, parry: 1.7 },
-  links: { hits: 3, strTime: 1.5, wave: 2.8 },
-  // the combo web: any two different moves in a row make a link. Three different links grow into a finisher
-  web: { window: 1.0, chain: 3.4, clean: 0.2, timed: [-0.06, 0.24], gold: 1.7, starEvery: 5, finEvery: 7, finDelay: 0.78, lock: 0.5, lockDef: 0.26,
+  links: { wave: 2.8 },
+  // Signature cooldown is shared across all powered pairs in one fight.
+  web: { window: 1.0, chain: 3.4, clean: 0.2, timed: [-0.06, 0.24], gold: 1.7, finEvery: 7, lock: 0.5, lockDef: 0.26,
     dmg: [0, 3, 6, 6], stag: [0, 0.2, 0.4, 0.4], q: [1, 1.7, 2.6], fin: 34, finStag: 3, finQ: [1, 1.4, 1.9], stop: [0.05, 0.08, 0.12] },
-  star: { cost: 1, dur: 1.52, first: 0.1, gap: 0.15, cuts: 5, dmg: 11, stag: 0.9, rise: 0.85, dive: 1.1, end: 1.26, endDmg: 58, endStag: 7, radius: 3.5 },
-  cross: { window: 1.7, dmg: 220, stag: 17 },
-  shatter: { dmg: 80, crossDmg: 140, stag: 9 },
+  cross: { dmg: 220, stag: 17 },
 };
 
 // parry:true = white glint. parry:false = crimson flare.
@@ -110,7 +108,7 @@ export const BOSS = {
 };
 
 // What each finishing button leaves on him. Three strengths: an ordinary press, a well timed one, and white gold (after a parry
-// or a perfect dodge). A finisher counts one step stronger. Mashing gets the first column.
+// or a perfect dodge). Mashing gets the first column.
 export const MARKS = {
   light:    { id: 'burn',  t: [3, 4, 5], dps: [5, 24, 42] },            // he burns
   heavy:    { id: 'crack', t: [3, 4.5, 6], k: [0.04, 0.13, 0.22] },     // his armor is cracked: every hit hurts more

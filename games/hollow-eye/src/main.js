@@ -13,7 +13,7 @@ let warden;
 import { THREE, TEX, COL, U, V, loadTextures, clamp, lerp, damp, ease, outC, inC, outBack, NOISE } from './gfx.js';
 import { Sim, angDiff } from './sim.js'; import { PLAYER as PD, ATTACKS as A, BOSS, LEVEL, TRIALS, ARENA, WEAPONS, TIERS, STYLE } from './data.js';
 import { makeBoss, makePlayer } from './models.js'; import { makeWorld } from './world.js'; import { makeFx } from './fx.js'; import { makePost } from './post.js';
-import { makeBody } from './body.js'; import { makeTrail } from './moves.js'; import { HunterAnim, GiantAnim, POSES } from './anim.js'; import { Audio } from './audio.js'; import { UI, $ } from './ui.js'; import { Bot, SKILL } from './bot.js'; import { makeShow } from './show.js'; import { COMBOS, FINISHERS, EFFECT, NAMES, BOOK, WINGS, keyOf, nextVariant, pageOf } from './combos.js';
+import { makeBody } from './body.js'; import { makeTrail } from './moves.js'; import { HunterAnim, GiantAnim, POSES } from './anim.js'; import { Audio } from './audio.js'; import { UI, $ } from './ui.js'; import { Bot, SKILL } from './bot.js'; import { makeShow } from './show.js'; import { COMBOS, EFFECT, NAMES, unlockWings, keyOf, nextVariant, pageOf } from './combos.js';
 
 const stage = $('#stage'), canvas = $('#c'); $('#ltxt').textContent = 'Loading';
 // ---------- save (works without storage) ----------
@@ -40,15 +40,8 @@ migrateRecords(sv);
 delete sv.arm;
 delete sv.grasp;
 delete sv.s4;
-delete sv.lay.s4;
-delete sv.lay.grasp;
-delete sv.seen.m_drag;
-for (const key of Object.keys(sv.book)) if (/(^|[>:])(grasp|s4)([>:]|$)/i.test(key)) delete sv.book[key];
-// Keep earned Ink wings and grant any pages completed by the smaller move list.
-BOOK.forEach((page, i) => {
-  const p = pageOf(i);
-  if (p.has(sv.book) === p.keys.length && !sv.looks.includes(page.wings)) sv.looks.push(page.wings);
-});
+// Discovery keys are additive. Older builds still own their page entries.
+unlockWings(sv);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(sv)); } catch (e) {} };
 
 const audio = new Audio(); audio.on = sv.sound; audio.prepare(); const app = { audio }; app.sv = sv; app.save = save; app.isKeys = () => keys; const ui = new UI(app); let drill = null, edit = null, unit = 1; const stageOf = l => l >= 10 ? 3 : l >= 7 ? 2 : l >= 4 ? 1 : 0;
@@ -327,7 +320,15 @@ const hint = (id, html, t) => { if (drill || (sv.seen[id] || 0) >= 2) return; sv
 function ghost(c, life = .3) { const g = ghosts.find(g => g.t <= 0 && !g.tw) || ghosts.find(g => !g.tw); if (!g) return; g.m.blending = THREE.AdditiveBlending; g.t = g.life = life; g.root.visible = true; const a = P.list, b = g.list; for (let i = 0; i < a.length; i++) { b[i].position.copy(a[i].position); b[i].quaternion.copy(a[i].quaternion); b[i].scale.copy(a[i].scale); b[i].visible = a[i].visible; } g.m.color.set(c); }
 
 // ---------- combat events to spectacle ----------
-const rand = (a, b) => a + (b - a) * Math.random(), MARK_SAY = { judged: '<b>Judged.</b> Heavy or a parry breaks more posture', burn: '<b>Burning.</b> Ending a combo with Attack sets him alight', crack: '<b>Cracked.</b> End with Heavy and every hit hurts him more', echo: '<b>Echo.</b> End with Rift and your next hits strike twice', slow: '<b>Slowed.</b> End with Crescent and his next swing comes late' };
+const rand = (a, b) => a + (b - a) * Math.random(), MARK_SAY = {
+  judged: 'Judged · LANCE → Attack for <b>Sanctuary</b> or Heavy for <b>Judgement</b>',
+  magma: 'Magma · QUAKE → Heavy for <b>Cataclysm</b>',
+  portal: 'Portal · SIGIL → RIFT for <b>Loom</b>',
+  clone: 'Clone · RIFT → Attack for <b>Mirror Cut</b>',
+  burn: '<b>Burning.</b> Weapon links ending in Attack set him alight',
+  crack: '<b>Cracked.</b> Weapon links ending in Heavy weaken armor',
+  echo: '<b>Echo.</b> Your next strikes repeat'
+};
 const chipA = new THREE.Color(), chipB = new THREE.Color(), chipGold = new THREE.Color(0xffaa47), chipIce = new THREE.Color(0x8fdcff);
 let bloodOnce = 0, voicedContact = false; const GOLD = [0xffb347, 0xffd27a, 0xff8a24, 0xffe9b0], CR = [0xc81f2d, 0xf0e2c0, 0x8a1220], ICE = [0x8fdcff, 0xffffff, 0x4aa8ff];
 // Velocity-stretched flecks in the existing instanced particle pool.
@@ -416,12 +417,12 @@ function onEvent(n, d = {}) {
         else { audio.play(d.last ? 'swingH' : 'swing'); const T = [[1.35, .5, 1], [1.35, -.5, -1], [1.5, -1.05, 1], [1.7, 1.1, -1]][d.n]; cut(dl, ...T, { size: d.last ? 1.5 : 1.12, life: d.last ? .36 : .27, pitch: d.last ? .55 : .72 }); } }
       else if (d.kind === 'crescent') audio.play('swingH');
       else { audio.play('swingH'); const hh = sim.W.heavy.hit / sim.rate; if (w === 'blades') for (let i = 0; i < 2; i++) cut(hh * .4 + i * .05, 1.1 + i * .3, i % 2 ? -.25 : .25, i % 2 ? -1 : 1, { size: 1.45, life: .34, pitch: .35, hot: 1.7 }); else { cut(hh * .45, 1.6, 1.1, -1, { size: 1.75 * (w === 'hammer' ? 1.12 : 1), life: .4, hot: 1.7, pitch: .5 }); if (w === 'hammer') slam(hh, 4.8, od ? 0x8fdcff : 0xffa040); } } break; }
-    case 'hit': { const linked = d.soft || d.kind === 'fin' || d.kind === 'star' || d.kind === 'starEnd' || d.kind === 'cross' || d.kind === 'shatter', big = d.kind !== 'light' && d.kind !== 'star', eye = d.eye; const pt = eye && b.headDown ? headW.clone().add(tmp2.set(p.x - headW.x, 0, p.z - headW.z).normalize().multiplyScalar(.8)) : bossPt(d.kind === 'rift' || d.kind === 'crescent' ? 3 : 1.5 + Math.random() * .8); if (d.kind === 'hand') pt.set(b.x, 4, b.z);
-      if (sim.eye) flesh.hurt(pt, 1 - b.hp / b.maxHp, d.kind === 'light' || d.kind === 'star' ? 1 : 2);
-      const w = { light: 1, finish: 2.1, heavy: 2.4, rift: 2.2, crescent: 2.3, hand: 2.6, exec: 2.4, star: .6, starEnd: 2.6, cross: 2.6, shatter: 3.4, fin: 3 }[d.kind] * (P.weapon === 'blades' ? .8 : P.weapon === 'hammer' ? 1.15 : 1);
+    case 'hit': { const linked = d.soft || d.kind === 'fin' || d.kind === 'cross', big = d.kind !== 'light', eye = d.eye; const pt = eye && b.headDown ? headW.clone().add(tmp2.set(p.x - headW.x, 0, p.z - headW.z).normalize().multiplyScalar(.8)) : bossPt(d.kind === 'rift' || d.kind === 'crescent' ? 3 : 1.5 + Math.random() * .8); if (d.kind === 'hand') pt.set(b.x, 4, b.z);
+      if (sim.eye) flesh.hurt(pt, 1 - b.hp / b.maxHp, d.kind === 'light' ? 1 : 2);
+      const w = { light: 1, finish: 2.1, heavy: 2.4, rift: 2.2, crescent: 2.3, hand: 2.6, exec: 2.4, cross: 2.6, fin: 3 }[d.kind] * (P.weapon === 'blades' ? .8 : P.weapon === 'hammer' ? 1.15 : 1);
       // linked moves draw their own shape, so the ordinary sparks stand down
       if (!linked) { fx.burst(pt, 5 + w * 7, eye ? [...pal, 0xf0e2c0, 0xc81f2d] : pal, { speed: 3.5 + w * 1.7, size: .12 + w * .026, up: 2, g: 10, dx: -sx * 2, dz: -sz * 2, hot: 1.1, life: .55 }); fx.embers(pt, 4 + w * 3.5, od ? 0x8fdcff : 0xffb45a, 1.6 + w * .5); fx.burst(pt, 2 + w * 2, [0x0d0b0f, 0x1c171b], { speed: 4, size: .18, g: 12 }); }
-      S.bossF = Math.min(.75, linked ? .3 : .2 + w * .17); if (d.rip && !d.punish) { audio.play('hitH'); audio.play('eye'); fx.cut(pt, cam, Math.random() * 3, 3.2, 0xffe6a8, .26); C.zoom = Math.max(C.zoom, .4); }
+      S.bossF = Math.min(.75, linked ? .3 : .2 + w * .17); if (d.rip && (!d.punish || P.weapon === 'sword')) { audio.play('hitH'); audio.play('eye'); fx.cut(pt, cam, Math.random() * 3, 3.2, 0xffe6a8, .26); C.zoom = Math.max(C.zoom, .4); }
       if (sim.eye) {
         BA.jolt = Math.min(1.6, .45 + w * .35);
         if (!linked && (d.kind === 'light' || d.kind === 'finish' || d.kind === 'heavy')) recoil(pt, sx, sz, big ? 2.8 : 1.5);
@@ -447,7 +448,7 @@ function onEvent(n, d = {}) {
       const a = Math.random() < .5 ? 1 : -1; kick(-sz * a * .5 + sx, .3 * a, sx * a * .5 + sz, 1.0 + w * 1.6);
       if (big && !linked && !d.punish) { C.zoom = Math.max(C.zoom, Math.min(.6, .2 + w * .13)); fx.shock(pt, .8 + w * .42, od ? 0x8fdcff : 0xffc070, .22, cam.quaternion, 1.1); } break; }
     case 'immune': audio.play('block'); break;
-    case 'mark': { ui.mark(d.id, d.lv); if (sim.eye && d.id === 'crack') flesh.split(bossPt(2.6), 1 + d.lv); if (!sv.seen['m_' + d.id] && !drill) { sv.seen['m_' + d.id] = 1; later(.5, () => ui.say(MARK_SAY[d.id].replace('Rift', skills.rift).replace('Crescent', skills.crescent), 2)); } break; }
+    case 'mark': { ui.mark(d.id, d.lv); if (sim.eye && d.id === 'crack') flesh.split(bossPt(2.6), 1 + d.lv); if (!sv.seen['m_' + d.id] && !drill) { sv.seen['m_' + d.id] = 1; later(.5, () => ui.say(MARK_SAY[d.id], 2)); } break; }
     case 'markEnd': ui.unmark(d.id); break;
     case 'late': audio.play('wash', { g: .5 }); break;
     case 'bleed': { const k = 1 - b.hp / b.maxHp, pt = bossPt(rand(1.4, 4)); if (sim.eye) flesh.hurt(pt, k); if (d.kind === 'echo') show.echo(pt, od); break; }
@@ -502,24 +503,40 @@ function onEvent(n, d = {}) {
       break;
     // Pick the visual before staging so the hit records the same version.
     case 'combo':
-      if (!__TEST__ || !window.__fixv) {
+      if (!d.move && (!__TEST__ || !window.__fixv)) {
         d.v = nextVariant(d.id, sv.book, vary[d.id] ?? Math.floor(Math.random() * 3));
         vary[d.id] = (d.v + 1) % 3;
       }
-      show.press(d); PA.begin(d); trail.set(chipA.set(sim.kit.ink), chipB.set(d.q === 2 ? 0xffffff : sim.kit.hot)); if (d.tier > 1 || d.q > 1) ghost(sim.kit.ink, .2); if (d.q) audio.play('charged'); break;
-    case 'comboHit':
-      if (d.tier < 3) {
-        const key = keyOf(d.id, d.v);
-        const tag = d.to === 'heavy' && sim.wave ? 'Shatter · ' + EFFECT.heavy : EFFECT[d.to];
-        ui.link(NAMES[key] || COMBOS[d.id], tag, (d.q ? 'q' + d.q : '') + (sv.book[key] ? '' : ' new'));
+      if (d.move) show.sweep(); else show.press(d);
+      PA.begin(d); trail.set(chipA.set(sim.kit.ink), chipB.set(d.q === 2 ? 0xffffff : sim.kit.hot)); if (d.tier > 1 || d.q > 1) ghost(sim.kit.ink, .2); if (d.q) audio.play('charged'); break;
+    case 'comboHit': {
+      const key = keyOf(d.id, d.v);
+      ui.link(d.move?.name || NAMES[key] || COMBOS[d.id], d.move?.effect || EFFECT[d.to],
+        (d.q ? 'q' + d.q : '') + (sv.book[key] ? '' : ' new'));
+      if (d.move) {
         found(key, d.q);
+        audio.surge(d.move.name, d.beat);
+        kick(sx, -.5, sz, P.weapon === 'hammer' ? 9 : 4);
+      } else {
+        show.hit(d);
+        // Keep the original weapon-only variant rotation outside Surge counts.
+        if (!sv.book[key]) { sv.book[key] = 1; save(); }
       }
-      // Shatter takes over the impact. Keep the link in the book without staging two hits.
-      voicedContact = d.tier < 3;
-      if (d.to !== 'heavy' || !sim.wave) show.hit(d);
-      PA.glow = d.tier > 1 ? 1 : .6; break;
-    case 'finStart': ui.link(FINISHERS[d.to][1], EFFECT[d.to], 'fin' + (sv.book['fin:' + d.to] ? '' : ' new')); found('fin:' + d.to, d.q); show.fin(d); PA.finish(d.to, PD.web.finDelay); ghost(sim.kit.ink, .26); break;
-    case 'finHit': show.finHit(d); PA.glow = 1; break;
+      voicedContact = true;
+      PA.glow = d.tier > 1 ? 1 : .6;
+      break;
+    }
+    case 'finStart':
+      ui.link(d.name, d.effect, 'fin' + (sv.book[d.key] ? '' : ' new'));
+      found(d.key, d.q);
+      audio.surge(d.name);
+      PA.finish(sim.aspect, d.duration);
+      break;
+    case 'finHit':
+      audio.play(sim.aspect === 'warden' ? 'swordFlight' : sim.aspect === 'breaker' ? 'slam' : 'inkSlash');
+      kick(0, -1, 0, d.last ? 10 : 2);
+      PA.glow = 1;
+      break;
     case 'riftCut': {
       if (sim.aspect === 'warden') break;
       audio.play(sim.aspect === 'breaker' ? 'thud' : 'riftCut');
@@ -534,7 +551,6 @@ function onEvent(n, d = {}) {
       audio.play('fissure');
       kick(0, -1, 0, 8);
       fx.shock(V(p.x + sx, .07, p.z + sz), 3, ink, .36);
-      hint('wv', `Tap ${btn('Heavy', 'K or right click')} to shatter the magma spikes`, 2.2);
       break;
     case 'sigil': audio.play('portalHum'); break;
     case 'volley':
@@ -542,6 +558,7 @@ function onEvent(n, d = {}) {
       fx.embers(V(d.x,d.y,d.z), 4, ink, .6);
       break;
     case 'overdrive':
+      hint('fin_' + sim.aspect, `<b>${skills.overdrive}</b> · ${skills.rift} → Heavy for <b>${sim.kit.fin.name}</b>`, 2.2);
       audio.play({ warden: 'swordChoir', breaker: 'molten', weaver: 'timeShift' }[sim.aspect]);
       audio.duck(.1, .35);
       flash(.4, hot);
@@ -650,19 +667,7 @@ function onEvent(n, d = {}) {
     case 'clear': $('#clash').classList.remove('on'); fx.clear(); S.cue = null; ui.cueE.className = ''; break;
     case 'stagger': audio.play('stagger'); audio.duck(.2, .4); flash(.12, 0xb890ff); C.zoom = .8; fx.burst(V(b.x, 3, b.z), 36, [0xa875ff, 0x7a3ae0, 0xe0c8ff, 0xffb347], { speed: 9, size: .26, up: 3, hot: 1.4 }); fx.shock(V(b.x, .08, b.z), 9, 0x9a5cff, .6); hint('stg', 'He is <b>staggered</b>. Hit him with everything', 2.2); break;
     case 'staggerEnd': audio.play('drum'); break;
-    case 'link': if (!d.linked) ui.link(d.id === 'star' ? 'Falling Star' : 'Shatter', EFFECT[d.id]); audio.play('charged'); break;
     case 'resume': audio.play('pip'); break;
-    case 'star': { show.sweep(); S.star0 = S.starC = S.starA = S.cmH = S.starE = S.cmA = undefined; const rt = S.starR = V(-Math.cos(C.yaw), 0, Math.sin(C.yaw)), tc = V(Math.sin(C.yaw), 0, Math.cos(C.yaw)); S.starV = Array.from({ length: PD.star.cuts + 1 }, (_, i) => { const a = -Math.PI * .3 - i * Math.PI * .8; return V(b.x, 3.75, b.z).addScaledVector(rt, Math.cos(a) * 3.1).addScaledVector(tc, -.95).add(V(0, Math.sin(a) * 2.9, 0)); }); } S.starP = cam.position.clone(); S.starF = cam.fov; audio.play('rift'); audio.duck(.45, .8); break;
-    case 'starCut': { const A0 = S.starV[d.i], B0 = S.starV[d.i + 1]; show.special('starCut',d); audio.say('starCut', { rate: Math.pow(2, [0, 3, 5, 7, 10, 12, 15, 17][d.i % 8] / 12), pan: d.i % 2 ? .4 : -.4, fix: 1 }); if (d.i % 2) ghost(od ? 0x2f78c0 : 0xb0601c, .26); const m = A0.clone().lerp(B0, .5); fx.embers(m, 5, od ? 0x8fdcff : 0xffc070, 1.4); kick(d.i % 2 ? .8 : -.8, .2, 0, 2); break; }
-    case 'starRise': audio.play('charge'); audio.play('charged'); S.starA = P.root.position.clone(); break;
-    case 'starDive': show.special('starDive'); audio.play('crescent'); audio.play('swingH'); break;
-    case 'starEnd': { found('star', 0); S.starE = 0; audio.play('slam'); audio.play('boom'); audio.say('chord', { fix: 1, pan: 0 }); audio.groan(1.2); const g0 = V(p.x, .1, p.z); show.special('starEnd'); fx.burst(g0, 16, [0x4a403c, 0x6e6258, od ? 0x5cc8ff : 0xffa040], { speed: 7, size: .17, up: 5, g: 15 }); fx.embers(g0, 16, od ? 0x8fdcff : 0xffd090, 3); kick(0, -1, 0, 15); C.zoom = .5; break; }
-    case 'shatter': { found('shatter', d.cross ? 2 : 0); for (let i = 1; i <= 9; i++) {
-      const r = d.length*i/10;
-      fx.burst(V(d.x + Math.sin(d.yaw)*r,.22,d.z + Math.cos(d.yaw)*r), 5,
-        [ink,hot,0xff5a11], { size: .23, speed: 5, up: 6, hot: 2 });
-    }
-    audio.play('shatterHit'); audio.say('chord', { fix: 1, pan: 0, g: .8 }); audio.groan(1.2); const q = V(b.x, sim.eye ? 3.1 : 1.35, b.z); show.special('shatter',d,false); fx.embers(q, 9, hot, 3.1); kick(0, .5, 0, 11); C.zoom = .5; break; }
     case 'flip': S.cue = 'r'; S.cueD = d.dur + .12; S.cueT = d.dur; S.cueH = false; ui.cue(false); audio.play('flip'); fx.burst(headW, 26, [0xff2a30, 0xffffff], { speed: 6, size: .2, g: 3, hot: 1.6 }); hint('lie', '<span class="r">He lied.</span> White turned red, so dodge', 1.6); break;
     case 'style': audio.heat = d.l; ui.style(d.l, d.up); if (d.up) audio.play('style', d.l); break;
     case 'exec': show.sweep(); audio.play('rift'); audio.duck(.35, .8); ghost(0xffa040, .4); later(.08, () => ghost(0xffa040, .4)); fx.shock(V(p.x, .07, p.z), 5, 0xffa040, .4); fx.burst(V(p.x, .4, p.z), 24, GOLD, { speed: 7, size: .18, up: 3 }); ui.hint.classList.remove('on'); $('#brk').classList.remove('on'); break;
@@ -732,7 +737,6 @@ function resetWorld() {
   stage.classList.toggle('sting',sim.sting);
   S.cueH = S.starH = S.muf = false;
   S.lookY = S.xs = S.slow = 0;
-  S.star0 = S.starC = S.starA = S.cmH = S.starE = S.cmA = undefined;
   U.storm.value = 0;
   U.eyeMask.value.setScalar(0);
   U.origin.value.setScalar(0);
@@ -745,7 +749,7 @@ function resetWorld() {
   BA.pp.setScalar(0); BA.pv.setScalar(0);
   S.beam = S.perf = 0;
   S.brk = false;
-  warden?.clear(); flesh?.reset(); ui.noMarks(); voicedContact=false; B.headIn.quaternion.identity(); U.reveal.value = 0; U.paper.value = 0; tearT = -1; W.force = false; W.skyM.uniforms.uDim.value = .36; W.shaftM.uniforms.c.value.setRGB(.1, .092, .083); W.hole.material.color.set(0xd8cbb0); W.dark = 0; Q.length = 0; for (const m of [...B.mats]) m.userData.u.uDis.value = 0; B.sev.visible = B.eye.visible = true; B.root.visible = true; BA.over = BA.hlOver = PA.over = null; BA.snap(); P.root.scale.setScalar(1); P.root.position.y = 0; P.bladeM.emissiveMap = P.crack; show && show.clear(); skillFx(sim, false); S.starP = null; S.starV = undefined; S.dimT = S.dimV = 0; fx.comet(headW, headW, 0, 0); for (let i = 0; i < 5; i++) fx.twinkle(i, headW, 0); fx.beam(headW, 0, 0, 0, 0); audio.heat = 0; ui.style(0); $('#clash').classList.remove('on'); $('#brk').classList.remove('on'); P.J.head.visible = true; Object.assign(S, { flash: 0, hurt: 0, desat: 0, cue: null, star: 0, inv: 0, bossF: 0, plF: 0 }); C.kick.set(0, 0, 0); C.kv.set(0, 0, 0); C.zoom = 0; for (const g of ghosts) { g.t = 0; g.root.visible = false; } fx.clear(); ui.bigOff(); ui.hush(); $('#fin').classList.remove('on'); audio.muffle(false); ui.resetBars(); }
+  warden?.clear(); flesh?.reset(); ui.noMarks(); voicedContact=false; B.headIn.quaternion.identity(); U.reveal.value = 0; U.paper.value = 0; tearT = -1; W.force = false; W.skyM.uniforms.uDim.value = .36; W.shaftM.uniforms.c.value.setRGB(.1, .092, .083); W.hole.material.color.set(0xd8cbb0); W.dark = 0; Q.length = 0; for (const m of [...B.mats]) m.userData.u.uDis.value = 0; B.sev.visible = B.eye.visible = true; B.root.visible = true; BA.over = BA.hlOver = PA.over = null; BA.snap(); P.root.scale.setScalar(1); P.root.position.y = 0; P.bladeM.emissiveMap = P.crack; show && show.clear(); skillFx(sim, false); S.dimT = S.dimV = 0; fx.comet(headW, headW, 0, 0); for (let i = 0; i < 5; i++) fx.twinkle(i, headW, 0); fx.beam(headW, 0, 0, 0, 0); audio.heat = 0; ui.style(0); $('#clash').classList.remove('on'); $('#brk').classList.remove('on'); P.J.head.visible = true; Object.assign(S, { flash: 0, hurt: 0, desat: 0, cue: null, star: 0, inv: 0, bossF: 0, plF: 0 }); C.kick.set(0, 0, 0); C.kv.set(0, 0, 0); C.zoom = 0; for (const g of ghosts) { g.t = 0; g.root.visible = false; } fx.clear(); ui.bigOff(); ui.hush(); $('#fin').classList.remove('on'); audio.muffle(false); ui.resetBars(); }
 function wings(on) { PA.size = on ? 1 : 0; P.cape.visible = !on; P.capeM.userData.u.uDis.value = 0; P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = on && P.stage >= 2; P.bladeM.emissiveIntensity = on ? P.glow : 0; P.visor.material.color.set(on ? sim.kit.ink : 0x6a4a28); }
 function drillName() {
   if (!drill) return '';
@@ -932,7 +936,21 @@ function finisher() {
 }
 // a combo landed: write it in the book. Entries are worth a little XP on the next results screen, a full page gives wings
 let earned = [];
-function found(k, q) { const v = q > 1 ? 2 : 1, was = sv.book[k] || 0; if (was >= v) return; sv.book[k] = v; if (!was) { sv.fresh++; BOOK.forEach((g, i) => { const p = pageOf(i); if (p.keys.includes(k) && p.has(sv.book) === p.keys.length && !sv.looks.includes(g.wings)) { sv.looks = [...sv.looks, g.wings]; earned.push(`${WINGS[g.wings][0]} wings unlocked`); later(.8, () => { ui.say(`<b>${g.tab} page complete.</b> ${WINGS[g.wings][0]} wings unlocked`, 2.6); audio.play('level'); }); } }); } save(); }
+function found(k, q) {
+  const v = q > 1 ? 2 : 1, was = sv.book[k] || 0;
+  if (was >= v) return;
+  sv.book[k] = v;
+  if (!was) {
+    sv.fresh++;
+    const colors = unlockWings(sv);
+    if (colors.length) {
+      const message = colors.join(' · ') + ' wings unlocked';
+      earned.push(message);
+      later(.8, () => { ui.say(message, 2.6); audio.play('level'); });
+    }
+  }
+  save();
+}
 function finish(win, line) {
   mode = 'results';
   $('#hud').classList.remove('dim');
@@ -1095,37 +1113,13 @@ function title() {
   S.blackTo = 0;
 }
 
-// ---------- Falling Star: five cuts, a held breath, then the hunter falls through it ----------
-const sA = V(), sB = V(), sC0 = V();
-function starShow(dt, p, b) {
-  const X = PD.star, V5 = S.starV; if (!V5) { S.dimT = 0; return; } const od = p.od > 0 && sim.aspect === 'weaver', on = p.state === 'star' && mode === 'fight';
-  if (!S.star0) { S.star0 = V5.map(v => v.clone()); S.starC = S.star0.slice(0, 5).reduce((a, v) => a.add(v), V()).multiplyScalar(.2); }
-  if (!on && S.starE === undefined) { S.starE = .3; }
-  if (S.starE !== undefined) S.starE += dt; const e = S.starE, t = p.t, hold = on ? clamp((t - X.rise) / (X.end - X.rise)) : 1;
-  // the drawn star tightens and turns while you hang above it, then flies apart from its points
-  const sc = e === undefined ? 1 - .2 * ease(hold) : .8 + .42 * outC(e / .2), an = (e === undefined ? inC(hold) * .63 : .63), c = Math.cos(an), s = Math.sin(an), U0 = S.starR;
-  for (let i = 0; i < V5.length; i++) { sA.copy(S.star0[i]).sub(S.starC); const x = sA.dot(U0), y = sA.y, z = sA.addScaledVector(U0, -x); z.y = 0; V5[i].copy(S.starC).add(z).addScaledVector(U0, (x * c - y * s) * sc); V5[i].y += (x * s + y * c) * sc; }
-  for (let i = 0; i < 5; i++) { const born = X.first + i * X.gap; const k = e !== undefined ? Math.max(0, 1 - e / .22) * 2.2 : on && t > born ? 1.05 + .9 * Math.max(0, 1 - (t - born) / .12) + .9 * hold : 0; fx.twinkle(i, V5[i], k, od, T * 1.2 + i); }
-  if (on) {
-    const r = P.root, k = (t - X.first) / X.gap, G = sA.set(p.x, 0, p.z), top = sB.copy(S.starC).setY(8.3);
-    if (k < 0) r.position.lerpVectors(tmp2.set(p.rx0, 0, p.rz0), S.star0[0], ease(t / X.first));
-    else if (k < X.cuts) { const i = Math.floor(k); r.position.lerpVectors(S.star0[i], S.star0[i + 1], clamp((k - i) / .72)); const D = tmp2.copy(S.star0[i + 1]).sub(S.star0[i]); r.rotation.y = Math.atan2(D.x, D.z); r.position.y = Math.max(0, r.position.y - 1.1); }
-    else if (t < X.dive) r.position.lerpVectors(S.starA || S.star0[5], top, outC((t - X.rise) / (X.dive - X.rise - .02)));
-    else { const q = clamp((t - X.dive) / (X.end - X.dive)); r.position.lerpVectors(top, G, q * q * .4 + q * .6); sC0.copy(r.position); sC0.y += .9; S.cmT = sB.copy(top).clone(); S.cmH = sC0.clone(); if (q < 1) fx.embers(sC0, 2, od ? 0x8fdcff : 0xffc070, 1); }
-  }
-  if (S.cmH) { S.cmA = on && e === undefined ? 1 : (S.cmA ?? 1) - dt * 3.6; if (e !== undefined) S.cmT.lerp(S.cmH, 1 - Math.exp(-7 * dt)); fx.comet(S.cmT, S.cmH, .5 * Math.max(.15, S.cmA), Math.max(0, S.cmA), od); }
-  S.dimT = on && e === undefined ? .35 * clamp(k01(t, 0, .3)) + .65 * hold : 0;
-  if (e > .6) { S.starV = S.star0 = S.starC = S.starA = S.cmH = undefined; S.starE = S.cmA = undefined; fx.comet(sA, sB, 0, 0); for (let i = 0; i < 5; i++) fx.twinkle(i, sA, 0); }
-}
-const k01 = (t, a, b) => (t - a) / (b - a);
-
 // ---------- per-frame visuals ----------
 function visuals(dt, wdt, realDt=dt) {
   T += dt; U.time.value = T; const p = sim.p, b = sim.b;
   for (let i = Q.length - 1; i >= 0; i--) { Q[i].t -= dt; if (Q[i].t <= 0) { const f = Q[i].f; Q.splice(i, 1); f(); } }
   if (tearT >= 0) { tearT += dt; const k = tearT / 2.3; U.reveal.value = 48 * k * k + tearT * 2; U.paper.value = ease((tearT - .25) / 1.7); if (Math.random() < .7 && k < 1) for (let i = 0; i < 4; i++) { const a = Math.random() * 6.28, r = U.reveal.value; fx.p(b.x + Math.cos(a) * r, Math.random() * 5, b.z + Math.sin(a) * r, Math.cos(a) * 4, 3, Math.sin(a) * 4, .3 * Math.random() + .08, [0x201814, 0xc81f2d, 0xf0e2c0][i % 3], 1.3); } if (k > 1.3) tearT = -1; }
   if (W.dark) U.paper.value = damp(U.paper.value, .0, 30, dt);
-  const folding=mode==='fight' && ((!sim.eye && sim.dist()<6) || show.tuck() || p.state==='star');
+  const folding=mode==='fight' && ((!sim.eye && sim.dist()<6) || show.tuck() || !!sim.impact);
   P.fold=damp(P.fold||0,folding?1:0,folding?22:9,realDt);
   if (sim.sting) {
     marrow.update(wdt,sim,T,S.bossF,mode === 'stingIntro' ? cine.t : undefined);
@@ -1138,9 +1132,9 @@ function visuals(dt, wdt, realDt=dt) {
   if (mode === 'wardenIntro') P.root.position.y -= 5 * (1 - ease((cine.t - 1.23) / .42));
   P.root.updateMatrixWorld(true); trail.molten = sim.aspect === 'breaker' && p.od > 0 && (p.state === 'atk' || p.state === 'heavy');
   trail.on = mode === 'fight' && (PA.trail > 0 || trail.molten); trail.dim = S.cue ? .6 : 1; if (dt > .004) trail.update(dt); PA.glow = damp(PA.glow, 0, 7, dt); if (!cine || mode !== 'finisher') PA.py = 0;
-  (sim.eye ? B.eye : rival().target).getWorldPosition(headW); if (p.state === 'exec' && mode === 'fight') P.root.position.y = p.y; if (mode !== 'fight') trail.clear(); starShow(dt, p, b); skillFx(sim, mode === 'fight', S.cue ? .4 : sv.reduced ? .6 : .87); show.update(dt, !!S.cue && mode === 'fight',realDt); if (sim.eye) flesh.update(dt, sim, !!S.cue); { const q = show.split, u = post.U.sp.value; u.set(sv.reduced ? 0 : q.a, q.w, q.ang, q.g || 0); if (q.c) post.U.spc.value.copy(q.c.c); { const I=show.imp, w=post.U.im.value; if (I.t > 0) { tmp.copy(I.c).project(cam); w.set(tmp.x * .5 + .5, tmp.y * .5 + .5, 1); post.U.ima.value.copy(I.acc); } else w.z = 0; } const K = show.M, v = post.U.ck.value; if (K.crack > 0 && !sv.reduced) { tmp.copy(K.crackP).project(cam); v.set(tmp.x * .5 + .5, tmp.y * .5 + .5, K.crackR / (cam.position.distanceTo(K.crackP) * Math.tan(cam.fov / 114.59) * 2), K.crack); post.U.cs.value = Math.floor(K.crackP.x * 9) % 7; } else v.w = 0; }
+  (sim.eye ? B.eye : rival().target).getWorldPosition(headW); if (p.state === 'exec' && mode === 'fight') P.root.position.y = p.y; if (mode !== 'fight') trail.clear(); skillFx(sim, mode === 'fight', S.cue ? .4 : sv.reduced ? .6 : .87); show.update(dt, !!S.cue && mode === 'fight',realDt); if (sim.eye) flesh.update(dt, sim, !!S.cue); { const q = show.split, u = post.U.sp.value; u.set(sv.reduced ? 0 : q.a, q.w, q.ang, q.g || 0); if (q.c) post.U.spc.value.copy(q.c.c); { const I=show.imp, w=post.U.im.value; if (I.t > 0) { tmp.copy(I.c).project(cam); w.set(tmp.x * .5 + .5, tmp.y * .5 + .5, 1); post.U.ima.value.copy(I.acc); } else w.z = 0; } const K = show.M, v = post.U.ck.value; if (K.crack > 0 && !sv.reduced) { tmp.copy(K.crackP).project(cam); v.set(tmp.x * .5 + .5, tmp.y * .5 + .5, K.crackR / (cam.position.distanceTo(K.crackP) * Math.tan(cam.fov / 114.59) * 2), K.crack); post.U.cs.value = Math.floor(K.crackP.x * 9) % 7; } else v.w = 0; }
   { const act = b.act, on = sim.beam && mode === 'fight', aim = act && act.id === 'beam' && act.stage === 0 && act.t > act.tell * .45; S.beam = damp(S.beam || 0, on ? 1 : aim ? .16 : 0, on ? 30 : 14, dt); if (on) S.bang = b.yaw + sim.beam.rel; else if (aim) S.bang = b.yaw - act.side * A.beam.arc; fx.beam(headW, b.x, b.z, S.bang || 0, S.beam); if (on) { const r = 2 + Math.random() * 13; fx.burst(V(b.x + Math.sin(S.bang) * r, .1, b.z + Math.cos(S.bang) * r), 3, [0xff4030, 0xf0e2c0], { speed: 4, size: .16, up: 4, g: 9, hot: 1.4 }); } }
-  if (mode === 'fight') { if (p.state === 'exec') { const t = p.t, by = b.yaw, sd = S.xs || (S.xs = Math.random() < .5 ? 1 : -1), a = by + sd * lerp(.95, 1.35, t / 1.4), r = t < PD.exec.land ? 5.6 : 6.6, w = V(b.x + Math.sin(a) * r, t < .7 ? 1.1 : lerp(1.1, .55, ease((t - .7) / .3)), b.z + Math.cos(a) * r), q = 1 - Math.exp(-14 * dt); C.cine = { pos: cam.position.clone().lerp(inside(w), q), look: V(lerp(p.x, headW.x, .5), 1.5 + p.y * .62, lerp(p.z, headW.z, .5)), fov: lerp(cam.fov, 52 + p.y * 4, q), soft: 1 }; } else if (p.state === 'clash') { const v = sim.clash ? sim.clash.v : .5, y = sim.toBoss(), a = y + 1.15, q = 1 - Math.exp(-7 * dt), mx = (p.x + b.x) / 2, mz = (p.z + b.z) / 2; C.cine = { pos: cam.position.clone().lerp(inside(V(mx + Math.sin(a) * 8.6, 1.3, mz + Math.cos(a) * 8.6)), q), look: V(mx, 3.5, mz), fov: lerp(cam.fov, 60 - v * 6, q), soft: 1, roll: Math.sin(T * 38) * .008 }; $('#clash i').style.transform = `scaleX(${clamp(v).toFixed(3)})`; } else if (p.state === 'star') { const q = 1 - Math.exp(-9 * dt), y = Math.atan2(S.starP.x - b.x, S.starP.z - b.z) + .16 * p.t, up = ease(clamp((p.t - PD.star.rise) / .18)) * (1 - ease(clamp((p.t - PD.star.dive) / .2))), w = inside(V(b.x + Math.sin(y) * 10.8, lerp(2.3, 1.2, up), b.z + Math.cos(y) * 10.8)); C.cine = { pos: cam.position.clone().lerp(w, q), look: V(b.x, S.lookY = damp(S.lookY || 3.5, 3.5 + up * 1.5, 12, dt), b.z), fov: lerp(cam.fov, 58 + up * 8, q), soft: 1 }; } else { if (C.cine) C.cine = null; S.xs = 0; } const br = b.state === 'stagger' && !b.execd && p.state !== 'exec'; if (br !== S.brk) { S.brk = br; $('#brk').classList.toggle('on', br); if (br) $('#brk span').textContent = keys ? 'BREAK HIM  [ E ]' : 'BREAK HIM'; } }
+  if (mode === 'fight') { if (p.state === 'exec') { const t = p.t, by = b.yaw, sd = S.xs || (S.xs = Math.random() < .5 ? 1 : -1), a = by + sd * lerp(.95, 1.35, t / 1.4), r = t < PD.exec.land ? 5.6 : 6.6, w = V(b.x + Math.sin(a) * r, t < .7 ? 1.1 : lerp(1.1, .55, ease((t - .7) / .3)), b.z + Math.cos(a) * r), q = 1 - Math.exp(-14 * dt); C.cine = { pos: cam.position.clone().lerp(inside(w), q), look: V(lerp(p.x, headW.x, .5), 1.5 + p.y * .62, lerp(p.z, headW.z, .5)), fov: lerp(cam.fov, 52 + p.y * 4, q), soft: 1 }; } else if (p.state === 'clash') { const v = sim.clash ? sim.clash.v : .5, y = sim.toBoss(), a = y + 1.15, q = 1 - Math.exp(-7 * dt), mx = (p.x + b.x) / 2, mz = (p.z + b.z) / 2; C.cine = { pos: cam.position.clone().lerp(inside(V(mx + Math.sin(a) * 8.6, 1.3, mz + Math.cos(a) * 8.6)), q), look: V(mx, 3.5, mz), fov: lerp(cam.fov, 60 - v * 6, q), soft: 1, roll: Math.sin(T * 38) * .008 }; $('#clash i').style.transform = `scaleX(${clamp(v).toFixed(3)})`; } else { if (C.cine) C.cine = null; S.xs = 0; } const br = b.state === 'stagger' && !b.execd && p.state !== 'exec'; if (br !== S.brk) { S.brk = br; $('#brk').classList.toggle('on', br); if (br) $('#brk span').textContent = keys ? 'BREAK HIM  [ E ]' : 'BREAK HIM'; } }
   // eye cues
   if (ui.cueE.className && (!S.cue || S.cueT <= 0)) ui.cueE.className = '';
   if (S.cue) { S.cueT -= wdt; if (S.cueT < -.12) S.cue = null; } const k = S.cue ? 1 - clamp(S.cueT / S.cueD) : 0, pul = .72 + .28 * Math.sin(T * 30), body = S.cue && !S.cueH ? 1 : 0, hd = S.cue && S.cueH ? 1 : 0; const cc = S.cue === 'w' ? [1.5, 1.45, 1.3] : [2.2, .08, .08]; const gone = b.state === 'stagger' || b.state === 'finish'; if (sim.eye) { B.ring.material.color.setRGB(...cc); B.ring.material.opacity = damp(B.ring.material.opacity, body * (.35 + .65 * k) * pul, 25, dt); B.glow.material.color.setRGB(...(body ? cc : gone ? [.7, .3, 1.6] : [1.1, .08, .08])); B.glow.material.opacity = damp(B.glow.material.opacity, body ? (.4 + .5 * k) * pul : .16, 18, dt); B.glow.scale.setScalar(body ? 5 + k * 3 : 4.4); B.sevGlow.material.color.setRGB(2.2, 2.1, 1.9); B.sevGlow.material.opacity = hd * (.3 + .6 * k) * pul; S.star = Math.max(0, S.star - wdt * 3.2); const sm = S.starH ? B.sevStar : B.star, so = S.starH ? B.star : B.sevStar; sm.material.opacity = S.star > 0 ? 1 : 0; sm.scale.setScalar(S.star > 0 ? (S.starH ? 4 : 7) * Math.sin(Math.min(1, S.star * 1.05) * 3.14) + .01 : .01); sm.material.rotation = S.star * 1.5; so.material.opacity = 0; }

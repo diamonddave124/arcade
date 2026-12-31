@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { ASPECTS, aspectOf, owns } from '../src/aspects.js';
-import { BOOK, COMBOS, FINISHERS, keyOf, nextVariant, pageOf } from '../src/combos.js';
+import { ASPECTS, aspectOf } from '../src/aspects.js';
+import { BOOK, COMBOS, unlockWings, keyOf, nextVariant, pageOf } from '../src/combos.js';
 import { PLAYER } from '../src/data.js';
 import { migrateRecords, recordClear } from '../src/mastery.js';
 import { Sim } from '../src/sim.js';
@@ -8,12 +8,12 @@ import { mashFight } from './masher.mjs';
 
 const entries = BOOK.flatMap((_, i) => pageOf(i).keys);
 const reached = new Set();
-const sim = new Sim((event, d) => {
-  if (event === 'comboHit') reached.add(keyOf(d.id, d.v));
-  if (event === 'finStart') reached.add('fin:' + d.to);
-  if (event === 'starEnd') reached.add('star');
-  if (event === 'shatter') reached.add('shatter');
-});
+const sim = new Sim(() => {});
+const expected = {
+  warden: ['Riposte','Verdict','Sanctuary','Judgement','Bastion','Crownfall'],
+  breaker: ['Battering Ram','Ruin','Cinder Crush','Cataclysm','Faultline','Anvil'],
+  weaver: ['Mirror Cut','Phantom Rend','Thread Barrage','Collapse','Loom','Eclipse']
+};
 assert.equal(aspectOf('missing'), 'warden');
 for (const [aspect, kit] of Object.entries(ASPECTS)) {
   sim.stats.aspect = aspect;
@@ -26,55 +26,55 @@ for (const [aspect, kit] of Object.entries(ASPECTS)) {
   assert.equal(sim.wave, null);
   assert.equal(sim.finCd, 0);
   assert.equal(mashFight('attack', { aspect }, 1).n, 0);
-  for (const id of kit.pairs) assert.ok(COMBOS[id]);
-  for (const id of Object.keys(COMBOS)) {
-    const [from, to] = id.split('>');
-    sim.reset();
-    for (let v = 0; v < 3; v++) {
-      sim.mark(from);
-      const lk = sim.link(to);
-      assert.equal(!!lk, owns(kit, id), aspect + ' ' + id);
-      if (lk) {
-        assert.equal(lk.v, v);
-        sim.connect(lk);
+  const names = expected[aspect];
+  for (const from of ['rift','crescent','light','heavy','parry','dodge','overdrive']) {
+    for (const to of ['rift','crescent','light','heavy']) {
+      const pair = from+'>'+to;
+      if (COMBOS[pair]) continue;
+      const allowed = ['rift>light','rift>heavy','crescent>light','crescent>heavy',
+        aspect === 'weaver' ? 'crescent>rift' : 'rift>crescent'];
+      assert.equal(kit.pairs.has(pair), allowed.includes(pair), aspect+' '+pair);
+      if (!allowed.includes(pair)) {
+        sim.mark(from);
+        assert.equal(sim.link(to), null);
+        continue;
+      }
+      for (const powered of [false,true]) for (const weapon of ['sword','blades','hammer']) {
+        const s = setup(aspect,weapon), hits = [], finishes = [], strikes = [];
+        s.emit = (event,d) => {
+          assert.ok(!['link','star','starEnd','shatter'].includes(event), event);
+          if (event==='comboHit') hits.push(d);
+          if (event==='finStart') finishes.push(d);
+          if (event==='finHit') strikes.push(d);
+        };
+        if (powered) advance(s,42,'s3');
+        advance(s,36,from==='rift'?'s1':'s2');
+        advance(s,78,({rift:'s1',crescent:'s2'})[to] || to);
+        const label = [aspect,pair,weapon,powered].join(' ');
+        assert.deepEqual(hits.map(h=>h.move.name), [names[allowed.indexOf(pair)]], label);
+        assert.equal(hits[0].id,aspect+':'+pair);
+        reached.add(hits[0].id);
+        assert.deepEqual(finishes.map(f=>f.name), powered ? [names[5]] : [],label);
+        if (powered) {
+          assert.equal(finishes[0].key, aspect+':fin');
+          reached.add(finishes[0].key);
+          assert.equal(strikes.length, {warden:3,breaker:1,weaver:6}[aspect]);
+        }
+        if (weapon==='blades' && ['light','heavy'].includes(to)) assert.ok(s.s.offhand>0);
+        if (aspect==='weaver' && from==='crescent') assert.equal(s.portals.length,0);
+        if (aspect==='weaver' && to==='light' && from==='crescent') assert.ok(s.s.volley>0);
+        if (aspect==='breaker' && to==='crescent') assert.ok(s.wave.cross);
+        if (aspect==='warden' && to==='crescent') assert.ok(s.b.m.judged);
       }
     }
   }
-  for (const end of Object.keys(FINISHERS)) {
-    sim.reset();
-    const last = [...kit.pairs].find(id => id.endsWith('>' + end));
-    const first = [...kit.pairs].filter(id => id !== last).slice(0, 2);
-    for (const id of [...first, last]) {
-      const [from, to] = id.split('>');
-      sim.mark(from);
-      sim.connect(sim.link(to));
-    }
-    assert.equal(!!sim.s.fins, owns(kit, 'fin:' + end));
+  for (const id of Object.keys(COMBOS)) {
+    const [from,to] = id.split('>');
+    sim.mark(from);
+    const lk = sim.link(to);
+    assert.equal(!!lk,kit.pairs.has(id));
+    assert.equal(lk?.move,undefined);
   }
-
-  // Check real input windows too. Move toward the target when dodging.
-  const paths = {
-    warden: { light: 'dodge light s1 light', rift: 'dodge s1 light s1' },
-    breaker: { heavy: 'light heavy s2 heavy', crescent: 'heavy light heavy s2' },
-    weaver: { rift: 's3 s1 s2 s1', crescent: 's3 light s1 s2' }
-  };
-  for (const end of kit.finishers) {
-    sim.reset();
-    sim.p.z = 1;
-    sim.p.surge = 5;
-    sim.b.gap = 10;
-    sim.running = true;
-    reached.delete('fin:' + end);
-    for (const button of paths[aspect][end].split(' ')) {
-      for (let i = 0; i < 48; i++) sim.step(1 / 60, {
-        press: i ? {} : { [button]: true }, hold: {}, mx: 0, mz: button === 'dodge' ? -1 : 0
-      });
-    }
-    // SIGIL resolves its link on the first delayed volley.
-    if (aspect === 'weaver' && end === 'crescent') advance(sim, 12);
-    assert.ok(reached.has('fin:' + end), aspect + ' ' + end);
-  }
-
   sim.reset();
   sim.running = true;
   sim.p.hp = 50;
@@ -89,25 +89,11 @@ for (const [aspect, kit] of Object.entries(ASPECTS)) {
   sim.bleed(1, 'echo');
   assert.equal(sim.p.surge, aspect === 'weaver' ? 1.1 : 1);
 
-  sim.reset();
-  sim.running = true;
-  sim.p.z = 1;
-  sim.b.gap = 10;
-  sim.p.surge = 5;
-  const step = n => {
-    for (let i = 0; i < n; i++) sim.step(1 / 60, { press: {}, hold: {}, mx: 0, mz: 0 });
-  };
-  sim.tryAction('s2');
-  step(44);
-  assert.equal(!!sim.wave, owns(kit, 'shatter'));
-  sim.tryAction('heavy');
-  step(65);
-  assert.equal(sim.wave, null);
-  sim.p.str = 3;
-  sim.p.strT = 1;
-  assert.equal(sim.starReady, owns(kit, 'star'));
-  sim.tryAction('s1');
-  step(120);
+  const streak = setup(aspect,'sword');
+  for (let i=0;i<3;i++) advance(streak,32,'light');
+  advance(streak,45,'s1');
+  assert.equal(streak.s.links || 0,0);
+  assert.ok(['ward','rush','rift','free'].includes(streak.p.state));
   sim.delayed.push({ t: 1 });
   sim.finCd = 7;
   sim.wave = { t: 1 };
@@ -173,7 +159,7 @@ function advance(s, frames, button) {
 for (const weapon of ['sword', 'blades', 'hammer']) {
   for (const [aspect, starter, next] of [
     ['breaker', 'heavy', 'light'], ['breaker', 'light', 'heavy'],
-    ['breaker', 's3', 'heavy'], ['weaver', 's3', 'light'], ['weaver', 's3', 'heavy'],
+    ['weaver', 's1', 'heavy'], ['weaver', 's2', 'light'],
     ['warden', 's1', 'light'], ['breaker', 's2', 'heavy']
   ]) {
     const s = setup(aspect, weapon);
@@ -193,28 +179,23 @@ for (const weapon of ['sword', 'blades', 'hammer']) {
   }
 }
 
-// Weaver can cancel ignition into a skill before a weapon is available.
-const ignition = setup('weaver');
-advance(ignition, 1, 's3');
-advance(ignition, 25);
-assert.ok(ignition.linkTime('rift') < 1);
-assert.equal(ignition.linkTime('light'), 1);
-advance(ignition, 53);
-assert.equal(ignition.linkTime('rift'), 0);
-assert.ok(ignition.linkTime('light') > 0);
-
-for (const aspect of ['breaker', 'weaver']) {
-  for (const frames of [99, 104]) {
-    const s = setup(aspect);
-    s.p.surge = 3;
-    advance(s, 1, 's1');
-    advance(s, frames);
-    assert.equal(s.linkTime('heavy'), 0);
-    assert.equal(s.crossReady, frames === 99);
-    advance(s, 1, 's2');
-    assert.equal(s.p.cross, frames === 99);
-    assert.equal(s.p.lk?.id, frames === 99 ? 'rift>crescent' : undefined);
-  }
+for (const aspect of Object.keys(ASPECTS)) {
+  const reverse = aspect === 'weaver', role = reverse ? 'rift' : 'crescent';
+  const s = setup(aspect);
+  advance(s,1,reverse ? 's2' : 's1');
+  while (!s.canCancel()) advance(s,1);
+  assert.equal(s.linkTime(role),1);
+  advance(s,59);
+  assert.ok(s.linkTime(role)>0);
+  advance(s,2);
+  assert.equal(s.linkTime(role),0);
+  const follow = setup(aspect);
+  advance(follow,38,'s1');
+  follow.p.st = follow.W.heavy.cost;
+  follow.p.stDelay = PLAYER.regenDelay;
+  advance(follow,1,'heavy');
+  assert.equal(follow.p.st,0);
+  assert.equal(follow.p.lk.move.name,expected[aspect][1]);
 }
 
 for (const aspect of Object.keys(ASPECTS)) {
@@ -280,12 +261,16 @@ const buffered = setup('breaker');
 advance(buffered, 40, 'heavy');
 advance(buffered, 10, 'light');
 assert.equal(buffered.p.lk?.id, 'heavy>light');
-console.log('Actionable weapon windows, Crossmoon, Dodge → Heavy, neutral reserves and interrupted inputs passed.');
-
-assert.equal(entries.length, 56);
-assert.equal(reached.size, 56);
-assert.equal(Object.keys(COMBOS).length, 24);
-assert.equal(Object.keys(FINISHERS).length, 4);
+console.log('Recovery-paused windows, follow-up reserves, buffered and interrupted inputs passed.');
+assert.equal(BOOK.length,3);
+assert.equal(entries.length,18);
+assert.equal(reached.size,18);
+const legacy = {looks:['ink','crimson'],book:{star:1,'fin:light':2,'rift>light:1':2}};
+assert.equal(pageOf(0).has(legacy.book),0);
+for (const key of reached) legacy.book[key] = 1;
+assert.equal(unlockWings(legacy).length,5);
+assert.deepEqual(unlockWings(legacy),[]);
+assert.equal(legacy.looks[0],'ink');
 const skills = Object.values(ASPECTS).flatMap(kit => Object.values(kit.skills));
 assert.equal(skills.join(' '), 'WARD LANCE AEGIS CHARGE QUAKE WRATH RIFT SIGIL PHASE');
 function cast(aspect, slot, z = 1) {
@@ -321,7 +306,7 @@ for (const action of ['heavy','guard']) {
   if (action === 'guard') lance.strike('sweep', 10, 0, 0, true);
   else advance(lance, 20);
   assert.equal(lance.b.m.judged, undefined);
-  assert.equal(lance.b.stag-before, PLAYER.ward.bonus + (action === 'guard' ? PLAYER.parry : lance.W.heavy).stag);
+  assert.ok(lance.b.stag-before >= PLAYER.ward.bonus + (action === 'guard' ? PLAYER.parry : lance.W.heavy).stag);
 }
 for (const action of ['heavy','guard','dodge']) {
   const aegis = cast('warden','s3');
@@ -347,7 +332,8 @@ assert.equal(quake.wave.t, 2.8);
 assert.ok(quake.wave.length > quake.dist());
 advance(quake, 20);
 advance(quake, 30, 'heavy');
-assert.equal(quake.count('shatter'), 1);
+assert.equal(quake.count('shatter'), 0);
+assert.equal(quake.impact.move.name,'Cataclysm');
 assert.equal(quake.wave, null);
 const wrath = cast('breaker','s3');
 advance(wrath, 42);
@@ -362,7 +348,7 @@ const rift = cast('weaver','s1');
 assert.ok(rift.p.z < rift.b.z && rift.clone.z === 1);
 advance(rift, 30);
 advance(rift, 10, 'light');
-assert.equal(rift.count('mirror'), 0);
+assert.equal(rift.count('mirror'), 1);
 advance(rift, 20);
 assert.ok(rift.s.mirror > 0 && !rift.clone && rift.events.find(e => e.name === 'mirror').d.z === 1);
 const sigil = cast('weaver','s2');
@@ -381,6 +367,41 @@ assert.ok(phase.count('phaseEcho') === 3 && phase.s.phaseEcho > 0);
 assert.equal(phase.p.st, PLAYER.stamina);
 advance(phase, 292);
 assert.equal(phase.bossRate, 1);
+const phantom = cast('weaver','s1');
+advance(phantom,35);
+advance(phantom,50,'heavy');
+const delay = phantom.events.find(e=>e.name==='mirror').at - phantom.events.find(e=>e.name==='comboHit').at;
+assert.ok(Math.abs(delay-.22)<1/60);
+ward.tryAction('light');
+assert.ok(ward.p.lk.counter && ward.p.t>0);
+const ram = cast('breaker','s1');
+advance(ram,32);
+ram.tryAction('light');
+ram.p.inv = 0;
+ram.strike('sweep',20,0,0,true);
+assert.equal(ram.p.state,'atk');
+// An unbroken stream of presses cannot finance another automatic counter
+// or rush with its armored follow-up. Clean pairs still recover Surge.
+for (const aspect of ['warden','breaker']) {
+  const s = setup(aspect);
+  s.p.prT = 0;
+  advance(s,1,'s1');
+  if (aspect==='warden') {
+    s.strike('sweep',10,0,0,true);
+    assert.ok(s.b.stag < PLAYER.parry.stag);
+    advance(s,6);
+  } else advance(s,24);
+  s.p.prT = s.time;
+  const before = s.p.surge;
+  advance(s,1,'light');
+  assert.ok(s.p.lk.rushed);
+  advance(s,32);
+  assert.equal(s.p.surge,before);
+}
+const sanctuary = cast('warden','s2',10);
+advance(sanctuary,50);
+advance(sanctuary,1,'light');
+assert.ok(sanctuary.dist()<3 && !sanctuary.b.m.judged);
 for (const s of [cast('weaver','s3'), rift, sigil, wrath, ward]) {
   s.stats.boss = 'veiled-blade';
   s.stats.aspect = 'warden';
@@ -388,4 +409,4 @@ for (const s of [cast('weaver','s3'), rift, sigil, wrath, ward]) {
   assert.ok(s.duel && s.bossRate === 1 && !s.p.od && !s.p.swords && !s.clone && !s.wave);
   assert.equal(s.portals.length + s.delayed.length, 0);
 }
-console.log('Nine Aspect skills, Shatter, clock restoration and cross-boss resets passed.');
+console.log('Nine Aspect skills, counters, anchors, armor, clock restoration and cross-boss resets passed.');
