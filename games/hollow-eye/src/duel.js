@@ -11,8 +11,8 @@ export const bladeMoves = {
   plunge: { name: 'Moonfall', tell: 1.58, dmg: 30, tip: 'dodge the landing, then tap Heavy' }
 };
 export const encounters = [
-  { id: BOSS.id, name: 'The Hollow Eye', moves: ATTACKS, drills: PRACTICE },
-  { id: BLADE, name: 'The Veiled Blade', moves: bladeMoves, drills: Object.keys(bladeMoves) }
+  { id: BOSS.id, name: 'The Hollow Eye', subtitle: 'He has never blinked.', moves: ATTACKS, drills: PRACTICE },
+  { id: BLADE, name: 'The Veiled Blade', subtitle: 'Moonlight draws the first cut.', moves: bladeMoves, drills: Object.keys(bladeMoves) }
 ];
 export const encounter = id => encounters[Number(id === BLADE)];
 export const stances = ['The Stance', 'The Mirror Step', 'Unbound Moon'];

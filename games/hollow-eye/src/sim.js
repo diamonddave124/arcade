@@ -433,6 +433,12 @@ export class Sim {
       });
       let roll = this.rng() * weights.reduce((sum, w) => sum + w, 0);
       b.lastS = weights.findIndex(w => (roll -= w) < 0);
+      // A rounded upper endpoint can miss the final interval. Skip
+      // trailing zeroes (cooldown, HP gate or repeat) without rerolling.
+      if (b.lastS < 0) {
+        b.lastS = weights.length - 1;
+        while (b.lastS > 0 && !weights[b.lastS]) b.lastS--;
+      }
       s = pool[b.lastS];
     }
     b.n++;

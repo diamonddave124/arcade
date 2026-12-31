@@ -99,6 +99,16 @@ for (const boss of [BOSS.id, BLADE]) {
   until(drill, () => !!drill.b.act, 3);
   assert.equal(drill.b.act.id, swing);
 }
+// Force a roll at the upper endpoint with both the HP-gated gaze
+// and the previous lightning string excluded at the end of the pool.
+{
+  const s = fight(BOSS.id, 1);
+  s.b.n = BOSS.opening.length;
+  s.b.lastS = 4;
+  s.pick();
+  assert.equal(s.b.lastS, 3);
+  assert.deepEqual(s.handQ, [s.bt]);
+}
 // A burn on the same frame as a parried Grinding Arm must release input.
 for (const phase of [1,2]) {
   const s = fight(BOSS.id);
