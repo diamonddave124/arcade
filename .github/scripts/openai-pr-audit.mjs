@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { lstatSync, readFileSync } from 'node:fs'
+import { appendFileSync } from 'node:fs'
 
-const { BASE, HEAD_SHA, PR_NUMBER, GITHUB_REPOSITORY, GITHUB_TOKEN, OPENAI_API_KEY,
+const { BASE, HEAD_SHA, GITHUB_OUTPUT, OPENAI_API_KEY,
   MODEL, EFFORT, DEEP, PATH } = process.env
 const deep = DEEP === 'true'
 const model = deep ? 'gpt-6.3-astra' : MODEL || 'gpt-6.2-sol'
@@ -63,26 +63,38 @@ function checkScripts(file, html) {
   return count
 }
 
-function checkFiles(files) {
+// Raw diff records pair NUL-delimited paths with blob IDs. Never follow PR symlinks.
+function changedFiles() {
+  const records = run('git', [...diff, '--raw', '--no-abbrev', '-z', range]).split('\0')
+  const changes = new Map()
+  for (let i = 0; i < records.length - 1; i += 2) {
+    const [, mode, before, after] = records[i].split(' ')
+    changes.set(records[i + 1], { before, after, regular: mode === '100644' || mode === '100755' })
+  }
+  return changes
+}
+
+function checkFiles(changes) {
   let scripts = 0
   let blocks = 0
-  for (const file of files) {
+  for (const [file, change] of changes) {
     if (file === page || !/\.(m?js|html|css|json|webmanifest)$/i.test(file)) continue
-    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue
+    if (!change.regular) continue
+    const source = run('git', ['cat-file', 'blob', change.after])
     if (/\.m?js$/i.test(file)) {
       checks.push('Checking ' + file)
-      run(process.execPath, ['--check', './' + file])
+      const module = file.endsWith('.mjs') || file.startsWith(game + '/')
+      run(process.execPath, ['--check', '--input-type=' + (module ? 'module' : 'commonjs')], { input: source })
       checks.pop()
       scripts++
     }
-    const source = readFileSync(file, 'utf8')
     if (/\.html$/i.test(file) && !file.startsWith(game + '/')) blocks += checkScripts(file, source)
     warn(file, source)
   }
   checks.push('PASS — Syntax (' + scripts + ' JS files, ' + blocks + ' inline scripts)')
-  if (files.some(file => file.startsWith(game + '/src/') || file === game + '/build.mjs')) {
-    const changed = files.includes(page) && lstatSync(page, { throwIfNoEntry: false })?.isFile()
-    if (!changed || run('git', ['diff', '--numstat', range, '--', page]).startsWith('0\t0\t')) {
+  if ([...changes.keys()].some(file => file.startsWith(game + '/src/') || file === game + '/build.mjs')) {
+    const bundle = changes.get(page)
+    if (!bundle?.regular || bundle.before === bundle.after) {
       throw new Error('Hollow Eye source or build.mjs changed. Rebuild locally and include ' + page + ' in this PR.')
     }
     checks.push('PASS — Hollow Eye index.html changed in this PR (rebuild not verified)')
@@ -94,20 +106,21 @@ function priority(file) {
   return /(^|\/)(docs?|tests?|bt)\/|\.md$|\.test\./i.test(file) ? 2 : 1
 }
 
-function include(file) {
+function include(file, change) {
   if ([page, game + '/src/assets.gen.js', game + '/src/worker.gen.js'].includes(file)) return false
   if (/(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|[^/]+\.lockb?)$|\.(png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|mp[34]|wav|ogg|zip|wasm|pdf)$/i.test(file)) return false
   if (file.startsWith('.github/') && /audit/i.test(file)) {
-    const size = lstatSync(file, { throwIfNoEntry: false })?.size
-    if ((size ?? Number(run('git', ['cat-file', '-s', baseCommit + ':' + file]))) > limit) return false
+    for (const id of [change.before, change.after]) {
+      if (!/^0+$/.test(id) && Number(run('git', ['cat-file', '-s', id])) > limit) return false
+    }
   }
   return true
 }
 
 // Stream priority groups separately so even a minified single line stays bounded.
-async function makePatch(files) {
+async function makePatch(changes) {
   let patch = Buffer.alloc(0)
-  const candidates = files.filter(include)
+  const candidates = [...changes.keys()].filter(file => include(file, changes.get(file)))
   for (const rank of [0, 1, 2]) {
     const paths = candidates.filter(file => priority(file) === rank)
     if (!paths.length) continue
@@ -172,35 +185,13 @@ async function review(patch) {
   ].join('\n\n')
 }
 
-async function github(path, method = 'GET', body) {
-  const response = await fetch('https://api.github.com/repos/' + GITHUB_REPOSITORY + '/issues/' + path, {
-    method, redirect: 'error', signal: AbortSignal.timeout(30000),
-    headers: { Authorization: 'Bearer ' + GITHUB_TOKEN, 'Content-Type': 'application/json' },
-    body: body && JSON.stringify({ body })
-  })
-  if (!response.ok) throw new Error('GitHub comment API HTTP ' + response.status)
-  return response.json()
-}
-
-async function publish(body) {
-  const path = PR_NUMBER + '/comments'
-  for (let page = 1; ; page++) {
-    const comments = await github(path + '?per_page=100&page=' + page)
-    const previous = comments.find(c => c.user?.login === 'github-actions[bot]' && c.body?.startsWith(marker))
-    if (previous) return github('comments/' + previous.id, 'PATCH', body)
-    if (comments.length < 100) return github(path, 'POST', body)
-  }
-}
-
 let message
-let baseCommit
 try {
-  baseCommit = run('git', ['merge-base', BASE, HEAD_SHA]).trim()
-  const files = run('git', [...diff, '--name-only', '-z', range]).split('\0').filter(Boolean)
-  checkFiles(files)
+  const changes = changedFiles()
+  checkFiles(changes)
   checks.push(...(warnings.size ? [...warnings].slice(0, 30).map(w => 'WARN — ' + w) : ['PASS — Static checks']))
   if (warnings.size > 30) checks.push('WARN — ' + (warnings.size - 30) + ' additional warnings omitted')
-  const patch = await makePatch(files)
+  const patch = await makePatch(changes)
   message = patch ? await review(patch) : 'No reviewable changes after exclusions. OpenAI skipped.'
 } catch (error) {
   process.exitCode = 1
@@ -215,7 +206,6 @@ const tokens = called ? '?' : 0
 const metadata = model + ' · ' + effort + ' effort · ' + HEAD_SHA +
   ' · tokens ' + (usage?.input_tokens ?? tokens) + ' input / ' + (usage?.output_tokens ?? tokens) + ' output'
 let body = [marker, metadata, '### Automated Checks', checks.map(line => '- ' + line).join('\n'), message].join('\n\n')
-for (const secret of [OPENAI_API_KEY, GITHUB_TOKEN]) {
-  if (secret) body = body.replaceAll(secret, '[redacted]')
-}
-await publish(body)
+if (OPENAI_API_KEY) body = body.replaceAll(OPENAI_API_KEY, '[redacted]')
+// One JSON line keeps filenames, syntax diagnostics and model text out of the output protocol.
+appendFileSync(GITHUB_OUTPUT, 'comment=' + JSON.stringify(body) + '\n')
