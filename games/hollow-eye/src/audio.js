@@ -192,6 +192,20 @@ export class Audio {
     n = { rift: 'riftGo', od: 'odGo' }[n] || n; const loud = WARN.has(n); if (loud) this.yield(); if (BANK[n]) return this.say(n, p || {}); this.to = loud ? this.warn : this.sfx; { const t = this.now(), k = n === 'no' ? .7 : .05; if (t - (this.last[n] ?? -9) < k) return; this.last[n] = t; }
     const r = .92 + Math.random() * .16, T = (...a) => this.tone(...a), H = (...a) => this.hiss(...a);
     switch (n) {
+      case 'chitinWake':
+        H('lowpass', 620, 135, 1.2, .6, .09, .56);
+        for (const at of [.19,.32,.41,.47]) T('triangle', 670, 95, .22, .002, .09, { at });
+        break;
+      case 'chitinSnap':
+        H('bandpass', 4100, 980, 2, .67, .001, .12);
+        T('triangle', 1100*r, 210, .37, .002, .07);
+        T('sine', 236, 64, .52, .003, .14, { at:.014 });
+        break;
+      case 'barbWhip':
+        H('bandpass', 850, 7400, 2, .57, .074, .15);
+        T('triangle', 270, 2100, .24, .054, .14);
+        H('highpass', 5100, 1700, 1, .28, .002, .31, { at:.1 });
+        break;
       case 'stoneWake':
         H('lowpass', 720, 145, 2, .74, .09, .86);
         T('triangle', 78, 46, .46, .14, .79);

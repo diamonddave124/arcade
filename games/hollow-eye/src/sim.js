@@ -1,4 +1,4 @@
-import { STING, stingHP, stepSting, stingMoves } from './sting.js';
+import { STING, stingGap, stingHP, stepSting, stingMoves } from './sting.js';
 import { BLADE, bossOf, duelGap, separateDuel, bladeReach, deflect, stepDuel, duelMultiplier, encounter, hammerHeavy, heavyPosture } from './duel.js';
 import { ASPECTS, aspectOf } from './aspects.js';
 import { ARENA, PLAYER as P, ATTACKS as A, BOSS as B, LEVEL, WEAPONS, TIERS, STYLE, MARKS } from './data.js';
@@ -32,7 +32,7 @@ export class Sim {
     this.s = { dealt: 0, damageTaken: 0, punishes: 0, parries: 0, perfects: 0, hits: 0, handParries: 0, eyeHits: 0, execs: 0, clashes: 0, top: 0, flasksUsed: 0, killer: null };
     this.lethal = null;
     this.splits = this.practice ? null : Array.from({ length: 3 }, () => ({ time: 0, hits: 0 }));
-    this.bt = 0; this.rad = this.sting ? 2.8 : B.body;
+    this.bt = 0; this.rad = this.sting ? stingGap : B.body;
   }
   get tempo() { return this.practice ? this.practice.speed : B.phases[this.b.phase].tempo * this.tier.tempo; }
   get rate() { return this.p.od > 0 ? P.overdrive.rate : 1; }
@@ -59,7 +59,7 @@ export class Sim {
     for (let i = this.delayed.length - 1; i >= 0; i--) { const d = this.delayed[i]; d.t -= dt; if (d.t <= 0) { this.delayed.splice(i, 1); d.f(); } }
     // walls and body collision
     const r = Math.hypot(p.x, p.z), R = ARENA.radius - 0.6; if (r > R) { p.x *= R / r; p.z *= R / r; }
-    const low = this.b.state === 'stagger' || this.b.state === 'finish'; this.rad += ((low ? 2.95 : this.sting ? 2.8 : B.body) - this.rad) * Math.min(1, dt * 9);
+    const low = this.b.state === 'stagger' || this.b.state === 'finish'; this.rad += ((this.sting ? stingGap : low ? 2.95 : B.body) - this.rad) * Math.min(1, dt * 9);
     if (this.b.headDown && p.state !== 'rift' && p.state !== 'dodge' && p.state !== 'exec' && p.state !== 'star') { const hx = p.x - this.b.headX, hz = p.z - this.b.headZ, hd = Math.hypot(hx, hz) || .01; if (hd < 1.65) { const m = Math.min(1.65 - hd, dt * 9); p.x += hx / hd * m; p.z += hz / hd * m; } }
     if (this.duel || this.sting) return separateDuel(this, R);
     const d = this.dist();
@@ -281,6 +281,7 @@ export class Sim {
       if (!this.canCancel(1)) return; endStarter(); this.keep(P.hold.time);
       p.win = this.time - p.lastGuard < P.guard.spamGap ? P.guard.spamParry : P.guard.parry;
       if (p.ward > 0) { p.win += .075; p.ward = 0; }
+      if (this.sting) p.cleanGuard = p.clean?.a === 'guard';
       p.lastGuard = this.time; p.guardT = 0; this.set('guard'); this.emit('guard');
     } else if (a === 'light') {
       if (!this.canAttack()) return;
@@ -301,7 +302,7 @@ export class Sim {
       if (!this.canCancel()) return; if (p.surge < 1 && p.od <= 0) { endStarter(); this.emit('noSurge'); return; } useBuffer(); this.odCost(P.rift.cost); this.keep(P.hold.time);
       if (this.starReady && this.dist() < 7 && !this.b.air) { const b = this.b, a0 = Math.atan2(p.x - b.x, p.z - b.z); p.star = []; for (let i = 0; i <= P.star.cuts; i++) { const a = a0 + i * Math.PI * .8; let x = b.x + Math.sin(a) * P.star.radius, z = b.z + Math.cos(a) * P.star.radius; const r = Math.hypot(x, z), R = ARENA.radius - .8; if (r > R) { x *= R / r; z *= R / r; } p.star.push([x, z]); } p.rx0 = p.x; p.rz0 = p.z; p.cut = 0; p.str = 0; p.strT = 0; p.inv = Math.max(p.inv, P.star.end + .18); this.set('star'); this.grow('star'); this.sinceStar = 0; p.lk = p.pv = null; this.emit('link', { id: 'star' }); this.emit('star'); return; }
       if (this.aspect === 'warden') p.ward = 1.6;
-      const y = this.toBoss(), d = this.dist(), through = d < 11; p.rx0 = p.x; p.rz0 = p.z; const L = through ? d + 3.0 : 9;
+      const y = this.toBoss(), d = this.dist(), through = d < 11; p.rx0 = p.x; p.rz0 = p.z; const L = through ? d + (this.sting ? stingGap : 3) : 9;
       p.rx1 = p.x + Math.sin(y) * L; p.rz1 = p.z + Math.cos(y) * L; const r = Math.hypot(p.rx1, p.rz1); if (r > ARENA.radius - 0.8) { const k = (ARENA.radius - 0.8) / r; p.rx1 *= k; p.rz1 *= k; }
       p.yaw = y; p.inv = Math.max(p.inv, 0.45); this.set('rift'); const lk = this.link('rift'); if (lk && lk.from === 'parry') this.slowT = Math.max(this.slowT, 0.45); this.emit('rift', { hit: through, lk });
       if (through) this.delayed.push({ t: 0.36, f: () => {
@@ -371,7 +372,9 @@ export class Sim {
     }
     if (p.inv > 0) return 'none';
     if (p.state === 'guard' && parry) {
-      if (p.guardT <= p.win) { this.s.parries++; this.hitstop = P.parry.stop; this.addSurge(P.parry.surge); this.addStyle(22); this.addStag(P.parry.stag); p.st = Math.min(P.stamina, p.st + 25); p.inv = 0.25; p.guardT = 9; p.lastGuard = -9; this.set('guard'); p.t = 0.1; if (this.b.act && id !== 'hand') this.b.act.reel = P.parry.reel; p.rip = P.parry.ripTime; p.gold = P.web.gold; this.mark('parry'); if (p.hold > 0) p.hold = P.hold.parry; p.hp = Math.min(p.maxHp, p.hp + P.parry.heal + (this.aspect === 'warden' ? 1 : 0)); this.emit('parry', { id, x: sx, z: sz });
+      if (p.guardT <= p.win) {
+        if (this.sting) p.cleanRiposte = p.cleanGuard;
+        this.s.parries++; this.hitstop = P.parry.stop; this.addSurge(P.parry.surge); this.addStyle(22); this.addStag(P.parry.stag); p.st = Math.min(P.stamina, p.st + 25); p.inv = 0.25; p.guardT = 9; p.lastGuard = -9; this.set('guard'); p.t = 0.1; if (this.b.act && id !== 'hand') this.b.act.reel = P.parry.reel; p.rip = P.parry.ripTime; p.gold = P.web.gold; this.mark('parry'); if (p.hold > 0) p.hold = P.hold.parry; p.hp = Math.min(p.maxHp, p.hp + P.parry.heal + (this.aspect === 'warden' ? 1 : 0)); this.emit('parry', { id, x: sx, z: sz });
         if (p.od > 0 && this.aspect === 'warden') {
           // Resolve after the incoming attack finishes processing its parry.
           this.delayed.push({ t: .05, f: () => { this.emit('counterBurst'); this.bleed(48, 'counter'); } });
@@ -416,17 +419,22 @@ export class Sim {
         dmg *= .62;
         stag *= .52;
       }
+      // The quicker checks leave fewer slow swings. Let a deliberate
+      // counter crack the shell for kits without Breaker's Heavy finisher.
+      if ((rip || punish) && this.aspect !== 'breaker' && this.W !== WEAPONS.blades) dmg *= 1.25;
       // Blunt weapon contacts splinter the shell. Keep skill damage shared.
       if (this.W === WEAPONS.hammer && ['light','finish','heavy'].includes(kind)) {
-        dmg *= 1.5;
+        // Repeated armored taps glance off closed plates. Keep full force
+        // on counters, exposed targets, charged swings and timed inputs.
+        const glance = kind !== 'heavy' && p.rushed && !rip && !eye && b.state !== 'stagger';
+        dmg *= glance ? .6 : 1.5;
         if (kind === 'heavy' && (punish || rip || !b.act || b.act.done)) stag *= 1.8;
       }
-      // Weaver has no Heavy finisher. Its hammer can instead open the
-      // shell with The Rift. Only a clean parry can amplify a riposte.
-      if (this.aspect === 'weaver' && this.W === WEAPONS.hammer) {
+      // Both kits without a Heavy finisher can open the shell with
+      // their dash. Reserve the extra hammer riposte for a clean guard.
+      if (!this.kit.finishers.includes('heavy') && this.W === WEAPONS.hammer) {
         if (kind === 'rift') stag += 12;
-        if (rip) dmg *= 1.8;
-        if (p.rushed && kind === 'light' && !eye) dmg *= .5;
+        if (rip && p.cleanRiposte) dmg *= 1.8;
       }
       if (punish || kind === 'shatter') b.cracks = Math.min(3,(b.cracks || 0)+1);
     }

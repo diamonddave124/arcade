@@ -8,7 +8,6 @@ export function makeLinks(env){
   // Every cast is thrown left- or right-handed at random. All helpers below work in mirrored space.
   let mir=1;
   const S0=env.materials,rock=(A,B,w,h,ang,T,L,fl=0,sp=1)=>S0.rock(A,B,w,h,ang*mir,T,L,fl*mir,sp*mir),shard=(A,B,w,h,T,L,dr=.22)=>S0.shard(A,B,w,h,T,L,dr*mir);
-  const P=(x,y,z=.85)=>at(x*mir,y-3,z);
   const v3=(x,y,z)=>X.rt.clone().multiplyScalar(x*mir).addScaledVector(X.tc,z).setY(y);
   const pieces=makePieces(env);
   const ice=[0x94dbff,0x338de8,0xe2f9ff];
@@ -16,6 +15,10 @@ export function makeLinks(env){
   function cast(lk,L,size){
     mir=Math.random()<.5?-1:1;
     const {id,v,from,to}=lk, s=Math.min(1.18,size),d=v===1?-1:1;
+    // Bring the broad relics up to the front of the shell. Their original
+    // vertical origin is the giant's eye, well above the Sting's face.
+    const wide = sim().sting && (id==='rift>light' && v>0 || id==='heavy>rift' && v===1);
+    const P=(x,y,z=.85)=>wide ? at(x*mir,y-2,2.38+z*.28) : at(x*mir,y-3,z);
     const mid=P(0,3,.6),low=P(0,.2,.6);
     const both=(fn)=>{fn(d);fn(-d)};
     const prime=from==='overdrive'||sim().p.od>0;

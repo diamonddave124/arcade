@@ -43,7 +43,7 @@ export class UI {
       button.setAttribute('aria-label', name);
       button.style.setProperty('--skill', accent);
       button.querySelector('path').setAttribute('d', glyphs[aspect][i]);
-      button.querySelector('small').textContent = name.toUpperCase().replace(' ', '\n');
+      button.querySelector('small').textContent = name.toUpperCase();
     });
   }
   placeAll(frame = this.frame) {
@@ -347,7 +347,7 @@ export class UI {
       ['Peak style', STYLE.names[s.top] || '—'], [win ? 'Perfect dodges' : 'Hits taken', win ? s.perfects : s.hits]
     ];
     this.screen(`<div class="veil results"><section class="sys ${win ? 'victory' : 'defeat'}">
-      <header><h2>${win ? 'Victory' : 'Defeat'}</h2><span>${d.boss} · ${d.aspect}</span><b>${d.line}</b></header>
+      <header><h2>${win ? 'Victory' : 'Defeat'}</h2><span>${d.boss} · ${d.aspect} · ${d.tier}</span><b>${d.line}</b></header>
       <div class="cols">
         <div class="summary">
           <div class="rank${d.celebrate && !sv.reduced ? ' record' : ''}">

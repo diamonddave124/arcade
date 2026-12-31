@@ -44,11 +44,13 @@ export function makeQuarry(W,scene) {
         if(a<d){e=d;d=a;tone=h21(k+6.);}else e=min(e,a);
       }
       float seam=e-d,r=length(p);
-      vec3 stone=texture2D(slab,p*.081).rgb;
-      vec3 c=(stone*.27+vec3(.034,.028,.029))*(.57+tone*.46);
+      float grain=dot(texture2D(slab,p*.081).rgb,vec3(.3,.59,.11));
+      float ochre=smoothstep(.38,.85,vn(p*.71)+.18*tone)*(1.-smoothstep(.03,.31,seam));
+      vec3 c=vec3(1.,.72,.53)*(.035+grain*.28)*(.52+tone*.48);
+      c+=vec3(.091,.042,.006)*ochre;
       c*=.31+.69*smoothstep(.002,.031,seam);
       c+=vec3(.07,.043,.018)*(1.-smoothstep(.004,.019,abs(seam-.036)));
-      c+=vec3(.5,.19,.018)*(1.-smoothstep(.0,.1,abs(r-16.45)));
+      c+=vec3(.54,.24,.022)*(1.-smoothstep(.0,.1,abs(r-16.45)));
       gl_FragColor=vec4(mix(c,vec3(.11,.056,.028),smoothstep(14.,26.,r)),1.);
     }`
   }));
@@ -71,7 +73,8 @@ export function makeQuarry(W,scene) {
         const p=arc.getPoint(j/8), q=arc.getPoint((j+1)/8), dir=q.clone().sub(p);
         const m=p.lerp(q,.5).applyAxisAngle(V(0,1,0),a);
         const w=1.02-j*.116;
-        const rib=new T.CylinderGeometry(w-.11,w,dir.length()+.16,6)
+        // Only the broken tip needs caps. All other joints overlap.
+        const rib=new T.CylinderGeometry(w-.11,w,dir.length()+.16,6,1,j<7)
           .scale(.78,1,1).applyQuaternion(new T.Quaternion().setFromUnitVectors(V(0,1,0),dir.normalize())).rotateY(a);
         add(rib,j===0 ? 0x6a4934 : i%3 ? 0xb58c60 : 0x90664a,m.x,m.y,m.z);
       }
@@ -130,7 +133,7 @@ export function makeQuarry(W,scene) {
       m.position.set(16*Math.sin(a),1.1,16*Math.cos(a));
     });
     shadow.position.set(b.x,.016,b.z);
-    shadow.scale.set(1.92,1.75,1);
+    shadow.scale.set(2.28,1.86,1);
     shadow.material.opacity=b.state==='dead' ? 0 : .77-b.y*.1;
     const acid=c?.id==='acid' && !c.done;
     const z=c?.wave || (!c?.done && c?.zone) || (acid && b);

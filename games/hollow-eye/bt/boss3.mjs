@@ -55,6 +55,7 @@ for (const weapon of weapons) for (const aspect of Object.keys(ASPECTS)) {
     wins+=Number(result.win);
     for (const mix of Object.keys(MIX)) {
       const r=mashFight(mix,stats,i+1);
+      if (r.win) console.error("Mash win", {weapon,aspect,mix,seed:i+1});
       mashWins+=Number(r.win);
       if (mix==='attack') {
         attackLinks+=r.n;
