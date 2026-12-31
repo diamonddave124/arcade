@@ -1,11 +1,12 @@
 import { ARENA } from './data.js';
 
+export const stingGap = 3.35;
 export const stingHP = 13000;
 export const STING = 'marrow-sting';
 export const molts = ['The Carapace', 'Molted Fury', 'Venom Crown'];
 export const stingMoves = {
   crusher: { name:'Left Crusher', tell:1.06, dmg:26, range:5.2, tip:'dodge the dust circle, then tap Heavy' },
-  shear: { name:'Shear Pincer', tell:.83, dmg:18, range:5.4, parry:true, tip:'parry both white sweeps' },
+  shear: { name:'Shear Pincer', tell:.83, dmg:18, range:5.4, parry:true, tip:'parry each white sweep' },
   impale: { name:'Overhead Tail Plunge', tell:1.04, dmg:20, range:9, parry:true, tip:'parry to pin the stinger, then tap Heavy' },
   flick: { name:'Tail-Flick Counter', tell:.59, dmg:16, range:4.9, parry:true, tip:'parry behind the shell or leave its back' },
   skitter: { name:'Skitter-Lunge', tell:1.02, dmg:21, parry:true, tip:'sidestep the scrape or parry the rush' },
@@ -35,8 +36,11 @@ function choose(s, rear) {
   } else if (rear) {
     pattern = 'flick';
     b.flickUntil = s.bt + 4;
+  } else if (b.last === 'impale' && s.dist() < 7.1) {
+    // One advancing claw check after the plunge, with the full white tell.
+    pattern = 'shear';
   } else if (band !== 'close') {
-    if (!b.phase) pattern = 'impale';
+    if (!b.phase) pattern = b.last === 'impale' ? 'skitter' : 'impale';
     else if (b.phase === 2 && b.last !== 'quarry' && s.rng() < .35) pattern = 'quarry';
     else pattern = b.last === 'acid' ? 'skitter' : 'acid';
   } else {
@@ -47,7 +51,10 @@ function choose(s, rear) {
   b.last = pattern;
   b.n++;
   b.queue = pattern.split(' ');
-  b.gap = practice ? 1 : (.86 - b.phase*.14 + s.rng()*.3)*s.tier.gap;
+  b.gap = practice ? 1 : (.78 - b.phase*.12 + s.rng()*.3)*s.tier.gap;
+  // Match the base encounter's recovery allowance for the long hammer
+  // swing. Warden has to defend before it can link into Heavy.
+  if (!practice && !s.stats.tier && s.stats.weapon === 'hammer' && s.aspect === 'warden') b.gap += .25;
   b.beat = 0;
 }
 
@@ -122,7 +129,7 @@ function windup(s,c,dt) {
     c.dz = Math.cos(b.yaw);
     const d = s.dist();
     if (!jump && !dash && id !== 'acid' && id !== 'flick') {
-      const advance = Math.min(Math.max(0,d-(plunge ? 5.8 : 3.25)),dt*(plunge ? 8 : 4));
+      const advance = Math.min(Math.max(0,d-(plunge ? 5.8 : stingGap)),dt*(plunge ? 8 : 4));
       b.x += c.dx*advance;
       b.z += c.dz*advance;
       b.move = advance > 0 ? 1 : 0;
@@ -136,7 +143,7 @@ function windup(s,c,dt) {
       c.zone.z = jump ? p.z : b.z+c.dz*reach;
       c.reach = reach;
     }
-    if (dash) c.travel = Math.min(15,Math.max(0,d-2.85));
+    if (dash) c.travel = Math.min(15,Math.max(0,d-stingGap));
     c.locked = left <= (dash || jump ? .4 : .26);
   }
   if (jump && left < tell*.77) {
@@ -181,6 +188,16 @@ export function stepSting(s,dt) {
     const k = Math.min(.9,dt*(d > 9 ? 6 : 2.6)/d);
     b.x += (p.x-b.x)*k;
     b.z += (p.z-b.z)*k;
+    b.move = 1;
+    contain(b);
+  }
+  // A short lateral burst in the last part of neutral. Leave the locked
+  // tells, recovery windows and stationary practice targets predictable.
+  if (!s.practice && !behind && b.n && d < 9 && d > 0 && b.gap > 0 && b.gap < .46) {
+    const stride = (b.n % 2 ? 1 : -1)*5.3*Math.sin(Math.PI*b.gap/.46)*dt/d;
+    const dx = p.x-b.x, dz = p.z-b.z;
+    b.x += dz*stride;
+    b.z -= dx*stride;
     b.move = 1;
     contain(b);
   }

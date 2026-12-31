@@ -76,7 +76,7 @@ export const WEAPONS = {
 };
 
 export const TIERS = [
-  { name: 'Warden', blurb: 'The first fight.', hp: 1, dmg: 1, tempo: 1, gap: 1, xp: 1 },
+  { name: 'Initiate', blurb: 'The first fight.', hp: 1, dmg: 1, tempo: 1, gap: 1, xp: 1 },
   { name: 'Nightmare', blurb: 'Faster. Two new attacks, and his eye can lie.', hp: 1.18, dmg: 1.15, tempo: 0.92, gap: 0.82, xp: 1.6,
     add: [[{ w: 2, b: ['beam'] }, { w: 1, b: ['leap'] }], [{ w: 3, b: ['lie'] }, { w: 2, b: ['leap', 'sweep'] }, { w: 2, b: ['beam'] }], [{ w: 3, b: ['sweep', 'lie'] }, { w: 2, b: ['beam'], h: [2.6] }, { w: 2, b: ['leap', 'hammer'] }]] },
   { name: 'Unblinking', blurb: 'For people who have mastered him.', hp: 1.38, dmg: 1.32, tempo: 0.85, gap: 0.68, xp: 2.4,

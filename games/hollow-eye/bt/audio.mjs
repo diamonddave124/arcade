@@ -57,8 +57,8 @@ for (const id of ['rise','low','cleave','reverse','iai','feint','mist','vault'])
 assert.equal(cues.size,8);
 console.log('PASS: eight distinct Blade windups with matching warning signals');
 
-// Live Warden layers use the same tracked tone/noise envelopes as the skip-safe intro.
-for (const cue of ['stoneWake','eyeHorn','stoneBreak','breakHim','skyShock']) {
+// Live boss layers use the same tracked tone/noise envelopes as the skip-safe intro.
+for (const cue of ['chitinWake','chitinSnap','barbWhip','stoneWake','eyeHorn','stoneBreak','breakHim','skyShock']) {
   const score = [];
   const sound = new Audio();
   Object.assign(sound, { ok:true, now:()=>0, tone:(...args)=>score.push(args),
@@ -72,7 +72,7 @@ for (const cue of ['stoneWake','eyeHorn','stoneBreak','breakHim','skyShock']) {
   for (const [,start,end,level,attack,decay] of score)
     assert.ok([start,end,level,attack,decay].every(v=>Number.isFinite(v) && v>0), cue);
 }
-console.log('PASS: Warden wake, impact and phase envelopes and mute');
+console.log('PASS: Sting and Warden wake, impact and phase envelopes and mute');
 
 for (const id of ['impale','crusher','shear','skitter']) {
   const sound = new Audio(), score = [];

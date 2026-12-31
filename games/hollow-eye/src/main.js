@@ -62,14 +62,24 @@ function layout() {
   // viewport. A positive visual offset is already inside that document.
   const root = document.documentElement, vv = window.visualViewport;
   const top = vv?.offsetTop || 0, left = vv?.offsetLeft || 0;
-  const w = Math.ceil(Math.max(innerWidth, root.clientWidth, document.body.offsetWidth, left + (vv?.width || 0)));
-  let h = Math.ceil(Math.max(innerHeight, root.clientHeight, document.body.offsetHeight, top + (vv?.height || 0)));
-  const rotate = h > w * 1.05 && (coarse || w < 700);
-  // iOS can keep screen in portrait order. Only use it for full-width
-  // phones, never expand a desktop window or split view to the monitor.
+  // Installed iPhones can report both a cropped viewport and a portrait-ordered
+  // screen. Read orientation from the viewport before applying physical sizes.
   const short = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height);
-  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  if ((coarse || standalone) && short < 520 && Math.abs(w - (rotate ? short : long)) <= 1) {
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  const physical = standalone && short > 0 && short < 520;
+  root.classList.toggle('physical', physical);
+  let w = innerWidth, h = innerHeight;
+  if (!physical) {
+    w = Math.ceil(Math.max(w, root.clientWidth, document.body.offsetWidth, left + (vv?.width || 0)));
+    h = Math.ceil(Math.max(h, root.clientHeight, document.body.offsetHeight, top + (vv?.height || 0)));
+  }
+  const rotate = h > w * 1.05 && (physical || coarse || w < 700);
+  if (physical) {
+    w = rotate ? short : long;
+    h = rotate ? long : short;
+    root.style.setProperty('--screen-w', w + 'px');
+    root.style.setProperty('--screen-h', h + 'px');
+  } else if (coarse && short < 520 && Math.abs(w - (rotate ? short : long)) <= 1) {
     h = Math.max(h, rotate ? long : short);
   }
   if (rotate !== rot) releasePointers();
@@ -88,7 +98,7 @@ function layout() {
   const cutout = rot ? inset('top') : inset('left');
   const end = rot ? inset('bottom') : inset('right');
   const bottom = rot ? inset('left') : inset('bottom');
-  const chin = Math.max(0, h - top - (vv?.height || innerHeight));
+  const chin = physical ? 0 : Math.max(0, h - top - (vv?.height || innerHeight));
   const sl = Math.max(cutout, rot ? top : left);
   // Small visual viewport shifts already fit in the HUD's top margin.
   const st = Math.max(rot ? inset('right') : inset('top'), !rot && top > 9 ? top : 0);
@@ -158,7 +168,7 @@ function placeStick() {
 for (const gesture of ['pointerdown', 'pointerup', 'touchend', 'click']) {
   window.addEventListener(gesture, () => audio.init(), { capture: true, passive: true });
 }
-const inBossIntro = () => mode === 'bladeIntro' || mode === 'wardenIntro';
+const inBossIntro = () => mode === 'stingIntro' || mode === 'bladeIntro' || mode === 'wardenIntro';
 stage.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'mouse') setKeys(false);
   if (inBossIntro()) {
@@ -259,12 +269,13 @@ function followEye(){
 }
 function camera(dt) {
   const p = sim.p, b = sim.b; if (C.cine) { const r = C.cine; cam.position.copy(r.pos); cam.fov = r.fov; cam.up.set(r.roll || 0, 1, 0); cam.updateProjectionMatrix(); cam.lookAt(r.look); if (r.soft) { C.pos.copy(r.pos); C.fov = r.fov; C.snap = false; } else C.snap = true; }
-  else { cam.up.set(0, 1, 0); const want = sim.toBoss(), k = C.snap ? 1 : 1 - Math.exp(-7 * dt); C.yaw += angDiff(want, C.yaw) * k; const D = 5.5, fX = Math.sin(C.yaw), fZ = Math.cos(C.yaw), db = sim.dist(); C.pos.lerp(V(p.x - fX * D - fZ * C.side, sim.sting ? 2.45 : sim.duel ? 1.63 : 1.7, p.z - fZ * D + fX * C.side), C.snap ? 1 : 1 - Math.exp(-13 * dt)); // Keep a safe orbit radius as Rift takes the hunter through him.
-    if (mode==='fight' && !b.headDown) {
+  else { cam.up.set(0, 1, 0); const want = sim.toBoss(), k = C.snap ? 1 : 1 - Math.exp(-7 * dt); C.yaw += angDiff(want, C.yaw) * k; const D = sim.sting ? 6.45 : 5.5, fX = Math.sin(C.yaw), fZ = Math.cos(C.yaw), db = sim.dist(); C.pos.lerp(V(p.x - fX * D - fZ * C.side, sim.sting ? 2.94 : sim.duel ? 1.63 : 1.7, p.z - fZ * D + fX * C.side), C.snap ? 1 : 1 - Math.exp(-13 * dt)); // Keep a safe orbit radius as Rift takes the hunter through him.
+    if (mode==='fight' && (sim.sting || !b.headDown)) {
       const dx=C.pos.x-b.x,dz=C.pos.z-b.z,r=Math.hypot(dx,dz);
-      if(r<6.75 && r>.01){C.pos.x=b.x+dx*6.75/r;C.pos.z=b.z+dz*6.75/r}
+      const orbit = sim.sting ? 8.1 : 6.75;
+      if(r<orbit && r>.01){C.pos.x=b.x+dx*orbit/r;C.pos.z=b.z+dz*orbit/r}
     }
-    C.top += ((sim.sting ? 5.3 + b.y : sim.duel ? 4.05 + b.y : clamp(BA.head.y + 1.5, 6.4, 9.8)) - C.top) * (C.snap ? 1 : 1 - Math.exp(-2.6 * dt)); const ta = Math.atan2(C.top - C.pos.y, D + db - .6), ba = sim.duel ? -.36 : -.47, need = clamp((ta - ba) * 57.3 + 2, sim.sting ? 50 : sim.duel ? 45 : 56, 76); C.fov += (need - C.fov) * (C.snap ? 1 : 1 - Math.exp(-4 * dt)); const mid = Math.max(ba + C.fov / 57.3 / 2, (ta + ba) / 2); cam.position.copy(C.pos); const r = Math.hypot(cam.position.x, cam.position.z); if (r > 20 && U.reveal.value < 5) { cam.position.x *= 20 / r; cam.position.z *= 20 / r; } const lx = b.x - C.pos.x, lz = b.z - C.pos.z; cam.fov = C.fov - C.zoom * (S.cue ? 1.5 : sv.reduced ? 2.5 : 5.5); cam.updateProjectionMatrix(); const ly = Math.atan2(lx, lz), my = C.yaw + angDiff(ly, C.yaw) * (p.state==='rift'?.89:sim.eye ? .67 : .82); cam.lookAt(cam.position.x + Math.sin(my) * Math.cos(mid), cam.position.y + Math.sin(mid), cam.position.z + Math.cos(my) * Math.cos(mid)); C.snap = false; }
+    C.top += ((sim.sting ? 5.3 + b.y : sim.duel ? 4.05 + b.y : clamp(BA.head.y + 1.5, 6.4, 9.8)) - C.top) * (C.snap ? 1 : 1 - Math.exp(-2.6 * dt)); const ta = Math.atan2(C.top - C.pos.y, D + db - .6), ba = sim.sting ? -.51 : sim.duel ? -.36 : -.47, need = clamp((ta - ba) * 57.3 + 2, sim.sting ? 50 : sim.duel ? 45 : 56, 76); C.fov += (need - C.fov) * (C.snap ? 1 : 1 - Math.exp(-4 * dt)); const mid = Math.max(ba + C.fov / 57.3 / 2, (ta + ba) / 2); cam.position.copy(C.pos); const r = Math.hypot(cam.position.x, cam.position.z); if (r > 20 && U.reveal.value < 5) { cam.position.x *= 20 / r; cam.position.z *= 20 / r; } const lx = b.x - C.pos.x, lz = b.z - C.pos.z; cam.fov = C.fov - C.zoom * (S.cue ? 1.5 : sv.reduced ? 2.5 : 5.5); cam.updateProjectionMatrix(); const ly = Math.atan2(lx, lz), my = C.yaw + angDiff(ly, C.yaw) * (p.state==='rift'?.89:sim.eye ? .67 : .82); cam.lookAt(cam.position.x + Math.sin(my) * Math.cos(mid), cam.position.y + Math.sin(mid), cam.position.z + Math.cos(my) * Math.cos(mid)); C.snap = false; }
   { const h=Math.min(dt,.04); C.rv=(C.rv||0)+(-190*(C.roll||0)-15*(C.rv||0))*h; C.roll=clamp((C.roll||0)+C.rv*h,-.09,.09); if(!C.cine) cam.rotateZ(C.roll); }
   C.kv.clampLength(0,S.cue?5:14); C.kv.addScaledVector(C.kick, -260 * dt); C.kv.multiplyScalar(Math.exp(-13 * dt)); C.kick.addScaledVector(C.kv, dt); cam.position.addScaledVector(C.kick,S.cue?.45:1); if (cam.position.y < .25) cam.position.y = .25; C.zoom = damp(C.zoom, 0, 8, dt);
   // Falling Eye travels 13 units up. Leave the normal orbit intact and
@@ -281,7 +292,11 @@ function camera(dt) {
     tmpCamQ.copy(cam.quaternion);
     tmp.copy(cam.position);
     const pull=ease((t-.37)/.67);
-    if (sim.duel) {
+    if (sim.sting) {
+      const lift = sv.reduced ? 1 : pull;
+      cam.position.set(b.x+1.95-lift, 1.14+1.42*lift, b.z+6.75+1.1*lift);
+      cam.lookAt(b.x, .83+1.35*lift, b.z);
+    } else if (sim.duel) {
       cam.position.set(b.x+.43+pull*.54, 2.48-.96*pull, b.z+2.85+2.95*pull);
       cam.lookAt(b.x+.13, 2.72-1.06*pull, b.z);
     } else {
@@ -291,7 +306,7 @@ function camera(dt) {
     }
     cam.position.lerp(tmp, k);
     cam.quaternion.slerp(tmpCamQ, k);
-    cam.fov = lerp(sim.duel ? 33+8*pull : 52, cam.fov, k);
+    cam.fov = lerp(sim.sting ? 43 : sim.duel ? 33+8*pull : 52, cam.fov, k);
     cam.updateProjectionMatrix();
   }
   // Keep a margin above the actual moving eye, including the recoil during hitstop.
@@ -728,6 +743,7 @@ function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAs
   trail.clear();
   trail.set(chipA.set(sim.kit.ink), chipB.set(sim.kit.hot));
   $('#pips').dataset.aspect = sim.kit.name;
+  $('#pips').dataset.tier = drill ? '' : ' · ' + sim.tier.name;
   $('#pips').style.setProperty('--ink', sim.kit.accent);
   acc = 0;
   waitForCenter = false;
@@ -834,8 +850,41 @@ function endBladeIntro() {
   go();
   sim.b.gap = .7;
 }
+function stingIntro() {
+  mode = 'stingIntro';
+  PA.snapToRest(sim.p);
+  hudOn(false);
+  $('#skip').classList.remove('off');
+  const title = $('#big'), b = sim.b;
+  title.className = 'stingTitle';
+  title.textContent = 'THE MARROW STING';
+  audio.play('chitinWake');
+  play(1.65, t => {
+    title.style.opacity = ease((t-.48)/.18)*(1-ease((t-1.18)/.28));
+    once('dust', .19, () => {
+      for (const side of [-1,1]) {
+        fx.burst(V(b.x+side*1.34,.13,b.z+.83),32,[0x9f6938,0x654331,0xefad45],
+          { speed:3.8, up:1.7, size:.29, g:9, life:.67 });
+      }
+    });
+    once('crusher', .64, () => audio.play('chitinSnap'));
+    once('shear', .77, () => audio.play('chitinSnap'));
+    once('barb', .82, () => audio.play('barbWhip'));
+  }, () => {
+    ui.bigOff();
+    title.style.opacity = '';
+    marrow.reset();
+    fx.reset();
+    S.black = 0;
+    audio.reset(false,true);
+    audio.ambient(.2);
+    audio.start(0);
+    go();
+    sim.b.gap = .7;
+  });
+}
 function fight(instant, showIntro = false, firstTitle = false) { vary = {}; audio.weapon = sv.weapon || 'sword'; audio.row = 0; ui.screen(''); mode = 'ready'; startSim(); resetWorld(); wings(true); for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; hudOn(true); audio.ambient(.2); S.black = 1; S.blackTo = 0; any = null; C.cine = null; C.snap = true;
-  if (!sim.sting && showIntro && !instant && !drill) return sim.duel ? bladeIntro() : wardenIntro(firstTitle);
+  if (showIntro && !instant && !drill) return sim.sting ? stingIntro() : sim.duel ? bladeIntro() : wardenIntro(firstTitle);
   audio.start(0); PA.over = 'burst'; PA.overK = 20; PA.sp = 0;
   if (instant || !sim.duel) {
     S.black = 0;
@@ -872,7 +921,7 @@ function finish(win, line) {
   hudOn(false);
   const s = sim.s, time = Math.round(sim.time), phase = sim.b.phase + 1;
   const { rank, tip } = win ? mastery(s, time, sim.boss) : {};
-  const aspect = sim.kit.name;
+  const aspect = sim.kit.name, tier = sim.tier.name;
   // Prepare can replace the simulation while this results card is on the back stack.
   const bossId = sim.boss, boss = encounter(bossId).name;
   const left = Math.ceil(sim.b.hp / sim.b.maxHp * 100);
@@ -904,7 +953,7 @@ function finish(win, line) {
   const celebrate = win && (newGrade || !previous || delta < 0);
   if (celebrate) audio.play('record');
   const show = (firstView = false) => ui.results({
-    boss, bossId, aspect, newGrade, celebrate: firstView === true && celebrate, win, line, rank, tip, phase, previous, delta,
+    boss, bossId, aspect, tier, newGrade, celebrate: firstView === true && celebrate, win, line, rank, tip, phase, previous, delta,
     left, time, s, l0, x0, gain, found: fresh, splits, previousSplits, target
   }, sv, {
     book: () => { audio.play('ui'); ui.book(sv, returnToCard); },
@@ -1061,7 +1110,7 @@ function visuals(dt, wdt, realDt=dt) {
   const folding=mode==='fight' && ((!sim.eye && sim.dist()<6) || show.tuck() || p.state==='star');
   P.fold=damp(P.fold||0,folding?1:0,folding?22:9,realDt);
   if (sim.sting) {
-    marrow.update(wdt,sim,T,S.bossF);
+    marrow.update(wdt,sim,T,S.bossF,mode === 'stingIntro' ? cine.t : undefined);
     if (b.act?.id==='skitter' && b.move && wdt>0)
       fx.embers(V(b.x,.16,b.z),2,0xffac32,1.5);
   }

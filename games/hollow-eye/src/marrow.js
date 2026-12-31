@@ -38,28 +38,34 @@ export function makeMarrow(starMap) {
   const mats = [armor,fire];
   batch(torso,armor,add => {
     add(facet(1.45,.77,1.83),jet,0,.91,0);
-    // Three overlapping saddles with a deep black reveal and a peaked spine.
+    // Short saddles leave the taller black underplates visible at every joint.
     for (let j=0;j<3;j++) {
-      const z = -.95+j*.79, w = [1.25,1.55,1.47][j], y = [1.05,1.21,1.13][j];
-      const plate = shell([[-.81,0,-.16,.72,.28],[-.29,0,.04,1,.64],[.34,0,0,.93,.61],[.69,0,-.04,.69,.29]]);
-      add(plate.clone().scale(w*1.025,1.05,1),jet,0,y-.13,z);
-      add(plate.scale(w,1,1),j===2?ivory:bone,0,y,z);
-      add(shell([[-.94,0,.66,.01,.01],[-.28,0,.62,.25,.16],[.52,0,.41,.09,.08]],4),ivory,0,y,z);
+      const z = -.98+j*.85, w = [1.25,1.53,1.4][j], y = [1.15,1.3,1.14][j];
+      add(shell([[-.62,0,-.1,.78,.35],[0,0,0,1,.63],[.57,0,-.11,.86,.44]]).scale(w,1,1),jet,0,y,z);
+      add(shell([[-.39,0,.08,.98,.61],[-.19,0,.09,1.03,.72],[.32,0,-.04,.87,.54]]).scale(w,1,1),
+        j===2 ? ivory : bone,0,y,z);
+      add(shell([[-.86,0,1.35,.01,.01],[-.22,0,.7,.29,.29],[.32,0,.39,.11,.1]],4),ivory,0,y,z);
       for (const s of [-1,1]) {
-        add(shell([[-.78,s*.5,.22,.015,.02],[-.22,0,.04,.42,.33],[.38,-s*.04,-.02,.31,.23]],6),
-          j===1 ? ivory : bone,s*w*.77,y-.08,z);
+        add(shell([[-.71,s*.67,.69,.01,.01],[-.23,0,.11,.42,.36],[.28,-s*.07,-.05,.32,.21]],6),
+          j===1 ? ivory : bone,s*w*.78,y,z);
+        add(shell([[-.6,s*.33,1.02,.01,.01],[-.12,0,.49,.19,.27],[.21,0,.35,.09,.09]],4),
+          glass,s*w*.56,y,z);
       }
     }
-    add(facet(.91,.48,.67),jet,0,.91,1.31);
+    add(facet(.94,.51,.74),jet,0,.93,1.34);
     for (const s of [-1,1]) {
-      add(facet(.64,.22,.65).rotateZ(s*.28),ivory,s*.44,1.25,1.4);
-      add(shell([[0,0,0,.26,.24],[.34,s*.08,-.14,.21,.17],[.74,-s*.18,-.29,.025,.03]],6),glass,s*.43,.84,1.55);
-      add(shell([[0,0,0,.18,.16],[.48,-s*.14,-.18,.01,.01]],5),tarnish,s*.26,.74,1.64);
+      // Angled brow, long hooked jaw and an inner row of fangs.
+      add(shell([[0,0,0,.63,.26],[.51,-s*.06,0,.47,.14],[.81,-s*.34,-.06,.04,.03]],5)
+        .rotateZ(s*.31),bone,s*.5,1.26,1.36);
+      add(shell([[0,0,0,.24,.25],[.41,s*.16,-.08,.19,.21],[.76,s*.04,-.32,.12,.13],
+        [.91,-s*.28,-.23,.01,.01]],5),glass,s*.46,.88,1.52);
+      add(shell([[0,0,0,.14,.15],[.41,-s*.12,-.3,.01,.01]],4),ivory,s*.3,.74,1.89);
     }
-    add(shell([[0,0,0,.47,.28],[.63,0,-.04,.32,.23],[.94,0,-.38,.01,.02]],6),bone,0,1.4,1.25);
+    add(shell([[0,0,0,.36,.23],[.62,0,-.12,.19,.16],[.88,0,-.44,.01,.02]],5),tarnish,0,1.4,1.34);
   });
   batch(torso,fire,add => {
-    for (const s of [-1,1]) add(facet(.22,.044,.065).rotateZ(s*.27),amber,s*.47,1.023,1.884);
+    for (const s of [-1,1]) add(shell([[-.16,s*.33,.11,.01,.01],[0,0,0,.18,.051],
+      [.04,-s*.24,-.095,.01,.01]],4),amber,s*.47,1.04,1.99);
   });
 
   const seams = [0,1,2].map(j => batch(torso,fire,add => {
@@ -70,10 +76,6 @@ export function makeMarrow(starMap) {
     }
   }));
 
-  // One skitter batch. The feet never extend past the silhouette of the spines.
-  const foot = batch(torso,armor,add=>{
-    add(shell([[-.2,0,0,.19,.23],[.2,0,-.05,.17,.21],[.36,0,-.49,.1,.14],[.49,0,-.65,.025,.025]],6),glass);
-  });
   function instances(mesh,n) {
     mesh.removeFromParent();
     const m = new T.InstancedMesh(mesh.geometry,mesh.material,n);
@@ -82,7 +84,18 @@ export function makeMarrow(starMap) {
     torso.add(m);
     return m;
   }
-  const feet = instances(foot,6);
+  // Two draws for all twelve articulated segments. Both meshes run along +Z.
+  const thighs = instances(batch(torso,armor,add=>{
+    add(shell([[-.09,0,0,.18,.18],[.56,0,0,.15,.16],[1.06,0,0,.23,.22]],5),jet);
+    add(shell([[.39,0,0,.19,.2],[.86,0,0,.28,.26],[1.19,0,0,.09,.09]],5),0x443439);
+  }),6);
+  const shins = instances(batch(torso,armor,add=>{
+    add(shell([[-.06,0,0,.22,.21],[.36,0,0,.17,.19],[1,0,0,.019,.02]],5),glass);
+    add(shell([[.06,0,0,.24,.24],[.17,0,0,.25,.25],[.48,0,0,.18,.18]],5),jet);
+    add(shell([[.52,0,0,.17,.16],[.6,0,0,.15,.14]],5),tarnish);
+  }),6);
+  const planted = Array.from({length:6},()=>V()), toe = V();
+  const jaws = [];
   const claws = [1,-1].map(s => {
     const arm = new T.Group();
     torso.add(arm);
@@ -91,19 +104,35 @@ export function makeMarrow(starMap) {
       add(facet(.44,.42,.47),tarnish,s*.56,.04,.33);
       add(facet(.36,.35,.34),glass,s*.88,0,.91);
       if (s===1) {
-        // The broad, chamfered hammer face is banded across its striking edge.
-        add(shell([[.87,.9,0,.35,.35],[1.42,.98,.02,.78,.69],[2.17,.84,0,.7,.61],[2.4,.78,0,.49,.45]]),ivory);
-        add(shell([[1.84,.89,0,.77,.67],[1.96,.87,0,.75,.65]]),glass);
-        add(shell([[1.98,.87,0,.75,.65],[2.06,.86,0,.74,.64]]),tarnish);
-        for (const h of [-1,1]) add(facet(.24,.29,.44),bone,.9,h*.44,1.51);
+        // Split crusher: obsidian knuckle, swept outer plate and serrated bite.
+        add(facet(.69,.56,.69),jet,.96,0,1.36);
+        add(shell([[1.16,1.13,0,.47,.46],[1.8,1.41,.04,.44,.46],[2.41,1.4,.1,.31,.34],
+          [2.87,1.1,.06,.19,.22],[3.12,.68,0,.018,.02]],6),bone);
+        for (let i=0;i<3;i++) {
+          const z = 1.36+i*.38;
+          add(shell([[0,0,.21,.47,.29],[.17,0,.26,.46,.28],[.36,0,.19,.29,.13]],5),
+            i===1 ? bone : ivory,1.18+i*.09,0,z);
+          add(shell([[0,0,0,.17,.21],[.31,.49,.48,.01,.01]],5),glass,1.54,.21,z);
+          add(shell([[0,0,0,.19,.19],[.24,-.39,0,.01,.01]],4),jet,1.17,.06,z+.41);
+        }
       } else {
         add(facet(.53,.41,.52),bone,-.94,0,1.32);
         add(shell([[1.22,-1,0,.38,.32],[1.89,-1.34,.08,.33,.25],[2.63,-1.3,.11,.21,.15],
           [3.14,-1.02,.09,.108,.09],[3.49,-.54,0,.01,.01]],6),ivory);
         for (let i=0;i<5;i++) add(shell([[0,0,0,.14,.12],[.27,.32,0,.01,.01]],4),bone,-1.12,.06,1.77+i*.221);
-        add(shell([[1.19,-.86,0,.25,.32],[1.76,-.45,-.06,.19,.18],[2.52,-.66,0,.015,.012]],6),bone);
       }
     });
+    const jaw = new T.Group();
+    arm.add(jaw);
+    jaw.position.set(s*.86,0,1.24);
+    batch(jaw,armor,add=>{
+      add(shell([[0,0,0,.26,.32],[.59,-s*.47,-.06,.21,.23],[1.04,-s*.46,0,.13,.17],
+        [1.43,-s*.17,.04,.01,.01]],6),ivory);
+      for (let i=0;i<2;i++) add(shell([[0,0,0,.13,.14],[.16,s*.29,0,.01,.01]],4),
+        glass,-s*.34,0,.59+.29*i);
+    });
+    if (s===1) jaw.scale.set(1.17,1.46,1.16);
+    jaws.push(jaw);
     return arm;
   });
 
@@ -130,15 +159,26 @@ export function makeMarrow(starMap) {
   const halo = sprite(barb,glowTex()), glint = sprite(tell,starMap);
   halo.position.z = .53;
   halo.material.color.set(amber);
-  const axis = V(0,0,1), temp = new T.Object3D(), va = V(), vb = V(), dir = V();
+  const axisX = V(1,0,0), axis = V(0,0,1), temp = new T.Object3D(), va = V(), vb = V(), dir = V();
   const arch = new T.CubicBezierCurve3(V(0,1,-1.17),V(),V(),V());
   let recoil = 0, crawl = 0, down = 0;
+  function segment(mesh,i,a,b) {
+    dir.subVectors(b,a);
+    temp.scale.set(1,1,dir.length());
+    temp.position.copy(a);
+    temp.quaternion.setFromUnitVectors(axis,dir.normalize());
+    temp.updateMatrix();
+    mesh.setMatrixAt(i,temp.matrix);
+  }
   function reset() {
     root.visible = true;
     recoil = crawl = down = 0;
+    for (const foot of planted) foot.setScalar(0);
     for (const m of mats) m.userData.u.uDis.value = 0;
   }
-  function update(dt,s,t,flash) {
+  function update(dt,s,t,flash,wake=1.65) {
+    const rise = ease((wake-.06)/.55), archUp = ease((wake-.34)/.57);
+    const lit = ease((wake-.76)/.16), flare = lit*(1-ease((wake-.94)/.38));
     const b = s.b, c = b.act, id = c?.id, left = c ? c.tell-c.t : 0;
     const strike = c ? ease(1-left/.165) : 0;
     const release = c?.done ? ease((c.end-c.t)/.32) : 1;
@@ -146,24 +186,37 @@ export function makeMarrow(starMap) {
     const hit = strike*release;
     const slump = b.state==='stagger' || b.state==='finish';
     down = damp(down,slump ? 1 : b.headDown ? .54 : 0,10,dt);
-    root.position.set(b.x,b.y,b.z);
+    root.position.set(b.x,b.y-1.13*(1-rise),b.z);
     root.rotation.y = b.yaw;
-    crawl += dt*(3+18*b.move);
+    crawl += dt*23;
     torso.position.set(0,.036*Math.sin(2.3*t)+b.move*.044*Math.sin(crawl*2)-.34*down,-.15*recoil);
     recoil = damp(recoil,0,13,dt);
     torso.rotation.x = .11*down-.055*recoil;
     armor.userData.u.uFlash.value.setRGB(flash,flash*.88,flash*.6);
-    fire.emissiveIntensity = 1.45+.27*Math.sin(t*5)+b.phase*.5;
+    fire.color.setScalar(.04+.96*lit);
+    fire.emissiveIntensity = (1.45+.27*Math.sin(t*5)+b.phase*.5)*lit+2*flare;
     seams.forEach((m,j)=>m.visible = j < Math.max(b.cracks || 0,b.phase===2 ? 3 : b.phase));
-    temp.scale.setScalar(1);
+    // Alternate tripods. Hold each toe in world space on the stance half
+    // of the step, then swing it to the new heading and settle on the floor.
+    const sin = Math.sin(b.yaw), cos = Math.cos(b.yaw);
     for (let i=0;i<6;i++) {
-      const side = i<3 ? 1 : -1, beat = crawl+i*Math.PI;
-      temp.rotation.set(0,side*(.97+i%3*.61),0);
-      temp.position.set(side*(i%3===1 ? 1.19 : 1.05),.67+b.move*.16*Math.max(0,Math.sin(beat)),.94-i%3*.94+b.move*.18*Math.cos(beat));
-      temp.updateMatrix();
-      feet.setMatrixAt(i,temp.matrix);
+      const side=i<3 ? 1 : -1, row=1-i%3, beat=crawl+i*Math.PI;
+      const x=side*(row ? 2.56 : 3.05), z=row*1.69;
+      const foot=planted[i], swing=Math.sin(beat)>0;
+      toe.set(b.x+cos*x+sin*z,0,b.z+cos*z-sin*x);
+      if (!b.move || b.air || foot.distanceToSquared(toe)>1.21) foot.copy(toe);
+      else if (swing) foot.lerp(toe,1-Math.exp(-31*dt));
+      const dx=foot.x-b.x, dz=foot.z-b.z;
+      const lift=b.move*.33*Math.max(0,Math.sin(beat));
+      va.set(side*1.02,.84,row*.79);
+      vb.set(x*.85,1.43+.36*lift-.24*down,z*.72);
+      toe.set(cos*dx-sin*dz,lift+.02,sin*dx+cos*dz);
+      // Legs inherit the torso's bob and pitch. Undo both at the toe.
+      toe.sub(torso.position).applyAxisAngle(axisX,-torso.rotation.x);
+      segment(thighs,i,va,vb);
+      segment(shins,i,vb,toe);
     }
-    feet.instanceMatrix.needsUpdate = true;
+    thighs.instanceMatrix.needsUpdate = shins.instanceMatrix.needsUpdate = true;
     claws.forEach((arm,i)=>{
       const side = i===0 ? 1 : -1, crusher = !i && id==='crusher', shear = i && id==='shear';
       arm.position.set(side*1.04,.9+.061*Math.sin(3*t+i)-down*.13,.43);
@@ -171,6 +224,9 @@ export function makeMarrow(starMap) {
       if (crusher) { yaw -= .52*hit; pitch += -1.02*wind+.2*hit; arm.position.z += .47*hit; }
       if (shear) yaw += c.side*(-.94*wind+1.04*hit);
       if (id==='clamp' || id==='skitter') yaw += side*(.74*wind-(id==='clamp' ? .94 : .35)*hit);
+      const snap = ease((wake-.58-i*.13)/.065)*(1-ease((wake-.75-i*.13)/.35));
+      jaws[i].rotation.y = side*(.32*snap+.19*hit-.25*wind-.24*(1-rise));
+      yaw += side*(.39*(1-rise)-.32*snap);
       arm.rotation.set(pitch,yaw,side*(.09+.16*wind),'YXZ');
     });
 
@@ -182,6 +238,10 @@ export function makeMarrow(starMap) {
     const swing = sweep ? c.side*(wind*2.9-2.6*ease(-left/.19)*release) : 0;
     arch.v3.set(lerp(sway,0,cast)+swing,lerp(3.58+.14*Math.sin(t*2)-1.5*down+.55*wind,sweep ? 1.49 : 1.12,cast),
       lerp(.76-.79*wind,back ? -3.5 : c?.reach || (sweep ? 4.8 : 2.85),cast));
+    arch.v1.y *= archUp;
+    arch.v2.y *= archUp;
+    arch.v3.y *= archUp;
+    arch.v3.z -= 2.3*(1-archUp);
     arch.getPoint(0,va);
     for (let i=0;i<links.count;i++) {
       arch.getPoint((i+1)/links.count,vb);
@@ -199,8 +259,8 @@ export function makeMarrow(starMap) {
     barb.quaternion.setFromUnitVectors(axis,dir);
     const active = c && !c.done;
     const pulse = active && tail ? 1+ease(1-left/.5) : 0;
-    halo.scale.setScalar(1.73+pulse*.92);
-    halo.material.opacity = (1-armor.userData.u.uDis.value)*(.54+pulse*.22);
+    halo.scale.setScalar(1.73+pulse*.92+flare*1.63);
+    halo.material.opacity = (1-armor.userData.u.uDis.value)*(.54*lit+pulse*.22+.44*flare);
     if (tail) tell.position.copy(barb.position);
     else if (id==='crusher' || id==='shear') {
       const arm = claws[Number(id==='shear')];

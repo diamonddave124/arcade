@@ -1,0 +1,10 @@
+{
+  "name": "The Hollow Eye",
+  "short_name": "Hollow Eye",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "start_url": "./",
+  "scope": "./",
+  "theme_color": "#08070a",
+  "background_color": "#08070a"
+}
