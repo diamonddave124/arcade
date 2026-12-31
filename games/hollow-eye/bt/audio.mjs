@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { bladeMoves } from '../src/duel.js';
 import { Audio } from '../src/audio.js';
 import { BANK, RATE, render } from '../src/synth.js';
 
@@ -40,3 +41,18 @@ silent.finish('finSun');
 silent.reset(true);
 assert.equal(silent.ok,false);
 console.log('PASS: distinct arcade cues, peak limits, rapid combos and silent headless playback');
+
+// Compare scheduled warning gestures without opening an audio device.
+const cues = new Set();
+for (const id of ['rise','low','cleave','reverse','iai','feint','mist','vault']) {
+  const {parry} = bladeMoves[id];
+  const score = [];
+  const record = (...args) => score.push(args);
+  Audio.prototype.bladeTell.call({ok:true,on:true,play:record,tone:record,hiss:record},id,parry);
+  assert.equal(score[0][0],parry ? 'chimeLow' : 'drum');
+  assert.ok(score.length>1);
+  for(const [,start,end,level] of score.slice(1)) assert.ok(start>0 && end>0 && level>0);
+  cues.add(JSON.stringify(score));
+}
+assert.equal(cues.size,8);
+console.log('PASS: eight distinct Blade windups with matching warning signals');

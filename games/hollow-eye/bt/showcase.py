@@ -65,7 +65,7 @@ with sync_playwright() as pw:
           });
           const panels = document.querySelectorAll('.panel,.sys,.hero,.kit,.rows,.choices,.rank');
           return [...list.filter(overlap), ...[...list,...panels].filter(broken)]
-            .map(el=>[el.id || el.className,el.scrollWidth,el.clientWidth,el.scrollHeight,el.clientHeight]);
+            .map(el=>[el.id || el.className || el.outerHTML,el.scrollWidth,el.clientWidth,el.scrollHeight,el.clientHeight]);
         }""", margins)
         assert not bad, (width, height, bad)
         assert page.evaluate('!scrollX && !scrollY && visualViewport.scale===1')
@@ -94,6 +94,10 @@ with sync_playwright() as pw:
     page.goto('http://localhost/')
     ready()
     assert page.locator('.records b').all_text_contents() == ['A','98s']
+    assert page.locator('#kitSummary').text_content() == 'Ink hammer · Warden'
+    page.tap('#practice')
+    assert page.locator('[data-d=sweep]').count() and not page.locator('[data-d=iai]').count()
+    page.tap('#bk')
     page.evaluate("""G.sv.bladeBests={weaver:{0:{time:100,grade:'S'}},breaker:{1:{time:87,grade:'B'}}}""")
     for w,h,insets in [(844,390,(47,0,47,21)), (390,844,(0,47,0,34))]:
         size(w,h,insets)
@@ -142,7 +146,11 @@ with sync_playwright() as pw:
                        (844,300,(47,0,47,21))]:
         size(w,h,insets)
         fits()
-        page.tap('#prep')
+        page.tap('#practice')
+        assert page.locator('[data-d=iai]').count() and not page.locator('[data-d=sweep]').count()
+        fits()
+        page.tap('#bk')
+        page.tap('#kitSummary')
         for aspect in ['warden','breaker','weaver']:
             page.tap(f'[data-aspect="{aspect}"]')
             fits()
@@ -162,6 +170,7 @@ with sync_playwright() as pw:
         page.tap('[data-e="d"]')
         page.tap('#bk')
         assert not page.locator('.edit,#ebar').count()
+        assert page.locator('#kitSummary').text_content() == 'Ink hammer · Weaver'
         page.tap('#book')
         for tab in range(5):
             page.tap(f'[data-p="{tab}"]')

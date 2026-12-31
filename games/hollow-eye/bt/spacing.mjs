@@ -22,7 +22,7 @@ function until(s, check, frames = 240) {
 
 for (const boss of [BOSS.id, BLADE]) {
   const blade = boss === BLADE, swing = blade ? 'cut' : 'sweep';
-  const follow = blade ? ['cut','draw','thrust'] : ['sweep','hammer','clash','lie'];
+  const follow = blade ? ['cut','draw','thrust','rise','low','cleave','reverse','feint'] : ['sweep','hammer','clash','lie'];
   for (const next of follow) {
     for (const retreat of [true, false]) {
       const s = fight(boss);
@@ -57,7 +57,7 @@ for (const boss of [BOSS.id, BLADE]) {
 
   for (const tier of [0,1,2]) for (const phase of [0,1,2]) {
     const seen = new Set();
-    for (const roll of [.1,.5,.95]) {
+    for (const roll of blade ? [.1,.35,.5,.95] : [.1,.5,.95]) {
       const s = fight(boss, roll, tier);
       s.b.phase = phase;
       s.b.gap = 0;
@@ -67,11 +67,11 @@ for (const boss of [BOSS.id, BLADE]) {
       assert.ok(s.b.act.tell >= (s.b.act.id === 'erupt' ? .35 : .55));
       until(s, () => s.s.hits > 0);
     }
-    assert.deepEqual(seen, new Set(blade ? ['step','ink'] :
+    assert.deepEqual(seen, new Set(blade ? ['step','mist','vault','ink'] :
       tier ? ['erupt','lightning','leap'] : ['erupt','lightning']));
   }
   const mid = new Set();
-  for (const roll of [.1,.9]) {
+  for (const roll of blade ? [.1,.35,.65,.9] : [.1,.9]) {
     const s = fight(boss, roll);
     s.b.phase = 1;
     s.b.n = 4;
@@ -80,10 +80,10 @@ for (const boss of [BOSS.id, BLADE]) {
     until(s, () => !!s.b.act, 3);
     mid.add(s.b.act.id);
   }
-  assert.deepEqual(mid, new Set(blade ? ['step','thrust'] : ['hammer','erupt']));
+  assert.deepEqual(mid, new Set(blade ? ['step','iai','feint','thrust'] : ['hammer','erupt']));
 
   // Keep ranged follow-ups and gap closers, even across the entire arena.
-  for (const id of blade ? ['ink','step','plunge'] : ['erupt','lightning','leap']) {
+  for (const id of blade ? ['ink','step','plunge','vault','mist','iai'] : ['erupt','lightning','leap']) {
     const s = fight(boss);
     s.b.queue = [swing, id];
     s.p.inv = 3;

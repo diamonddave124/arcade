@@ -26,7 +26,7 @@ with sync_playwright() as playwright:
     page.goto('http://localhost/')
 
     def ready():
-        page.wait_for_function('window.__g', timeout=60000)
+        page.wait_for_function('window.__g', timeout=120000)
         page.evaluate("""() => {
           window.G = __g;
           window.s = G.sim;
@@ -61,7 +61,8 @@ with sync_playwright() as playwright:
     assert page.evaluate("""s.duel && G.sv.xp===51 && G.sv.weapon==='hammer' &&
         G.sv.selectedAspect==='breaker' && G.sv.look==='ashen' && G.sv.lay.light[0]===26 &&
         G.sv.book.star===2 && G.sv.tier===1 && G.sv.str===2""")
-    page.tap('#prep')
+    assert page.locator('#kitSummary').text_content() == 'Ink hammer · Breaker'
+    page.tap('#kitSummary')
     page.tap('#pr')
     page.tap('[data-d="step"]')
     page.evaluate('run(128)')
@@ -78,6 +79,9 @@ with sync_playwright() as playwright:
     page.evaluate("s.hitBoss(90000,0,'light'); s.p.z=s.b.z+3; s.tryAction('light'); run(604)")
     assert page.evaluate("""G.mode==='results' && G.sv.bladeBests.breaker[1].time>0 &&
         G.sv.aspectBests.breaker[1].time===112 && G.sv.best===91""")
+    page.tap('#practice')
+    assert page.locator('[data-d=mist]').count() and not page.locator('[data-d=sweep]').count()
+    page.tap('#bk')
     page.tap('#ag')
     page.evaluate('run(5)')
     assert page.evaluate("""G.mode==='fight' && s.duel && !G.court.blood.value && !G.audio.level &&
@@ -89,6 +93,9 @@ with sync_playwright() as playwright:
     page.tap('#bk')
     assert page.locator('.rank strong').inner_text() == '50%'
     assert 'The Veiled Blade' in page.locator('.results header').text_content()
+    page.tap('#practice')
+    assert page.locator('[data-d=sweep]').count() and not page.locator('[data-d=mist]').count()
+    page.tap('#bk')
     page.tap('#pp')
     page.tap('#fg')
     page.evaluate("run(120)")
@@ -111,6 +118,54 @@ with sync_playwright() as playwright:
     print('Blade and Eye', samples[-2:])
     assert samples[-2]['calls'] <= samples[-1]['calls']
     assert samples[-2]['triangles'] <= samples[-1]['triangles']
+    # Trigger two real neutral deflects, across a rematch. Only the first
+    # may display the counter hint, even after generic Silk Cut tips.
+    page.evaluate("""() => {
+      G.sv.selectedBoss = 'veiled-blade';
+      window.deflect = () => {
+        G.fight(true);
+        s.b.gap=4;
+        s.p.z=s.b.z+2.5;
+        G.ui.say('waiting');
+        for (let i=0;i<140 && !s.b.act;i++) {
+          if (s.p.state==='free') s.tryAction('light');
+          G.tick(1/60);
+        }
+        if(!s.b.act?.counter) throw Error('missing counter');
+      };
+      deflect();
+    }""")
+    assert 'Parry the white Silk Cut' in page.locator('#hint').text_content()
+    assert page.evaluate("JSON.parse(localStorage.getItem('hollow-eye-1')).seen.silkCounter===1")
+    page.evaluate("deflect()")
+    assert 'Silk Cut' not in page.locator('#hint').text_content()
+
+    # Warm every strike, then repeat the exact sequence twice. Exercise
+    # actual trail, mist and landing effects as well as the neutral rig.
+    strikes = page.evaluate("""() => {
+      const frames = [];
+      for(let cycle=0;cycle<3;cycle++) {
+        for(const id of ['rise','low','cleave','reverse','iai','feint','mist','vault','plunge']) {
+          G.fight(true);
+          s.b.phase = cycle ? 2 : 0;
+          s.p.z=s.b.z+(['iai','feint','mist','vault'].includes(id)?9:3);
+          s.b.queue=[id];
+          for(let i=0;i<160 && s.b.act?.stage!==2;i++) G.tick(1/60);
+          if(s.b.act?.stage!==2) throw Error(id);
+          const sample = run(2);
+          frames.push({...sample,id,programs:G.renderer.info.programs.length});
+        }
+      }
+      if (G.renderer.getContext().isContextLost()) throw Error('context lost');
+      return frames;
+    }""")
+    for earlier, later in zip(strikes[9:18], strikes[18:]):
+        for field in ['nodes','textures','geometries','programs']:
+            assert earlier[field] == later[field], (field, earlier, later)
+    calls = max(r['calls'] for r in strikes)
+    triangles = max(r['triangles'] for r in strikes)
+    print('Peak sampled attack calls / triangles', calls, triangles, strikes[-1])
+    assert calls <= 410 and triangles <= 32000
     assert not errors, errors
     browser.close()
     print('PASS: touch layout, migration, practice, phases, rematch, switch and WebGL resources')

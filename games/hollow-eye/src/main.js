@@ -135,7 +135,7 @@ stage.addEventListener('pointerdown', e => {
   const [x, y] = toStage(e); if (x < SW * .48 && stick.id === null) { stick.id = e.pointerId; stick.ox = x; stick.oy = y; stick.x = stick.y = 0; placeStick(); } });
 window.addEventListener('pointermove', e => { if (edit && e.pointerId === edit.id) { const [x, y] = toStage(e), dx = (x - edit.x) / unit, dy = (y - edit.y) / unit, [r, b, s] = edit.o; const h = clamp(Math.abs(r) + (r < 0 ? dx : -dx), 2, $('#btns').clientWidth / unit - s - 2); sv.lay[edit.b] = [r < 0 ? -h : h, clamp(b - dy, 2, $('#btns').clientHeight / unit - s - 2), s]; ui.place(edit.b); return; } if (e.pointerId !== stick.id) return; const [x, y] = toStage(e), R = 46 * unit; let dx = (x - stick.ox) / R, dy = (y - stick.oy) / R; const n = Math.hypot(dx, dy); if (n > 1) { const k = (n - 1) * R; stick.ox += dx / n * k; stick.oy += dy / n * k; dx /= n; dy /= n; placeStick(); } stick.x = dx; stick.y = dy; stI.style.transform = `translate(${dx * R}px,${dy * R}px)`; });
 const up = e => { if (edit && e.pointerId === edit.id) { edit = null; save(); } if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stI.style.transform = ''; stE.style.left = stE.style.top = stE.style.bottom = ''; } const b = ptr.get(e.pointerId); if (b) { ptr.delete(e.pointerId); if (b.dataset) { b.classList.remove('dn'); release(b.dataset.b); } else release(b); } }; window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
-for (const n of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick']) document.addEventListener(n, e => e.preventDefault(), { passive: false }); document.addEventListener('contextmenu', e => e.preventDefault());
+for (const n of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick']) document.addEventListener(n, e => { if (e.cancelable) e.preventDefault(); }, { passive: false }); document.addEventListener('contextmenu', e => e.preventDefault());
 const KM = { Space: 'dodge', ShiftLeft: 'dodge', KeyF: 'guard', KeyL: 'guard', KeyJ: 'light', KeyK: 'heavy', Digit1: 's1', Digit2: 's2', Digit3: 's3', KeyR: 'heal', KeyE: 'exec' };
 window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) return; audio.init();
   if (mode === 'bladeIntro') {
@@ -256,8 +256,12 @@ function onEvent(n, d = {}) {
     S.cueD = S.cueT = d.dur;
     S.cueH = false;
     ui.cue(d.parry, d.dur);
-    audio.play(d.id === 'step' ? 'mirror' : d.parry ? 'chimeLow' : 'drum');
-    hint('blade_' + d.id, '<b>' + encounter(sim.boss).moves[d.id].name + '</b> · ' +
+    audio.bladeTell(d.id, d.parry);
+    if (b.act.counter && !sv.seen.silkCounter) {
+      sv.seen.silkCounter = 1;
+      save();
+      ui.say('Deflected! ' + btn('Parry', 'Parry (F)') + ' the white Silk Cut', 1.75);
+    } else if (!b.act.counter) hint('blade_' + d.id, '<b>' + encounter(sim.boss).moves[d.id].name + '</b> · ' +
       (d.parry ? 'Parry or dodge' : 'Dodge only'), 1.1);
     return;
   } else if (n === 'phase') {
@@ -359,6 +363,18 @@ function onEvent(n, d = {}) {
     // boss
     case 'tell': S.cue = d.parry ? 'w' : 'r'; S.cueD = S.cueT = d.dur; S.cueH = d.id === 'hand'; ui.cue(d.parry, d.dur); audio.play(d.parry ? 'chimeLow' : 'drum'); if (d.id === 'gaze') audio.play('spin'); hint(d.parry ? 'tw' : 'tr', d.parry ? `<span class="w">White eye.</span> Tap ${btn('Parry', 'F')} as it lands` : `<span class="r">Red eye.</span> ${btn('Dodge', 'Space')} out of the way`, 1.9); break;
     case 'glint': S.star = 1; S.starH = !!d.hand; audio.play('chime'); { const a = angDiff(Math.atan2(d.x - cam.position.x, d.z - cam.position.z), C.yaw), lim = Math.atan(Math.tan(cam.fov / 114.6) * cam.aspect) * .9; if (d.hand && Math.abs(a) > lim) ui.warn(a > 0 ? -1 : 1, .32); } break;
+    case 'guardSpark': {
+      const q = blade.tell.getWorldPosition(tmp2);
+      fx.burst(q, 7, [0xffdf98,0xffffff], {speed:2.4,size:.078,life:.22,hot:2});
+      fx.cut(q,cam,.67,.46,0xffeac0,.18);
+      break;
+    }
+    case 'mist':
+      for (const y of [.4,1.8,3.3]) {
+        fx.burst(V(b.x,y,b.z),32,[0x040415,0x151125,0x102338],{speed:4,up:1,g:-1,size:.52,life:.34});
+      }
+      fx.shock(V(b.x,.04,b.z),2.3,0x121028,.31);
+      break;
     case 'deflect': {
       audio.play('deflect');
       const x=b.x+1.48*Math.sin(b.yaw), z=b.z+1.48*Math.cos(b.yaw);
@@ -378,18 +394,22 @@ function onEvent(n, d = {}) {
       fx.burst(V(b.x,.1,b.z),13,0xb1e8ed,{speed:2,up:1,life:.3,size:.09,
         dx:3*Math.sin(b.yaw),dz:3*Math.cos(b.yaw)});
       break;
-    case 'steel':
+    case 'steel': {
+      const moon = d.id === 'plunge', landing = moon || d.id === 'vault';
+      const color = b.phase === 2 ? 0xff224c : 0x58edf1;
       audio.play('odachi');
-      fx.burst(V(b.x,.12,b.z),d.id==='plunge'?48:16,[0x73c5d3,0xd6ffff],
-        {speed:d.id==='plunge'?7:3,up:2.5,g:17,size:.094,life:.38});
-      if (d.id === 'plunge') {
-        kick(0,-1,0,11);
+      fx.burst(V(b.x,.12,b.z),landing?48:16,[color,0xefffff],
+        {speed:landing?7:3,up:2.5,g:17,size:.115,life:.38,hot:1.7});
+      if (landing) {
+        const {x,z} = b.act.zone;
+        kick(0,-1,0,moon?11:7);
         audio.play('slam');
-        fx.shock(V(b.x,.06,b.z),6,0x99fafa,.49);
-        fx.shock(V(b.x,.08,b.z),4.4,0xedffff,.36);
-        fx.scar(b.x,b.z,2.7);
+        fx.shock(V(x,.06,z),moon?6.7:4.6,color,.54,null,2.2);
+        fx.shock(V(x,.08,z),moon?5.4:3.8,0xf5ffff,.42,null,2.6);
+        fx.scar(x,z,moon?2.7:1.75);
       }
       break;
+    }
     case 'exposed':
       audio.play('charged');
       fx.shock(V(b.x,.1,b.z),3.5,0xffda81,.34);
@@ -613,6 +633,7 @@ function finish(win, line) {
     book: () => { audio.play('ui'); ui.book(sv, returnToCard); },
     again: () => { audio.play('ui'); fight(true); },
     prep: () => { audio.play('ui'); prepare(returnToCard); },
+    practice: () => practice(returnToCard),
     save, how: () => ui.how(returnToCard, keys)
   });
   function returnToCard() { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }
@@ -621,8 +642,12 @@ function finish(win, line) {
 function pause() { if (mode !== 'fight' || paused) return; paused = true; releasePointers(); audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, id => { paused = false; drill = { ...drill, id }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
 $('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.ctx?.suspend?.()?.catch(() => {}); } else if (audio.ctx) audio.init(); });
+function practice(back) {
+  audio.play('ui');
+  ui.practice(sv, (id, speed) => { drill = { id, speed }; fight(false); }, back, drill);
+}
 function prepare(back) { const again = () => prepare(back); ui.prepare(sv, stageOf(sv.lvl), { back, save,
-    switchBoss: selectBoss, sfx: () => audio.play('ui'), fight: () => { drill = null; fight(false, true); }, practice: () => ui.practice(sv, (id, speed) => { drill = { id, speed }; fight(false); }, again, drill), edit: () => editor(again), look: () => { if (mode === 'title') { P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = false; } } }); }
+    switchBoss: selectBoss, sfx: () => audio.play('ui'), fight: () => { drill = null; fight(false, true); }, practice: () => practice(again), edit: () => editor(again), look: () => { if (mode === 'title') { P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = false; } } }); }
 function editor(back) { const pm = mode; mode = 'edit'; ui.screen(''); hudOn(true); stage.classList.add('edit'); setKeys(false); for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; ui.bossE.style.opacity = .25; ui.pick('light'); ui.editBar(d => { const id = ui.sel, [r, b, s] = ui.lay(id), n = clamp(s + d, 38, 130); sv.lay[id] = [r, b, n]; ui.place(id); save(); }, () => { edit = null; sv.lay = {}; ui.pick('light'); ui.placeAll(); save(); audio.play('ui'); }, () => { mode = pm; stage.classList.remove('edit'); hudOn(false); ui.bossE.style.opacity = 1; $('#ebar').remove(); ui.pick(null); audio.play('ui'); back(); }); }
 // Both menus use the same selection, rig cache and save path. Leave a
 // results card's original encounter and earned records intact on Back.
@@ -667,7 +692,8 @@ function home() {
   ui.title(sv);
   ui.tap('[data-step]', b => carousel.step(+b.dataset.step));
   ui.tap('#go', () => { audio.play('ui'); begin(); });
-  ui.tap('#prep', () => { audio.play('ui'); prepare(home); });
+  ui.tap('#practice', () => practice(home));
+  ui.tap('#prep,#kitSummary', () => { audio.play('ui'); prepare(home); });
   ui.tap('#book', () => { audio.play('ui'); ui.book(sv, home); });
   ui.tap('#how', () => ui.how(home, keys));
 }

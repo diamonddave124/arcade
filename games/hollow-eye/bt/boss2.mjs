@@ -86,25 +86,135 @@ for (const weapon of weapons) for (const defense of ['guard','dodge']) {
   if (defense==='guard') assert.ok(sim.b.headDown && sim.s.parries===1);
   else assert.equal(sim.s.perfects,1);
 }
+// Use the actual delayed Rift and both link directions, including a
+// skill as the threshold hit. Verify a later encounter with the guard
+// produces a water skid instead of a second consecutive counter.
+for (const weapon of weapons) for (const evade of [false,true]) {
+  sim.stats.weapon = weapon;
+  sim.stats.aspect = 'weaver';
+  reset();
+  const {b,p} = sim;
+  p.z=b.z+2.6; p.surge=5; b.gap=4;
+  b.evadeNext=evade;
+  for (const button of ['light','s1','light','s1']) {
+    sim.tryAction(button);
+    advance(()=>b.act || p.state==='free' && sim.hitstop<=0);
+    if (b.act) break;
+  }
+  assert.ok(sim.s.links>=2);
+  const cues = events.map(([name])=>name);
+  assert.ok(cues.indexOf('guardSpark')>=0 && cues.indexOf('guardSpark')<cues.indexOf('tell'));
+  assert.equal(b.evadeNext,!evade);
+  if (evade) {
+    assert.ok(b.act.hop && ['iai','thrust'].includes(b.act.id));
+    advance(()=>!b.act.hop);
+    assert.equal(sim.distanceBand(),'mid');
+    assert.equal(cues.includes('deflect'),false);
+    assert.equal(events.filter(([name])=>name==='skid').length,2);
+  } else {
+    assert.ok(b.act.counter && b.act.id==='cut' && cues.includes('deflect'));
+  }
+}
 sim.stats.weapon='sword';
-for (const protect of ['pending','break','planted','riposte','finisher','cooldown','linked']) {
+sim.stats.aspect='warden';
+for (const protect of ['pending','break','planted','riposte','finisher','cooldown','thirdLink','stagger','linkedBreak','heavy','expired']) {
   reset();
   const {b,p,W}=sim;
   p.z=b.z+2.5;
-  sim.tryAction('light');
-  b.pressure=5; b.lastLight=sim.time;
+  const heavy=protect==='heavy';
+  sim.tryAction(heavy?'heavy':'light');
+  const move=heavy?W.heavy:W.combo[0];
+  b.pressure=2; b.lastContact=protect==='expired'?-1:sim.time;
+  if (protect==='stagger') b.state='stagger';
   if (protect==='pending') sim.pendingStagger=true;
   if (protect==='break') b.stag=BOSS.stagger-1;
   if (protect==='planted') b.headDown=true;
   if (protect==='riposte') p.rip=.5;
   if (protect==='finisher') sim.delayed.push({t:.5,f:()=>{}});
   if (protect==='cooldown') b.deflectUntil=1;
-  if (protect==='linked') p.lk={tier:1,from:'heavy',to:'light',id:'heavy>light',q:1,v:0};
-  p.t=W.combo[0].hit;
-  sim.stepAttack(1/60,W.combo[0],false);
+  if (protect==='thirdLink'||protect==='linkedBreak') {
+    p.lk={tier:protect==='thirdLink'?3:1,from:'rift',to:'light',id:'rift>light',q:1,v:0};
+    if (protect==='linkedBreak') b.stag=BOSS.stagger-move.stag-.1;
+  }
+  p.t=move.hit;
+  sim.stepAttack(1/60,move,heavy);
   assert.ok(b.hp<b.maxHp && !b.act,protect);
-  if (protect==='break') assert.ok(sim.pendingStagger);
+  if (protect==='break'||protect==='linkedBreak') assert.ok(sim.pendingStagger);
+  if (protect==='thirdLink') assert.equal(sim.s.fins,1);
 }
+// Guarded armor trades give less posture than a committed punish.
+sim.stats.weapon='hammer';
+for (const aspect of ['warden','weaver']) {
+  sim.stats.aspect=aspect;
+  reset();
+  sim.b.guardUntil=1;
+  sim.hitBoss(10,10,'heavy');
+  const trade=sim.b.stag;
+  sim.b.stag=0;
+  sim.b.headDown=true;
+  sim.hitBoss(10,10,'heavy',0,true,0,true);
+  assert.ok(trade<sim.b.stag && sim.s.punishes===1);
+  reset();
+  sim.p.z=sim.b.z+3;
+  sim.b.queue=['cut'];
+  advance(()=>sim.b.act && sim.b.act.tell-sim.b.act.t<.07);
+  sim.tryAction('dodge',{mx:1,mz:0},1);
+  advance(()=>sim.b.act.done);
+  assert.equal(sim.s.perfects,1);
+  assert.ok(sim.b.stag>trade);
+}
+sim.stats.weapon='sword';
+sim.stats.aspect='warden';
+// A passing rear contact is safe. Staying in the cone earns one
+// telegraphed reverse cut. Front pressure alone never triggers it.
+for (const rear of [false,true]) {
+  reset();
+  const b = sim.b;
+  b.gap=3;
+  for(let i=0;i<24&&!b.act;i++) {
+    const d=rear?-3:3;
+    sim.p.x=b.x+d*Math.sin(b.yaw);
+    sim.p.z=b.z+d*Math.cos(b.yaw);
+    sim.step(1/60,input);
+    if(i<10) assert.ok(!b.act);
+  }
+  if (rear) {
+    assert.equal(b.act.id,'reverse');
+    advance(()=>b.act.done);
+    assert.equal(sim.s.hits,1);
+  } else assert.ok(!b.act);
+}
+for (const id of ['iai','feint','mist','vault','rise','low','cleave']) {
+  reset();
+  const b=sim.b;
+  sim.p.z=b.z+(['mist','vault'].includes(id)?15:['iai','feint'].includes(id)?9:3);
+  b.queue=[id];
+  advance(()=>!!b.act);
+  const c=b.act;
+  if (id==='mist') {
+    advance(()=>c.hidden);
+    advance(()=>c.emerged);
+    assert.ok(!c.hidden && c.tell-c.t>.6 && sim.dist()<4);
+  }
+  if (id==='feint') { advance(()=>c.t>.2); assert.ok(Math.abs(b.x)>1); }
+  if (id==='vault') { advance(()=>c.t>.6); assert.ok(b.air && b.y>1 && b.y<2); }
+  advance(()=>c.locked);
+  const yaw=b.yaw;
+  advance(()=>c.stage===2);
+  assert.equal(b.yaw,yaw);
+  assert.ok(!b.air && !b.headDown);
+  assert.equal(sim.s.hits,1,id);
+  if (id==='iai') assert.ok(b.z>sim.p.z);
+  advance(()=>!b.act);
+  assert.equal(sim.s.hits,1,id);
+}
+reset();
+sim.b.queue=['iai'];
+advance(()=>sim.b.act?.locked);
+sim.p.x+=3;
+advance(()=>sim.b.act.done);
+assert.equal(sim.s.hits,0);
+console.log('PASS: linked pressure, warning, evade, back-slash, Iai, feint, Mist-Step and vault');
 reset();
 sim.p.z=sim.b.z+3;
 advance(()=>sim.time>.55);
