@@ -1,4 +1,4 @@
-import { BLADE, bossOf, bladeReach, deflect, stepDuel, duelMultiplier, encounter, hammerHeavy, heavyPosture } from './duel.js';
+import { BLADE, bossOf, duelGap, separateDuel, bladeReach, deflect, stepDuel, duelMultiplier, encounter, hammerHeavy, heavyPosture } from './duel.js';
 import { ASPECTS, aspectOf } from './aspects.js';
 import { ARENA, PLAYER as P, ATTACKS as A, BOSS as B, LEVEL, WEAPONS, TIERS, STYLE, MARKS } from './data.js';
 const TAU = Math.PI * 2;
@@ -53,9 +53,9 @@ export class Sim {
     const r = Math.hypot(p.x, p.z), R = ARENA.radius - 0.6; if (r > R) { p.x *= R / r; p.z *= R / r; }
     const low = this.b.state === 'stagger' || this.b.state === 'finish'; this.rad += ((low ? 2.95 : B.body) - this.rad) * Math.min(1, dt * 9);
     if (this.b.headDown && p.state !== 'rift' && p.state !== 'dodge' && p.state !== 'exec' && p.state !== 'star') { const hx = p.x - this.b.headX, hz = p.z - this.b.headZ, hd = Math.hypot(hx, hz) || .01; if (hd < 1.65) { const m = Math.min(1.65 - hd, dt * 9); p.x += hx / hd * m; p.z += hz / hd * m; } }
+    if (this.duel) return separateDuel(this, R);
     const d = this.dist();
-    const crossing = this.duel && this.b.act?.id === 'iai' && this.b.act.stage === 1;
-    if (!crossing && d < this.rad && p.state !== 'rift' && p.state !== 'star' && !this.b.air && this.b.state !== 'dead') { const k = this.rad / (d || 1); p.x = this.b.x + (p.x - this.b.x) * k; p.z = this.b.z + (p.z - this.b.z) * k; }
+    if (d < this.rad && p.state !== 'rift' && p.state !== 'star' && !this.b.air && this.b.state !== 'dead') { const k = this.rad / (d || 1); p.x = this.b.x + (p.x - this.b.x) * k; p.z = this.b.z + (p.z - this.b.z) * k; }
   }
 
   // ---------- PLAYER ----------
@@ -302,7 +302,7 @@ export class Sim {
   }
   stepAttack(dt, m, heavy) {
     const p = this.p, y = this.toBoss(), d = this.dist();
-    if (p.t < m.hit) { p.yaw += angDiff(y, p.yaw) * Math.min(1, dt * 25); const gap = d - Math.max(2.1, this.rad + .15); if (gap > 0 && d < 8.5) { const v = Math.min(m.lunge / m.hit * this.rate, gap / Math.max(dt, m.hit - p.t + dt)); p.x += Math.sin(y) * v * dt; p.z += Math.cos(y) * v * dt; } }
+    if (p.t < m.hit) { p.yaw += angDiff(y, p.yaw) * Math.min(1, dt * 25); const gap = d - Math.max(this.duel ? duelGap : 2.1, this.rad + .15); if (gap > 0 && d < 8.5) { const v = Math.min(m.lunge / m.hit * this.rate, gap / Math.max(dt, m.hit - p.t + dt)); p.x += Math.sin(y) * v * dt; p.z += Math.cos(y) * v * dt; } }
     if (!p.did && p.t >= m.hit) {
       p.did = true;
       const eyeD = this.b.headDown ? Math.hypot(p.x - this.b.headX, p.z - this.b.headZ) : 99;

@@ -1,5 +1,5 @@
 import { controls, readControls, encode, fit, arrange, resize } from './controls.js';
-import { BLADE, encounter, encounters } from './duel.js';
+import { BLADE, encounter, encounters, bladeStrings, stringName } from './duel.js';
 import { bestGrade, recordsFor, bossRecord } from './mastery.js';
 import { ASPECTS, owns } from './aspects.js';
 import { PLAYER as P, LEVEL, TRIALS, BOSS, WEAPONS, TIERS, STYLE } from './data.js'; import { BOOK, BOOK_ALL, FINISHERS, DOES, SAYS, WINGS, pageOf } from './combos.js';
@@ -135,7 +135,31 @@ export class UI {
     this.tap('[data-l]', b => { sv.look = b.dataset.l; refresh(); });
     this.tap('#bk', on.back); this.tap('#pr', on.practice); this.tap('#ed', on.edit); this.tap('#fg', on.fight);
   }
-  practice(sv, go, back, cur) { const { moves: A, drills } = encounter(sv.selectedBoss); let sp = (cur && cur.speed) || 1; const draw = () => { this.screen(`<div class="veil"><div class="prep"><div class="drills${sv.selectedBoss === BLADE ? ' swordDrills' : ''}">${drills.map(id => `<button class="card${cur && cur.id === id ? ' on' : ''}" data-d="${id}"><b>${A[id].name}</b><span>${A[id].parry ? 'Parry or dodge' : 'Dodge only'}</span></button>`).join('')}</div><footer><span><button class="b s" id="bk">Back</button></span><span class="spd">Speed ${[[1.35, 'Slow'], [1, 'Normal'], [.74, 'Fast']].map(([v, n]) => `<button class="b s${sp === v ? ' p' : ''}" data-v="${v}">${n}</button>`).join('')}</span></footer></div></div>`); this.tap('[data-d]', b => go(b.dataset.d, sp)); this.tap('[data-v]', b => { sp = +b.dataset.v; if (cur) cur.speed = sp; draw(); }); this.tap('#bk', back); }; draw(); }
+  practice(sv, go, back, cur) {
+    const { moves, drills } = encounter(sv.selectedBoss);
+    const blade = sv.selectedBoss === BLADE;
+    let sp = cur?.speed || 1, chains = blade && !!cur?.string;
+    const draw = () => {
+      const cards = (chains ? bladeStrings : drills).map(key => {
+        const active = (cur?.string || cur?.id) === key;
+        const label = chains ? stringName(key, (name, parry) => parry ? name : `<em>${name}</em>`) : moves[key].name;
+        const tip = chains ? '' : `<span>${moves[key].parry ? 'Parry or dodge' : 'Dodge only'}</span>`;
+        return `<button class="card${active ? ' on' : ''}" data-d="${key}"><b>${label}</b>${tip}</button>`;
+      });
+      this.screen(`<div class="veil"><div class="prep">
+        <div class="drills${blade ? ' swordDrills' : ''}${chains ? ' chains' : ''}">${cards.join('')}</div>
+        <footer><span><button class="b s" id="bk">Back</button></span>
+          ${blade ? `<button class="b s" id="strings" aria-pressed="${chains}">Full strings ${chains ? '✓' : ''}</button>` : ''}
+          <span class="spd">Speed ${[[1.35, 'Slow'], [1, 'Normal'], [.74, 'Fast']].map(([v, n]) =>
+            `<button class="b s${sp === v ? ' p' : ''}" data-v="${v}">${n}</button>`).join('')}</span>
+        </footer></div></div>`);
+      this.tap('[data-d]', b => go(b.dataset.d.split(' ')[0], sp, chains ? b.dataset.d : null));
+      this.tap('#strings', () => { chains = !chains; draw(); });
+      this.tap('[data-v]', b => { sp = +b.dataset.v; if (cur) cur.speed = sp; draw(); });
+      this.tap('#bk', back);
+    };
+    draw();
+  }
   sx(e, v, k) { v = Math.max(0, Math.min(1, v)); const r = v.toFixed(3); if (this.last[k] !== r) { this.last[k] = r; e.style.transform = `scaleX(${r})`; } }
   cls(e, c, on, k) { if (this.last[k] !== on) { this.last[k] = on; e.classList.toggle(c, on); } }
   noMarks() { for (const k in this.mk) this.unmark(k); }

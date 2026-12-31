@@ -214,6 +214,11 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 #kitSummary{position:absolute;right:3%;top:calc(10*var(--u));min-height:44px;padding:0 1em;border:1px solid var(--line);border-radius:30px;background:#0c0b10bf;color:#fff5e5;font:600 max(13px,calc(16*var(--u))) var(--cond)}
 #kitSummary span{color:var(--accent)}
 #kitSummary:active{border-color:var(--accent);background:#17121e}
+.swordDrills.chains{gap:4px;margin-bottom:6px}
+.swordDrills.chains .card{justify-content:center;padding:2px 4px}
+.swordDrills.chains em{color:#ff8273;font-style:normal}
+.swordDrills+footer .b.s{padding-inline:.55em;font-size:max(13px,calc(16*var(--u)))}
+#strings[aria-pressed=true]{background:#5c1419;border-color:#ffb050}
 .swordDrills .card{min-height:44px;padding:calc(5*var(--u))}
 .swordDrills .card b{font-size:max(12px,calc(16*var(--u)))}
 .swordDrills .card span{font-size:max(10px,calc(12*var(--u)))}

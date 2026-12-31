@@ -1,5 +1,5 @@
 import { showcase } from './showcase.js';
-import { BLADE, bossOf, encounter, stances } from './duel.js';
+import { BLADE, bossOf, encounter, stances, stringName } from './duel.js';
 import { makeBlade } from './blade.js';
 import { makeCourt } from './court.js';
 import { aspectOf } from './aspects.js';
@@ -253,12 +253,12 @@ function followEye(){
 }
 function camera(dt) {
   const p = sim.p, b = sim.b; if (C.cine) { const r = C.cine; cam.position.copy(r.pos); cam.fov = r.fov; cam.up.set(r.roll || 0, 1, 0); cam.updateProjectionMatrix(); cam.lookAt(r.look); if (r.soft) { C.pos.copy(r.pos); C.fov = r.fov; C.snap = false; } else C.snap = true; }
-  else { cam.up.set(0, 1, 0); const want = sim.toBoss(), k = C.snap ? 1 : 1 - Math.exp(-7 * dt); C.yaw += angDiff(want, C.yaw) * k; const D = 5.5, fX = Math.sin(C.yaw), fZ = Math.cos(C.yaw), db = sim.dist(); C.pos.lerp(V(p.x - fX * D - fZ * C.side, sim.duel ? 2.5 : 1.7, p.z - fZ * D + fX * C.side), C.snap ? 1 : 1 - Math.exp(-13 * dt)); // Keep a safe orbit radius as Rift takes the hunter through him.
+  else { cam.up.set(0, 1, 0); const want = sim.toBoss(), k = C.snap ? 1 : 1 - Math.exp(-7 * dt); C.yaw += angDiff(want, C.yaw) * k; const D = 5.5, fX = Math.sin(C.yaw), fZ = Math.cos(C.yaw), db = sim.dist(); C.pos.lerp(V(p.x - fX * D - fZ * C.side, sim.duel ? 1.63 : 1.7, p.z - fZ * D + fX * C.side), C.snap ? 1 : 1 - Math.exp(-13 * dt)); // Keep a safe orbit radius as Rift takes the hunter through him.
     if (mode==='fight' && !b.headDown) {
       const dx=C.pos.x-b.x,dz=C.pos.z-b.z,r=Math.hypot(dx,dz);
       if(r<6.75 && r>.01){C.pos.x=b.x+dx*6.75/r;C.pos.z=b.z+dz*6.75/r}
     }
-    C.top += ((sim.duel ? 5.6 + b.y : clamp(BA.head.y + 1.5, 6.4, 9.8)) - C.top) * (C.snap ? 1 : 1 - Math.exp(-2.6 * dt)); const ta = Math.atan2(C.top - C.pos.y, D + db - .6), ba = sim.duel ? -.52 : -.47, need = clamp((ta - ba) * 57.3 + 2, 56, 76); C.fov += (need - C.fov) * (C.snap ? 1 : 1 - Math.exp(-4 * dt)); const mid = Math.max(ba + C.fov / 57.3 / 2, (ta + ba) / 2); cam.position.copy(C.pos); const r = Math.hypot(cam.position.x, cam.position.z); if (r > 20 && U.reveal.value < 5) { cam.position.x *= 20 / r; cam.position.z *= 20 / r; } const lx = b.x - C.pos.x, lz = b.z - C.pos.z; cam.fov = C.fov - C.zoom * (S.cue ? 1.5 : sv.reduced ? 2.5 : 5.5); cam.updateProjectionMatrix(); const ly = Math.atan2(lx, lz), my = C.yaw + angDiff(ly, C.yaw) * (p.state==='rift'?.89:.67); cam.lookAt(cam.position.x + Math.sin(my) * Math.cos(mid), cam.position.y + Math.sin(mid), cam.position.z + Math.cos(my) * Math.cos(mid)); C.snap = false; }
+    C.top += ((sim.duel ? 4.05 + b.y : clamp(BA.head.y + 1.5, 6.4, 9.8)) - C.top) * (C.snap ? 1 : 1 - Math.exp(-2.6 * dt)); const ta = Math.atan2(C.top - C.pos.y, D + db - .6), ba = sim.duel ? -.36 : -.47, need = clamp((ta - ba) * 57.3 + 2, sim.duel ? 45 : 56, 76); C.fov += (need - C.fov) * (C.snap ? 1 : 1 - Math.exp(-4 * dt)); const mid = Math.max(ba + C.fov / 57.3 / 2, (ta + ba) / 2); cam.position.copy(C.pos); const r = Math.hypot(cam.position.x, cam.position.z); if (r > 20 && U.reveal.value < 5) { cam.position.x *= 20 / r; cam.position.z *= 20 / r; } const lx = b.x - C.pos.x, lz = b.z - C.pos.z; cam.fov = C.fov - C.zoom * (S.cue ? 1.5 : sv.reduced ? 2.5 : 5.5); cam.updateProjectionMatrix(); const ly = Math.atan2(lx, lz), my = C.yaw + angDiff(ly, C.yaw) * (p.state==='rift'?.89:sim.duel?.82:.67); cam.lookAt(cam.position.x + Math.sin(my) * Math.cos(mid), cam.position.y + Math.sin(mid), cam.position.z + Math.cos(my) * Math.cos(mid)); C.snap = false; }
   { const h=Math.min(dt,.04); C.rv=(C.rv||0)+(-190*(C.roll||0)-15*(C.rv||0))*h; C.roll=clamp((C.roll||0)+C.rv*h,-.09,.09); if(!C.cine) cam.rotateZ(C.roll); }
   C.kv.clampLength(0,S.cue?5:14); C.kv.addScaledVector(C.kick, -260 * dt); C.kv.multiplyScalar(Math.exp(-13 * dt)); C.kick.addScaledVector(C.kv, dt); cam.position.addScaledVector(C.kick,S.cue?.45:1); if (cam.position.y < .25) cam.position.y = .25; C.zoom = damp(C.zoom, 0, 8, dt);
   // Falling Eye travels 13 units up. Leave the normal orbit intact and
@@ -274,11 +274,12 @@ function camera(dt) {
     const t = cine.t, k = ease((t - 1.05) / .6);
     tmpCamQ.copy(cam.quaternion);
     tmp.copy(cam.position);
-    cam.position.set(b.x + 1.1, 2.82, b.z + 8.2 - .62 * t);
-    cam.lookAt(b.x + .16, 3.34, b.z);
+    const pull=ease((t-.37)/.67);
+    cam.position.set(b.x+.43+pull*.54, 2.48-.96*pull, b.z+2.85+2.95*pull);
+    cam.lookAt(b.x+.13, 2.72-1.06*pull, b.z);
     cam.position.lerp(tmp, k);
     cam.quaternion.slerp(tmpCamQ, k);
-    cam.fov = lerp(43, cam.fov, k);
+    cam.fov = lerp(33+8*pull, cam.fov, k);
     cam.updateProjectionMatrix();
   }
   // Keep a margin above the actual moving eye, including the recoil during hitstop.
@@ -300,6 +301,24 @@ function ghost(c, life = .3) { const g = ghosts.find(g => g.t <= 0 && !g.tw) || 
 const rand = (a, b) => a + (b - a) * Math.random(), MARK_SAY = { burn: '<b>Burning.</b> Ending a combo with Attack sets him alight', crack: '<b>Cracked.</b> End with Heavy and every hit hurts him more', echo: '<b>Echo.</b> End with Rift and your next hits strike twice', slow: '<b>Slowed.</b> End with Crescent and his next swing comes late' };
 const chipA = new THREE.Color(), chipB = new THREE.Color(), chipGold = new THREE.Color(0xffaa47), chipIce = new THREE.Color(0x8fdcff);
 let bloodOnce = 0, voicedContact = false; const GOLD = [0xffb347, 0xffd27a, 0xff8a24, 0xffe9b0], CR = [0xc81f2d, 0xf0e2c0, 0x8a1220], ICE = [0x8fdcff, 0xffffff, 0x4aa8ff];
+// Velocity-stretched flecks in the existing instanced particle pool.
+const hotSteel = new THREE.Color(3.4,1.15,.12);
+function clashSparks(q, b) {
+  const x=Math.cos(b.yaw), z=-Math.sin(b.yaw);
+  const count=fx.reduced ? 15 : 40;
+  for(let i=0;i<count;i++) {
+    const v=(i%3 ? 1 : -1)*(b.act?.side || b.sw || 1)*rand(3,16);
+    const vx=x*v+rand(-2,2), vy=rand(-4,9), vz=z*v+rand(-2,2);
+    show.M.puff('smoke',q.x+vx*.025,q.y+vy*.025,q.z+vz*.025,vx,vy,vz,
+      rand(.023,.056),.014,rand(.22,.51),i%3 ? hotSteel : 0xff5a10,{g:16,st:6,d:2});
+    fx.p(q.x,q.y,q.z,vx,vy,vz,rand(.04,.09),i%3 ? 0xff941c : 0xffda68,.4,{g:16,hot:2});
+  }
+  fx.cut(q,cam,(b.sw || 1)*.45,1.42,0xffb143,.15);
+}
+function mistWake(x,z,dx,dz) {
+  show.M.gush('smoke',V(x,.14,z),8,V(dx,.14,dz),.65,4,.23,.56,.38,0x9ab5c5,
+    {a:.68,st:1.8,box:.24});
+}
 function onEvent(n, d = {}) {
   const p = sim.p, b = sim.b, od = p.od > 0, pal = od ? [...ICE, 0xffb347] : GOLD; const sx = Math.sin(p.yaw), sz = Math.cos(p.yaw);
   if (!sim.duel) warden?.event(n,d);
@@ -373,7 +392,7 @@ function onEvent(n, d = {}) {
     case 'late': audio.play('wash', { g: .5 }); break;
     case 'bleed': { const k = 1 - b.hp / b.maxHp, pt = bossPt(rand(1.4, 4)); if (!sim.duel) flesh.hurt(pt, k); if (d.kind === 'echo') show.echo(pt, od); break; }
     case 'parry': { const y = d.id === 'hand' ? 1.4 : 1.5; const q = V(p.x + sx * .8, y, p.z + sz * .8); fx.burst(q, 20, [...GOLD, 0xffffff], { speed: 9, size: .15, up: 2, g: 9, hot: 1.3, life: .5 }); fx.embers(q, 18, 0xffd080, 3); fx.shock(q, 2.8, 0xffe0a0, .28, cam.quaternion, 1.5); flash(.1, 0xfff0d0); S.plF = .5; C.zoom = .6; kick(sx, .1, sz, -5); audio.play('parry'); audio.duck(.2, .3);
-      if (sim.duel) blade.react(1.4);
+      if (sim.duel) { blade.react(1.4); clashSparks(q,b); }
       else BA.jolt = 1.5;
       hint('okp', 'Perfect. <b>Hit now for double damage</b>', 1.6); break; }
     case 'block': { const q = V(p.x + sx * .6, 1.2, p.z + sz * .6); fx.burst(q, 14, [0xd8d8e8, 0xffb347], { speed: 5, size: .12 }); kick(-sx, 0, -sz, 3.5); audio.play('block'); hint('late', `Blocked. Tap ${btn('Parry', 'F')} later, just before it lands`, 2); break; }
@@ -421,27 +440,31 @@ function onEvent(n, d = {}) {
       fx.cut(q,cam,.67,.46,0xffeac0,.18);
       break;
     }
-    case 'mist':
-      for (const y of [.4,1.8,3.3]) {
-        fx.burst(V(b.x,y,b.z),32,[0x040415,0x151125,0x102338],{speed:4,up:1,g:-1,size:.52,life:.34});
+    case 'mist': {
+      const dx=Math.sin(b.yaw), dz=Math.cos(b.yaw);
+      for (const y of [.42,1.34,2.25]) {
+        show.M.gush('ink',V(b.x,y,b.z),7,V(-dx,.7,-dz),1.6,3,.49,.19,.25,0x182438,{st:1.2,box:.35});
       }
-      fx.shock(V(b.x,.04,b.z),2.3,0x121028,.31);
-      break;
-    case 'deflect': {
-      audio.play('deflect');
-      const x=b.x+1.48*Math.sin(b.yaw), z=b.z+1.48*Math.cos(b.yaw);
-      for(const sign of [-1,1]) for(const slope of [-1,1]) {
-        for(let j=1;j<=6;j++) {
-          const v=sign*j*1.65;
-          const dx=v*Math.cos(b.yaw), dy=v*slope*.78, dz=-v*Math.sin(b.yaw);
-          fx.p(x+dx*.065,3.34+dy*.065,z+dz*.065,dx,dy,dz,
-            .15-j*.012,j<4?0xffffff:0xffbd41,.22,{g:2,hot:2});
+      mistWake(b.x,b.z,-dx,-dz);
+      if (d.from) {
+        // Trace the actual displacement, including a curved Mist-Step exit.
+        for(let i=1;i<9;i++) {
+          const u=i/9;
+          show.M.puff('smoke',lerp(d.from.x,b.x,u),.13,lerp(d.from.z,b.z,u),
+            -dx*3,.36,-dz*3,.34,.65,.29,0x849dad,{a:.61,st:2});
         }
       }
-      fx.shock(V(x,3.34,z),1.35,0xffdc88,.18,cam.quaternion);
+      break;
+    }
+    case 'deflect': {
+      audio.play('deflect');
+      const q=V(b.x+1.12*Math.sin(b.yaw),1.96,b.z+1.12*Math.cos(b.yaw));
+      clashSparks(q,b);
+      fx.shock(q,1.35,0xffdc88,.18,cam.quaternion);
       break;
     }
     case 'skid':
+      mistWake(b.x,b.z,Math.sin(b.yaw),Math.cos(b.yaw));
       fx.shock(V(b.x,.05,b.z),1.35,0x83c9db,.34);
       fx.burst(V(b.x,.1,b.z),13,0xb1e8ed,{speed:2,up:1,life:.3,size:.09,
         dx:3*Math.sin(b.yaw),dz:3*Math.cos(b.yaw)});
@@ -450,6 +473,8 @@ function onEvent(n, d = {}) {
       const moon = d.id === 'plunge', landing = moon || d.id === 'vault';
       const color = b.phase === 2 ? 0xff224c : 0x58edf1;
       audio.play('odachi');
+      if (landing || d.id==='cleave' || d.id==='draw' || d.id==='thrust')
+        mistWake(b.x,b.z,-Math.sin(b.yaw),-Math.cos(b.yaw));
       fx.burst(V(b.x,.12,b.z),landing?48:16,[color,0xefffff],
         {speed:landing?7:3,up:2.5,g:17,size:.115,life:.38,hot:1.7});
       if (landing) {
@@ -500,7 +525,7 @@ function onEvent(n, d = {}) {
     case 'beamGo': audio.play('beam'); flash(.2, 0xff5040); break;
     case 'leapUp': audio.play('bossSwing'); fx.shock(V(b.x, .07, b.z), 6, 0xffd0b0, .4); fx.burst(V(b.x, .2, b.z), 34, [0x4a403c, 0x6e6258, 0xc81f2d], { speed: 8, size: .24, up: 5, g: 14 }); kick(0, 1, 0, 6); break;
     case 'leapLand': audio.play('slam'); audio.play('boom'); kick(0, -1, 0, 17); C.zoom = -.8; fx.shock(V(d.x, .07, d.z), 7, 0xffd0b0, .45); fx.burst(V(d.x, .1, d.z), 64, [0x4a403c, 0x6e6258, 0xc81f2d, 0xf0e2c0], { speed: 11, size: .3, up: 7, g: 17 }); fx.scar(d.x, d.z, 3.4); hint('eye', 'He is stuck. <b>Hit the eye</b>', 1.8); break;
-    case 'drill': p.hp = p.maxHp; p.flasks = PD.flasks; ui.drill(encounter(sim.boss).moves[sim.practice.id].name, d.streak); if (d.streak && d.streak % 5 === 0) ui.say(`<b>${d.streak} in a row</b>`, 1.2); break;
+    case 'drill': p.hp = p.maxHp; p.flasks = PD.flasks; ui.drill(drillName(), d.streak); if (d.streak && d.streak % 5 === 0) ui.say(`<b>${d.streak} in a row</b>`, 1.2); break;
     case 'phase': $('#clash').classList.remove('on'); audio.play('roar'); kick(0, .5, 0, 9); flash(.3, 0xff4030); fx.shock(V(b.x, .08, b.z), 14, 0xff3a30, .7); fx.burst(V(b.x, 4, b.z), 60, CR, { speed: 11, size: .28, up: 3 }); flesh.burst(5); flesh.eye(d.n); if (d.n === 1) { audio.level = 1; ui.say('Now his right arm hunts too', 2); } if (d.n === 2) { audio.duck(.05, 2.2); later(.9, () => { audio.play('tear'); tearT = 0; U.origin.value.set(b.x, 0, b.z); }); } break;
     case 'phaseGo': audio.play('drum'); if (d.n === 2) { audio.level = 2; kick(0, 1, 0, 6); } break;
     case 'finishReady': if (!sim.duel) { flesh.burst(6); flesh.eye(3); } audio.play('stagger'); audio.muffle(true); flash(.4, 0xffe0b0); $('#fin').classList.add('on'); $('#fin').querySelector('span').textContent = keys ? 'END IT  [ Click ]' : 'END IT'; break;
@@ -540,7 +565,7 @@ function resetWorld() {
   fx.reset();
   C.snap = true;
   C.yaw = Math.PI;
-  C.side = sim.duel ? 2.6 : .95;
+  C.side = sim.duel ? 3.15 : .95;
   stage.classList.toggle('duel',sim.duel);
   S.cueH = S.starH = S.muf = false;
   S.lookY = S.xs = S.gt = S.slow = 0;
@@ -557,7 +582,11 @@ function resetWorld() {
   S.brk = false;
   warden?.clear(); flesh?.reset(); ui.noMarks(); voicedContact=false; B.headIn.quaternion.identity(); U.reveal.value = 0; U.paper.value = 0; tearT = -1; W.force = false; W.skyM.uniforms.uDim.value = .36; W.shaftM.uniforms.c.value.setRGB(.1, .092, .083); W.hole.material.color.set(0xd8cbb0); W.dark = 0; Q.length = 0; for (const m of [...B.mats]) m.userData.u.uDis.value = 0; B.sev.visible = B.eye.visible = true; B.root.visible = true; BA.over = BA.hlOver = PA.over = null; BA.snap(); P.root.scale.setScalar(1); P.root.position.y = 0; P.bladeM.emissiveMap = P.crack; show && show.clear(); fx.stick(false); S.starP = null; S.starV = undefined; S.dimT = S.dimV = 0; fx.comet(headW, headW, 0, 0); for (let i = 0; i < 5; i++) fx.twinkle(i, headW, 0); fx.beam(headW, 0, 0, 0, 0); audio.heat = 0; ui.style(0); $('#clash').classList.remove('on'); $('#brk').classList.remove('on'); P.J.head.visible = true; Object.assign(S, { flash: 0, hurt: 0, desat: 0, cue: null, star: 0, inv: 0, bossF: 0, plF: 0 }); C.kick.set(0, 0, 0); C.kv.set(0, 0, 0); C.zoom = 0; for (const g of ghosts) { g.t = 0; g.root.visible = false; } fx.clear(); ui.bigOff(); ui.hush(); $('#fin').classList.remove('on'); audio.muffle(false); ui.resetBars(); }
 function wings(on) { PA.size = on ? 1 : 0; P.cape.visible = !on; P.capeM.userData.u.uDis.value = 0; P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = on && P.stage >= 2; P.bladeM.emissiveIntensity = on ? P.glow : 0; P.visor.material.color.set(on ? sim.kit.ink : 0x6a4a28); }
-function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAspect, str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drill ? encounter(sv.selectedBoss).moves[drill.id].name : '', 0); sim.reset();
+function drillName() {
+  if (!drill) return '';
+  return drill.string ? stringName(drill.string) : encounter(sv.selectedBoss).moves[drill.id].name;
+}
+function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAspect, str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drillName(), 0); sim.reset();
   trail.clear();
   trail.set(chipA.set(sim.kit.ink), chipB.set(sim.kit.hot));
   $('#pips').dataset.aspect = sim.kit.name;
@@ -572,7 +601,7 @@ function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAs
 }
 function hudOn(v) { $('#hud').classList.toggle('off', !v); }
 function begin() { drill = null; ui.screen(''); if (sv.tries || sv.selectedBoss === BLADE) fight(false, true); else intro(); }
-function go() { cine = null; C.cine = null; C.snap = true; any = null; $('#skip').classList.add('off'); ui.hush(); mode = 'fight'; hudOn(true); ui.fillK = null; ui.bossE.style.opacity = 1; sim.running = true; PA.over = BA.over = null; sim.b.gap = 1.0; C.side = sim.duel ? 2.6 : .95; if (!sim.duel) $('#bname b').textContent = sv.tier && !drill ? `The Hollow Eye, ${TIERS[sv.tier].name}` : BOSS.name; if (drill) { ui.say(`<b>${encounter(sv.selectedBoss).moves[drill.id].name}</b> &nbsp;${encounter(sv.selectedBoss).moves[drill.id].tip}`, 4); return; } if (!coarse) hint('mv', 'WASD to move. Click to attack', 3); else hint('mv', 'Slide your left thumb to move', 2.6); }
+function go() { cine = null; C.cine = null; C.snap = true; any = null; $('#skip').classList.add('off'); ui.hush(); mode = 'fight'; hudOn(true); ui.fillK = null; ui.bossE.style.opacity = 1; sim.running = true; PA.over = BA.over = null; sim.b.gap = 1.0; C.side = sim.duel ? 3.15 : .95; if (!sim.duel) $('#bname b').textContent = sv.tier && !drill ? `The Hollow Eye, ${TIERS[sv.tier].name}` : BOSS.name; if (drill?.string) { ui.say('Parry white · Dodge red', 2); return; } if (drill) { ui.say(`<b>${encounter(sv.selectedBoss).moves[drill.id].name}</b> &nbsp;${encounter(sv.selectedBoss).moves[drill.id].tip}`, 4); return; } if (!coarse) hint('mv', 'WASD to move. Click to attack', 3); else hint('mv', 'Slide your left thumb to move', 2.6); }
 const spread = (H, h, L, R, t) => { const j = Math.sin(t * 45) * .05; H.set(-.3 + j, 8.6, -.7); h.set(3.5, 7.7 + j, .7); L.set(-.3, 0, 0); R.set(-.5, 0, j * 2); return { kH: 6, kh: 6, spin: 18 }; };
 const spreadS = G => G.set(-3.5, 7.7, .7);
 function intro() {
@@ -625,7 +654,7 @@ function fight(instant, showIntro = false) { vary = {}; audio.weapon = sv.weapon
     sim.b.gap = .7;
     return;
   }
-  play(1.05, t => { ui.fillK = clamp(t / .7); BA.over = spread; BA.hlOver = spreadS; C.side = sim.duel ? 2.6 : .95; once('r', .05, () => audio.play('ignite')); once('s', .1, () => { fx.shock(V(0, .07, 6.2), 7, 0xffa040, .5); fx.burst(V(0, 1.2, 6.2), 50, GOLD, { speed: 8, size: .18, up: 3, hot: 1.5 }); }); }, () => { BA.hlOver = null; go(); sim.b.gap = .7; }); }
+  play(1.05, t => { ui.fillK = clamp(t / .7); BA.over = spread; BA.hlOver = spreadS; C.side = sim.duel ? 3.15 : .95; once('r', .05, () => audio.play('ignite')); once('s', .1, () => { fx.shock(V(0, .07, 6.2), 7, 0xffa040, .5); fx.burst(V(0, 1.2, 6.2), 50, GOLD, { speed: 8, size: .18, up: 3, hot: 1.5 }); }); }, () => { BA.hlOver = null; go(); sim.b.gap = .7; }); }
 function death(id) {
   mode = 'death'; audio.play('dead'); audio.stop(.35); audio.muffle(true); $('#hud').classList.add('dim'); S.cue = null; feathers(40); for (let i = 0; i < 3; i++) later(i * .15, () => feathers(12)); const p = sim.p, y = sim.toBoss(), a0 = cam.position.clone(); const a = encounter(sim.boss).moves[id];
   play(2.1, t => { S.desat = Math.min(1, t * 1.5); PA.size = 1 - ease((t - .2) / .9); const k = ease(t / 2.1); shot(lerp(a0.x, p.x + Math.sin(y) * -3 + Math.cos(y) * 1.8, k), lerp(a0.y, .8, k), lerp(a0.z, p.z - Math.cos(y) * 3 - Math.sin(y) * 1.8, k), lerp(sim.b.x, p.x + Math.sin(y), .35 + .4 * k), lerp(3.6, 1.8, k), lerp(sim.b.z, p.z + Math.cos(y), .35 + .4 * k), 58); once('x', .35, () => ui.bigText('YOU FELL', 'red quick')); }, () => { ui.bigOff(); finish(false, `${a.name}: ${a.tip}.`); });
@@ -691,12 +720,12 @@ function finish(win, line) {
   function returnToCard() { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }
   show(true);
 }
-function pause() { if (mode !== 'fight' || paused) return; paused = true; releasePointers(); audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, id => { paused = false; drill = { ...drill, id }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
+function pause() { if (mode !== 'fight' || paused) return; paused = true; releasePointers(); audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, (id, speed, string) => { paused = false; drill = { id, speed, string }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
 $('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.ctx?.suspend?.()?.catch(() => {}); } else if (audio.ctx) audio.init(); });
 function practice(back) {
   audio.play('ui');
-  ui.practice(sv, (id, speed) => { drill = { id, speed }; fight(false); }, back, drill);
+  ui.practice(sv, (id, speed, string) => { drill = { id, speed, string }; fight(false); }, back, drill);
 }
 function prepare(back) { const again = () => prepare(back); ui.prepare(sv, stageOf(sv.lvl), { back, save,
     switchBoss: selectBoss, sfx: () => audio.play('ui'), fight: () => { drill = null; fight(false, true); }, practice: () => practice(again), edit: () => editor(again), look: () => { if (mode === 'title') { P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = false; } } }); }
@@ -763,7 +792,7 @@ function stagePortrait() {
     const drift = sv.reduced ? 0 : Math.sin(t * .24);
     const offset = (.225 + carousel.offset(t - previous)) * cam.aspect;
     previous = t;
-    if (sim.duel) shot(-2.3 + drift * .28, 1.65, 6.7, -offset * 7, 2.95, -2.2, 42);
+    if (sim.duel) shot(-1.51 + drift * .2, 1.09, 3.65, -offset * 4.55, 1.9, -2.2, 42);
     else shot(-1.9 + drift * .36, 1.15, 13.2, -offset * 11.6, 4.35, -2, 41);
   });
 }
