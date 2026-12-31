@@ -3,8 +3,8 @@
 export const controls = [
   ['light', 'ATTACK', 80, 62, 88], ['dodge', 'DODGE', 14, 18, 68],
   ['guard', 'PARRY', 12, 112, 70], ['heavy', 'HEAVY', 180, 34, 62],
-  ['s1', 'RIFT', 98, 164, 50], ['s2', 'CRESCENT', 164, 128, 50],
-  ['s3', 'OVERDRIVE', 22, 194, 56], ['heal', 'HEAL', -34, 158, 56]
+  ['s1', 'WARD', 98, 164, 50], ['s2', 'LANCE', 164, 128, 50],
+  ['s3', 'AEGIS', 22, 194, 56], ['heal', 'HEAL', -34, 158, 56]
 ];
 const bound = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const scaleOf = v => bound(Number.isFinite(v) ? v : 1, .75, 1.35);

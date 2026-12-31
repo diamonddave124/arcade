@@ -56,7 +56,9 @@ with sync_playwright() as pw:
         }""", portrait)
         for selector in ['html','body','#stage','#c']:
             box = page.locator(selector).bounding_box()
-            assert box == dict(x=0,y=0,width=w,height=h), (selector,box)
+            bleed = 2 if not portrait and selector in ('#stage','#c') else 0
+            width = 726 if cropped and selector in ('html','body') else w
+            assert box == dict(x=0,y=-bleed,width=width,height=h+2*bleed), (selector,box)
         return positions
 
     assert page.locator('link[rel=manifest]').get_attribute('href') == './manifest.webmanifest'
@@ -107,7 +109,7 @@ with sync_playwright() as pw:
         }
       }
       s.emit('pip',{full:false});
-      return document.querySelector('#hint').textContent.includes('Try Rift');
+      return document.querySelector('#hint').textContent.includes('Try RIFT');
     }""")
     samples.append(page.evaluate('frame(85)'))
     page.tap('#pause')

@@ -23,6 +23,8 @@ const b0 = l0.map(B), b2 = l2.map(B), cross = [mix({ chest: [.1, 0, 0], armR: [-
 const whirl = [mix({ chest: [.1, -.6, 0], armR: [-1.2, -.6, -1], armL: [-1.2, .2, 1], elR: [-.2, 0, 0], elL: [-.2, 0, 0], sw: [SW, 0, 0], sl: [SW, 0, 0], sp: .6, y: .1 }), mix({ chest: [.15, .3, 0], armR: [-1.45, -.1, -1.25], armL: [-1.45, .1, 1.25], elR: [0, 0, 0], elL: [0, 0, 0], sw: [SW + .3, 0, 0], sl: [SW + .3, 0, 0], legL: [-.5, 0, .3], legR: [.5, 0, -.3], sp: 1, li: .3, y: .12, turn: 1 })];
 const CL = { sword: { l: [l0, l1, l2, l3], h: l3, c: l0 }, blades: { l: [b0, b0.map(flip), b2, b2.map(flip), cross, whirl], h: whirl, c: cross }, hammer: { l: [l0.map(two), l1.map(two), l3], h: l3, c: l0.map(two) } };
 const P0 = {
+  thrust: mix({ hips: [.22,.42,0], chest: [.18,.5,0], armR: [-1.55,0,-.15], elR: [0,0,0],
+    sw: [Math.PI,0,0], legL: [-.9,0,0], knL: [1.05,0,0], legR: [.68,0,0], y: -.21 }),
   guard: mix({ chest: [.12, -.45, 0], armL: [-1.45, -.35, -.05], elL: [-.75, 0, 0], armR: [.5, 0, -.5], sl: [.3, 0, .9], legL: [-.6, 0, .1], knL: [.6, 0, 0], legR: [.45, 0, -.12], knR: [.3, 0, 0], y: -.12, sp: .2 }),
   parry: mix({ chest: [-.1, .55, 0], armL: [-1.7, .75, .7], elL: [-.1, 0, 0], armR: [.7, 0, -.7], legL: [-.7, 0, .1], knL: [.5, 0, 0], legR: [.6, 0, -.1], sp: .95, li: .3 }),
   charge: mix({ chest: [-.3, -.75, 0], armR: [-2.7, 0, -.35], elR: [-.9, 0, 0], armL: [-2.3, 0, -.4], elL: [-.8, 0, 0], sw: [SW - .3, 0, 0], legL: [-.6, 0, .1], knL: [.7, 0, 0], legR: [.5, 0, -.1], y: -.16, sp: .85, li: .5 }),
@@ -73,6 +75,10 @@ export class HunterAnim {
   }
   target(p) {
     if (this.over) return [P0[this.over], this.overK || 9];
+    if (p.state === 'ward') return [P0.guard, 36];
+    if (p.state === 'free' && p.thrust > 0) return [P0.thrust, 54];
+    if (p.state === 'rush') return [p.did ? P0.slam : P0.rift, 40];
+    if (p.state === 'cres' && p.slam) return [p.t < .17 ? P0.charge : P0.slam, 36];
     const c0 = this.cur; if (c0) { if (c0.F) return c0.t < c0.d - .03 ? [c0.F.build, 15] : [c0.F.blow, 60]; if (c0.u < -5) return [c0.M.load, 18]; for (const [e, P, k] of c0.M.keys) if (c0.u <= e) { if (P) return [P, k]; break; } }
     const w = this.m.weapon, W = WEAPONS[w], C = CL[w], seq = (c, m) => { const t = p.t; if (t < m.hit * .55) return [c[0], 34 * Math.min(1.3, .16 / m.hit + .25)]; if (t < m.next + .06) return [c[1], 42]; return [REST[w], 10]; };
     switch (p.state) {
