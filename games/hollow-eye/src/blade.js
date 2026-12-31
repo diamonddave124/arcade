@@ -31,11 +31,12 @@ export function batch(parent, material, build) {
   return m;
 }
 
-// Two interlocking rows on the same black curved surface. Leave ink
-// between the teeth so the grin survives minification at phone resolution.
+// Wrap the grin onto the jaw itself. Only the teeth emit light, fading
+// into the cheek shadows on either side of the front quarter turn.
 function grinMap() {
-  return canvasTex(256,192,g=>{
+  const map=canvasTex(256,192,g=>{
     g.fillStyle='#000'; g.fillRect(0,0,256,192);
+    g.fillStyle='#a8a296';
     for(const lower of [false,true]) {
       const n=lower?12:13;
       const seam=x=>133-69*((x-128)/124)**2;
@@ -43,7 +44,7 @@ function grinMap() {
         const w=240/n, x=8+i*w, mid=x+w*.5, side=Math.abs(mid-128)/120;
         const h=(lower?41:-37)*(1-.7*side**3);
         const tip=lower?-4:8+8*(i%3);
-        g.fillStyle=lower?'#c5bca9':i%3?'#f5ebce':'#fff8e3';
+        g.globalAlpha=(lower?.74:i%3?.94:1)*(1-.7*side**2);
         g.beginPath();
         g.moveTo(x+1,seam(x)+h);
         g.lineTo(x+w-1,seam(x+w)+h);
@@ -54,6 +55,8 @@ function grinMap() {
       }
     }
   });
+  map.wrapS=map.wrapT=T.ClampToEdgeWrapping;
+  return map;
 }
 
 // Local +Y runs from the wrapped grip to the point. The back bows away
@@ -74,7 +77,7 @@ export function makeBlade(starMap, fx) {
   root.name='Veiled Blade'; root.add(body);
   const coat = m => patch(m,{rim:0x29405e, rimPow:3.4, dissolve:true, edge:0xa0fff8});
   const mat = coat(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
-  const grin=patch(new T.MeshLambertMaterial({color:0,emissive:0xffffff,emissiveMap:grinMap(),fog:false}),{dissolve:true});
+  const grin=patch(new T.MeshLambertMaterial({color:0x10121d,emissive:0xffffff,emissiveMap:grinMap(),fog:false}),{rim:0x101323,rimPow:4,dissolve:true});
   const ember=patch(new T.MeshLambertMaterial({color:0,emissive:0xff0920,fog:false}),{dissolve:true});
   const edge = coat(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x386671}));
   const lacquer=patch(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),
@@ -94,15 +97,31 @@ export function makeBlade(starMap, fx) {
 
     // The sheath and the resting hand use the same hip-local anchor.
     const q=new T.Quaternion().setFromUnitVectors(V(0,1,0),sheathAxis);
-    const fit=(g,c,d)=>add(g.translate(0,d,0).applyQuaternion(q),c,mouth.x,mouth.y,mouth.z);
-    fit(tube(.076,.124,4),ink,2);
-    fit(tube(.13,.135,.12),0xcfad6d,.06);
-    fit(tube(.127,.129,.24),braid,.42);
-    fit(tube(.085,.09,.15),steel,3.96);
-  });
+    // Bow the lacquer and fittings together along the length of the saya.
+    const fit=(g,c,d)=>{
+      g.translate(0,d,0);
+      const p=g.attributes.position;
+      for(let i=0;i<p.count;i++) p.setZ(i,p.getZ(i)+.33*(p.getY(i)/3.46)**2);
+      add(g.applyQuaternion(q),c,mouth.x,mouth.y,mouth.z);
+    };
+    fit(new T.CylinderGeometry(.053,.087,3.46,8,6),0x101119,1.73);
+    fit(tube(.091,.095,.1),0x695344,.05);
+    fit(wrap(.088,.091,.22),0x322d33,.42);
+    fit(tube(.058,.063,.12),0x252430,3.42);
+  },lacquer);
   const head=part(torso,add=>{
-    add(ball(.44,.51,.42),0x010106);
-    add(tube(.4,.185,.42),0x030308,0,-.26);
+    // Stagger the two torn edges around a low notch under the chin.
+    for(let layer=0;layer<2;layer++) {
+      const collar=new T.CylinderGeometry(1,1,1,32,1,true), p=collar.attributes.position;
+      for(let i=0;i<p.count;i++) {
+        const j=i%33, a=(j+layer)*Math.PI/16, t=p.getY(i)+.5;
+        const ridge=j%2, front=Math.max(0,Math.cos(a));
+        const rim=.035-.47*front**2+.09*ridge+.04*Math.sin(a*5)-layer*.14;
+        const r=.69+.1*layer-.19*t+.075*ridge-.085*front;
+        p.setXYZ(i,r*Math.sin(a),lerp(-.79,rim,t),r*Math.cos(a)-.18*(1-t));
+      }
+      add(collar,layer?0x1b1c28:ink);
+    }
     // A stepped, bound lip, radial reeds and charcoal lacquer.
     const lathe=(profile,color)=>add(new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),32),color);
     lathe([[0,.87],[.17,.84],[.49,.58],[1.09,.23],[1.2,.18]],0x242431);
@@ -119,21 +138,26 @@ export function makeBlade(starMap, fx) {
       add(reed.rotateX(.547).translate(0,.49,.677).rotateY(a),i%3?0x37333b:0x161621);
     }
   },lacquer);
-  head.position.set(0,1.83,.43);
-  const face=new T.PlaneGeometry(.83,.62,12,5), fp=face.attributes.position;
-  for(let i=0;i<fp.count;i++){
-    const x=fp.getX(i), y=fp.getY(i);
-    fp.setXYZ(i,x*(.94+y*.47),y-.15+.76*x*x*Math.max(0,-y*3),.475-x*x*1.18+y*.12);
+  head.position.set(0,1.73,.27);
+  // The seam is behind the head. Use height for V so the teeth stay
+  // aligned with the taper of the chin regardless of ring spacing.
+  const jaw=[[0,-.46],[.23,-.39],[.36,-.25],[.42,-.09],[.43,.1],[.39,.29],[0,.4]];
+  const face=new T.LatheGeometry(jaw.map(([r,y])=>new T.Vector2(r,y)),24,-Math.PI).scale(1,1,.94);
+  const {position,uv}=face.attributes;
+  for(let i=0;i<position.count;i++) {
+    uv.setXY(i,.5+(uv.getX(i)-.5)*3.75,(position.getY(i)+.325)/.34);
   }
-  face.computeVertexNormals();
   const target=new T.Mesh(face,grin); head.add(target);
   const glow=new T.SpriteMaterial({map:shadowMap,color:0xff0016,depthWrite:false,blending:T.AdditiveBlending});
   const eyes=[-1,1].map(sign=>{
-    const eye=new T.Mesh(ball(.128,.055,.038),ember);
-    eye.position.set(sign*.197,.035,.453);
-    eye.rotation.set(0,sign*.42,sign*.33);
-    const halo=new T.Sprite(glow);
-    halo.position.copy(eye.position); halo.position.z+=.046;
+    const slit=new T.PlaneGeometry(1,1,4,1), p=slit.attributes.position;
+    for(let i=0;i<p.count;i++) {
+      const u=2*p.getX(i), a=sign*.48+.27*u;
+      const y=.035+sign*.047*u+.048*p.getY(i)*(1-u*u);
+      p.setXYZ(i,.435*Math.sin(a),y,.409*Math.cos(a));
+    }
+    const eye=new T.Mesh(slit,ember), halo=new T.Sprite(glow);
+    halo.position.set(sign*.203,.035,.38);
     head.add(eye,halo);
     return halo;
   });
@@ -163,9 +187,19 @@ export function makeBlade(starMap, fx) {
   }
   const limbs=[-1,1].map(sign=>{
     const thigh=part(body,add=>{
-      add(tube(.167,.259,1.12),ink,0,.49);
-      add(wrap(.18,.208,.14).rotateZ(.12),0x212332,0,.84);
-    });
+      // The local Y axis follows hip to knee. Pleats flare below the
+      // outer mantle and ride with the knee through the lunge.
+      for(let layer=0;layer<2;layer++) {
+        const cloth=new T.CylinderGeometry(1,1,1,20,1,layer===1), p=cloth.attributes.position;
+        for(let i=0;i<p.count;i++) {
+          const t=p.getY(i)+.5, a=Math.atan2(p.getX(i),p.getZ(i));
+          const fold=Math.cos(10*a), hem=1.1-.19*layer+.075*Math.sin(7*a+sign)+.045*fold;
+          const r=.24+.1*t+.052*layer+.04*fold;
+          p.setXYZ(i,r*p.getX(i),t*hem,r*p.getZ(i));
+        }
+        add(cloth.rotateY(layer*.31),layer?0x1d1e2b:0x141521);
+      }
+    },lacquer);
     const shin=part(body,add=>{
       add(tube(.105,.164,1.12),ink,0,.5);
       add(ball(.174,.154,.17),ink);
@@ -174,6 +208,7 @@ export function makeBlade(starMap, fx) {
         add(wrap(r,r+.012,.124).rotateZ(j%2?.17:-.13),j%2?0x232433:0x343241,0,.19+j*.151);
       }
     });
+    shin.scale.x=shin.scale.z=1.22;
     const foot=part(body,add=>{
       add(tube(.122,.148,.31),ink,0,.213);
       add(ball(.152,.121,.294),ink,0,.126,.126);
@@ -467,9 +502,9 @@ export function makeBlade(starMap, fx) {
     const warning=!c && b.pressure && b.state==='idle' && b.warningUntil>s.time;
     const flare=Math.max(crimson?.73:0,warning?1:0,active?.58+.42*clamp(1-Math.abs(left-.23)*7):0);
     edge.emissiveIntensity=active || introTime!==null ? 1.8 : .52;
-    ember.emissiveIntensity=1.8+flare*4;
-    glow.opacity=(.62+flare*.38)*(1-clamp(mat.userData.u.uDis.value*3));
-    for(const halo of eyes) halo.scale.setScalar(.53+.46*flare);
+    ember.emissiveIntensity=1.6+flare*3.3;
+    glow.opacity=(.34+flare*.4)*(1-clamp(mat.userData.u.uDis.value*3));
+    for(const halo of eyes) halo.scale.set(.34+.22*flare,.17+.16*flare,1);
     aura.visible=tell.visible=!!(active || glimmer || warning);
     if(warning) {
       tell.material.color.set(0xffd799); aura.material.color.set(0xff491c);
