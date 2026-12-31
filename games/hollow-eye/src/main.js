@@ -319,8 +319,14 @@ function mistWake(x,z,dx,dz) {
   show.M.gush('smoke',V(x,.14,z),8,V(dx,.14,dz),.65,4,.23,.56,.38,0x9ab5c5,
     {a:.68,st:1.8,box:.24});
 }
+const skillSounds = {
+  warden: ['aegis', 'judgementArc', 'sanctum'],
+  breaker: ['lunge', 'sunder', 'cataclysm'],
+  weaver: ['riftGo', 'tide', 'odGo']
+};
 function onEvent(n, d = {}) {
-  const p = sim.p, b = sim.b, od = p.od > 0, pal = od ? [...ICE, 0xffb347] : GOLD; const sx = Math.sin(p.yaw), sz = Math.cos(p.yaw);
+  const { ink, hot, skills } = sim.kit, sounds = skillSounds[sim.aspect];
+  const p = sim.p, b = sim.b, od = p.od > 0 && sim.aspect === 'weaver', pal = od ? [...ICE, 0xffb347] : GOLD; const sx = Math.sin(p.yaw), sz = Math.cos(p.yaw);
   if (!sim.duel) warden?.event(n,d);
   else if (n === 'tell') {
     S.cue = d.parry ? 'w' : 'r';
@@ -387,7 +393,7 @@ function onEvent(n, d = {}) {
       const a = Math.random() < .5 ? 1 : -1; kick(-sz * a * .5 + sx, .3 * a, sx * a * .5 + sz, 1.0 + w * 1.6);
       if (big && !linked && !d.punish) { C.zoom = Math.max(C.zoom, Math.min(.6, .2 + w * .13)); fx.shock(pt, .8 + w * .42, od ? 0x8fdcff : 0xffc070, .22, cam.quaternion, 1.1); } break; }
     case 'immune': audio.play('block'); break;
-    case 'mark': { ui.mark(d.id, d.lv); if (!sim.duel && d.id === 'crack') flesh.split(bossPt(2.6), 1 + d.lv); if (!sv.seen['m_' + d.id] && !drill) { sv.seen['m_' + d.id] = 1; later(.5, () => ui.say(MARK_SAY[d.id], 2)); } break; }
+    case 'mark': { ui.mark(d.id, d.lv); if (!sim.duel && d.id === 'crack') flesh.split(bossPt(2.6), 1 + d.lv); if (!sv.seen['m_' + d.id] && !drill) { sv.seen['m_' + d.id] = 1; later(.5, () => ui.say(MARK_SAY[d.id].replace('Rift', skills.rift).replace('Crescent', skills.crescent), 2)); } break; }
     case 'markEnd': ui.unmark(d.id); break;
     case 'late': audio.play('wash', { g: .5 }); break;
     case 'bleed': { const k = 1 - b.hp / b.maxHp, pt = bossPt(rand(1.4, 4)); if (!sim.duel) flesh.hurt(pt, k); if (d.kind === 'echo') show.echo(pt, od); break; }
@@ -402,10 +408,33 @@ function onEvent(n, d = {}) {
     case 'hurt': { S.hurt = 1; S.plF = 1; const dx = p.x - d.x, dz = p.z - d.z, q = Math.hypot(dx, dz) || 1; kick(dx / q, -.25, dz / q, 9); C.zoom = -.6; fx.burst(V(p.x, 1.1, p.z), 26, CR, { speed: 6, size: .17, dx: dx / q * 4, dz: dz / q * 4 }); feathers(8); audio.play('hurt'); audio.duck(.3, .25); if (navigator.vibrate && !sv.reduced) try { navigator.vibrate(40); } catch (e) {} break; }
     case 'noStamina': if (d.dodge) hint('dodgeSt', 'Let stamina recover before dodging', 2); else hint('res', 'Out of attack stamina. The last part is <b>saved for dodging</b>', 2); ui.st.parentNode.classList.remove('low'); void ui.st.offsetWidth; ui.st.parentNode.classList.add('low'); audio.play('no'); break;
     case 'noSurge': case 'noFlask': audio.play('no'); break;
-    case 'pip': audio.play(d.full ? 'full' : 'pip'); if (d.full) hint('od', `Surge is full. ${btn('Overdrive', '3')} is ready`, 2.2); else hint('sg', `You have Surge. Try ${btn('Rift', '1')}`, 1.8); break;
+    case 'pip': audio.play(d.full ? 'full' : 'pip'); if (d.full) hint('od', `Surge is full. ${btn(skills.overdrive, '3')} is ready`, 2.2); else hint('sg', `You have Surge. Try ${btn(skills.rift, '1')}`, 1.8); break;
     case 'drink': audio.play('drink'); break;
     case 'heal': audio.play('heal'); for (let i = 0; i < 22; i++) { const a = i / 22 * 6.28; fx.p(p.x + Math.cos(a) * .7, .1 + Math.random(), p.z + Math.sin(a) * .7, 0, 2 + Math.random() * 1.6, 0, .1, i % 2 ? 0xd0383c : 0xffc9a0, .8, { g: 0, hot: 1.4 }); } break;
-    case 'rift': audio.play('rift'); for (let i = 0; i < (d.lk?2:4); i++) later(i * .045, () => ghost(od ? 0x4aa8ff : 0xffa040, .42)); C.zoom = .38; break;
+    case 'rift': {
+      audio.play(sounds[0]);
+      const start = V(p.x, 1, p.z);
+      if (sim.aspect === 'warden') {
+        ghost(hot, .42);
+        fx.shock(start, 1.25, ink, .38, cam.quaternion);
+        flash(.12, hot);
+      } else if (sim.aspect === 'breaker') {
+        for (let i = 0; i < 3; i++) later(i * .05, () => {
+          ghost(ink, .24);
+          fx.embers(V(p.x, .4, p.z), 5, hot, 1);
+        });
+      } else {
+        // Pull ink into the seam without moving the boss or changing its AI.
+        ghost(ink, .35);
+        fx.cut(start, cam, .9, 3.6, ink, .35);
+        for (let i = 0; i < 16; i++) {
+          const x = Math.sin(i * 2.4), z = Math.cos(i * 2.4);
+          fx.p(p.x + x*2, Math.random()*2, p.z + z*2, -x*8, 0, -z*8, .14, ink, .3, { g: 0, hot: 2 });
+        }
+      }
+      C.zoom = .38;
+      break;
+    }
     // Pick the visual before staging so the hit records the same version.
     case 'combo':
       if (!__TEST__ || !window.__fixv) {
@@ -426,9 +455,40 @@ function onEvent(n, d = {}) {
       PA.glow = d.tier > 1 ? 1 : .6; break;
     case 'finStart': ui.link(FINISHERS[d.to][1], EFFECT[d.to], 'fin' + (sv.book['fin:' + d.to] ? '' : ' new')); found('fin:' + d.to, d.q); show.fin(d); PA.finish(d.to, PD.web.finDelay); ghost(sim.kit.ink, .26); break;
     case 'finHit': show.finHit(d); PA.glow = 1; break;
-    case 'riftCut': { audio.play('riftCut'); if (d.lk) break; const q = V(b.x, 3.3, b.z); for (const a of [.75, -.75, .1]) fx.cut(q, cam, a + Math.random() * .2, 5.2, od ? 0x9fe0ff : 0xffd890, .34); break; }
-    case 'crescent': audio.play('crescent', { pan: 0 }); if (d.cross) audio.play('riftCut'); else fx.crescent(d.x, d.z, d.yaw, d.d, od); kick(-sx, .1, -sz, 5); break;
-    case 'overdrive': audio.play('od'); audio.duck(.1, .35); flash(.4, 0xbfe9ff); C.zoom = 1.4; fx.shock(V(p.x, .07, p.z), 8, 0x5cc8ff, .55); fx.shock(V(p.x, 1.2, p.z), 4, 0xffffff, .4, cam.quaternion); fx.burst(V(p.x, 1, p.z), 50, ICE, { speed: 9, size: .2, up: 4, hot: 1.6 }); kick(0, 1, 0, 6); P.bladeM.emissiveMap = P.crackB; break;
+    case 'riftCut': {
+      audio.play('riftCut');
+      if (d.lk) break;
+      const q = bossPt(sim.duel ? 1.6 : 3.3);
+      if (sim.aspect === 'breaker') fx.burst(q, 16, [ink, hot], { speed: 6, up: 2, size: .16 });
+      else for (const a of [.75, -.75]) fx.cut(q, cam, a, 5.2, ink, .34);
+      break;
+    }
+    case 'crescent':
+      audio.play(sounds[1]);
+      if (d.cross) audio.play('riftCut');
+      fx.wave(d, sim.aspect, sim.kit);
+      kick(-sx, .1, -sz, 5);
+      break;
+    case 'overdrive':
+      audio.play(sounds[2]);
+      audio.duck(.1, .35);
+      flash(.4, hot);
+      C.zoom = 1.4;
+      fx.shock(V(p.x, .07, p.z), 8, ink, .55);
+      fx.shock(V(p.x, 1.2, p.z), 4, hot, .4, cam.quaternion);
+      fx.burst(V(p.x, 1, p.z), 50, [ink, hot], { speed: 9, size: .2, up: 4, hot: 1.6 });
+      kick(0, 1, 0, 6);
+      if (od) P.bladeM.emissiveMap = P.crackB;
+      break;
+    case 'counterBurst':
+    case 'tremor': {
+      const radiant = n === 'counterBurst';
+      const q = radiant ? V(p.x, 1, p.z) : V(b.x, .08, b.z);
+      fx.shock(q, 4, ink, .36, radiant ? cam.quaternion : null);
+      fx.burst(q, 18, [ink, hot], { speed: 7, size: .16, up: radiant ? 1 : 4, hot: 1.8 });
+      audio.say(radiant ? 'aegis' : 'sunder', { rate: .77, g: .55 });
+      break;
+    }
     case 'odEnd': P.bladeM.emissiveMap = P.crack; break;
     case 'step': audio.play('step'); break;
     // boss
@@ -505,14 +565,14 @@ function onEvent(n, d = {}) {
     case 'staggerEnd': audio.play('drum'); break;
     case 'link': if (!d.linked) ui.link(d.id === 'star' ? 'Falling Star' : 'Shatter', EFFECT[d.id]); audio.play('charged'); break;
     case 'resume': audio.play('pip'); break;
-    case 'waveStick': fx.stick(true, d.cross, od); hint('wv', `The wave is stuck in him. Tap ${btn('Heavy', 'K or right click')} to shatter it`, 2.2); break;
+    case 'waveStick': fx.stick(true, d.cross); hint('wv', `The wave is stuck in him. Tap ${btn('Heavy', 'K or right click')} to shatter it`, 2.2); break;
     case 'waveGone': fx.stick(false); break;
     case 'star': { show.sweep(); S.star0 = S.starC = S.starA = S.cmH = S.starE = S.cmA = undefined; const rt = S.starR = V(-Math.cos(C.yaw), 0, Math.sin(C.yaw)), tc = V(Math.sin(C.yaw), 0, Math.cos(C.yaw)); S.starV = Array.from({ length: PD.star.cuts + 1 }, (_, i) => { const a = -Math.PI * .3 - i * Math.PI * .8; return V(b.x, 3.75, b.z).addScaledVector(rt, Math.cos(a) * 3.1).addScaledVector(tc, -.95).add(V(0, Math.sin(a) * 2.9, 0)); }); } S.starP = cam.position.clone(); S.starF = cam.fov; audio.play('rift'); audio.duck(.45, .8); break;
     case 'starCut': { const A0 = S.starV[d.i], B0 = S.starV[d.i + 1]; show.special('starCut',d); audio.say('starCut', { rate: Math.pow(2, [0, 3, 5, 7, 10, 12, 15, 17][d.i % 8] / 12), pan: d.i % 2 ? .4 : -.4, fix: 1 }); if (d.i % 2) ghost(od ? 0x2f78c0 : 0xb0601c, .26); const m = A0.clone().lerp(B0, .5); fx.embers(m, 5, od ? 0x8fdcff : 0xffc070, 1.4); kick(d.i % 2 ? .8 : -.8, .2, 0, 2); break; }
     case 'starRise': audio.play('charge'); audio.play('charged'); S.starA = P.root.position.clone(); break;
     case 'starDive': show.special('starDive'); audio.play('crescent'); audio.play('swingH'); break;
     case 'starEnd': { found('star', 0); S.starE = 0; audio.play('slam'); audio.play('boom'); audio.say('chord', { fix: 1, pan: 0 }); audio.groan(1.2); const g0 = V(p.x, .1, p.z); show.special('starEnd'); fx.burst(g0, 16, [0x4a403c, 0x6e6258, od ? 0x5cc8ff : 0xffa040], { speed: 7, size: .17, up: 5, g: 15 }); fx.embers(g0, 16, od ? 0x8fdcff : 0xffd090, 3); kick(0, -1, 0, 15); C.zoom = .5; break; }
-    case 'shatter': { found('shatter', d.cross ? 2 : 0); const F = fx.stuck, blue = F.blue; fx.stick(false); audio.play('shatterHit'); audio.say('chord', { fix: 1, pan: 0, g: .8 }); audio.groan(1.2); const q = V(b.x, 3.1, b.z), cs = blue ? [0x9fe0ff, 0xffffff, 0x4aa8ff] : [0xffd27a, 0xffffff, 0xff8a24]; show.special('shatter',d,blue); fx.embers(q, 9, cs[0], 3.1); kick(0, .5, 0, 11); C.zoom = .5; break; }
+    case 'shatter': { found('shatter', d.cross ? 2 : 0); fx.stick(false); audio.play('shatterHit'); audio.say('chord', { fix: 1, pan: 0, g: .8 }); audio.groan(1.2); const q = V(b.x, sim.duel ? 1.35 : 3.1, b.z); show.special('shatter',d,false); fx.embers(q, 9, hot, 3.1); kick(0, .5, 0, 11); C.zoom = .5; break; }
     case 'flip': S.cue = 'r'; S.cueD = d.dur + .12; S.cueT = d.dur; S.cueH = false; ui.cue(false, d.dur); audio.play('flip'); fx.burst(headW, 26, [0xff2a30, 0xffffff], { speed: 6, size: .2, g: 3, hot: 1.6 }); hint('lie', '<span class="r">He lied.</span> White turned red, so dodge', 1.6); break;
     case 'style': audio.heat = d.l; ui.style(d.l, d.up); if (d.up) audio.play('style', d.l); break;
     case 'exec': show.sweep(); audio.play('rift'); audio.duck(.35, .8); ghost(0xffa040, .4); later(.08, () => ghost(0xffa040, .4)); fx.shock(V(p.x, .07, p.z), 5, 0xffa040, .4); fx.burst(V(p.x, .4, p.z), 24, GOLD, { speed: 7, size: .18, up: 3 }); ui.hint.classList.remove('on'); $('#brk').classList.remove('on'); break;
@@ -587,6 +647,7 @@ function drillName() {
   return drill.string ? stringName(drill.string) : encounter(sv.selectedBoss).moves[drill.id].name;
 }
 function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAspect, str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drillName(), 0); sim.reset();
+  ui.setSkills(sim.aspect);
   trail.clear();
   trail.set(chipA.set(sim.kit.ink), chipB.set(sim.kit.hot));
   $('#pips').dataset.aspect = sim.kit.name;
@@ -820,7 +881,7 @@ function title() {
 // ---------- Falling Star: five cuts, a held breath, then the hunter falls through it ----------
 const sA = V(), sB = V(), sC0 = V();
 function starShow(dt, p, b) {
-  const X = PD.star, V5 = S.starV; if (!V5) { S.dimT = 0; return; } const od = p.od > 0, on = p.state === 'star' && mode === 'fight';
+  const X = PD.star, V5 = S.starV; if (!V5) { S.dimT = 0; return; } const od = p.od > 0 && sim.aspect === 'weaver', on = p.state === 'star' && mode === 'fight';
   if (!S.star0) { S.star0 = V5.map(v => v.clone()); S.starC = S.star0.slice(0, 5).reduce((a, v) => a.add(v), V()).multiplyScalar(.2); }
   if (!on && S.starE === undefined) { S.starE = .3; }
   if (S.starE !== undefined) S.starE += dt; const e = S.starE, t = p.t, hold = on ? clamp((t - X.rise) / (X.end - X.rise)) : 1;
@@ -853,17 +914,18 @@ function visuals(dt, wdt, realDt=dt) {
   else BA.update(wdt, sim, T);
   PA.calm = !!S.cue; PA.update(dt, p, T, T); P.root.position.y = (PA.py || 0) + (mode === 'fight' ? PA.hop : 0);
   P.root.updateMatrixWorld(true); trail.on = mode === 'fight' && PA.trail > 0; trail.dim = S.cue ? .6 : 1; if (dt > .004) trail.update(dt); PA.glow = damp(PA.glow, 0, 7, dt); if (!cine || mode !== 'finisher') PA.py = 0;
-  (sim.duel ? blade.target : B.eye).getWorldPosition(headW); if (p.state === 'exec' && mode === 'fight') P.root.position.y = p.y; if (mode !== 'fight') trail.clear(); starShow(dt, p, b); if (sim.wave && fx.stuck.on) fx.stuckAt(b.x, 3.1 + (b.y || 0), b.z, Math.atan2(cam.position.x - b.x, cam.position.z - b.z) + Math.PI, sim.wave.t, dt, p.state === 'star' ? 0 : S.cue ? .12 : show.busy() ? .10 : 1); show.update(dt, !!S.cue && mode === 'fight',realDt); if (!sim.duel) flesh.update(dt, sim, !!S.cue); { const q = show.split, u = post.U.sp.value; u.set(sv.reduced ? 0 : q.a, q.w, q.ang, q.g || 0); if (q.c) post.U.spc.value.copy(q.c.c); { const I=show.imp, w=post.U.im.value; if (I.t > 0) { tmp.copy(I.c).project(cam); w.set(tmp.x * .5 + .5, tmp.y * .5 + .5, 1); post.U.ima.value.copy(I.acc); } else w.z = 0; } const K = show.M, v = post.U.ck.value; if (K.crack > 0 && !sv.reduced) { tmp.copy(K.crackP).project(cam); v.set(tmp.x * .5 + .5, tmp.y * .5 + .5, K.crackR / (cam.position.distanceTo(K.crackP) * Math.tan(cam.fov / 114.59) * 2), K.crack); post.U.cs.value = Math.floor(K.crackP.x * 9) % 7; } else v.w = 0; }
+  (sim.duel ? blade.target : B.eye).getWorldPosition(headW); if (p.state === 'exec' && mode === 'fight') P.root.position.y = p.y; if (mode !== 'fight') trail.clear(); starShow(dt, p, b); if (sim.wave && fx.stuck.on) fx.stuckAt(b.x, (sim.duel ? 1.35 : 3.1) + (b.y || 0), b.z, Math.atan2(cam.position.x - b.x, cam.position.z - b.z) + Math.PI, sim.wave.t, dt, p.state === 'star' ? 0 : S.cue ? .12 : show.busy() ? .10 : 1); show.update(dt, !!S.cue && mode === 'fight',realDt); if (!sim.duel) flesh.update(dt, sim, !!S.cue); { const q = show.split, u = post.U.sp.value; u.set(sv.reduced ? 0 : q.a, q.w, q.ang, q.g || 0); if (q.c) post.U.spc.value.copy(q.c.c); { const I=show.imp, w=post.U.im.value; if (I.t > 0) { tmp.copy(I.c).project(cam); w.set(tmp.x * .5 + .5, tmp.y * .5 + .5, 1); post.U.ima.value.copy(I.acc); } else w.z = 0; } const K = show.M, v = post.U.ck.value; if (K.crack > 0 && !sv.reduced) { tmp.copy(K.crackP).project(cam); v.set(tmp.x * .5 + .5, tmp.y * .5 + .5, K.crackR / (cam.position.distanceTo(K.crackP) * Math.tan(cam.fov / 114.59) * 2), K.crack); post.U.cs.value = Math.floor(K.crackP.x * 9) % 7; } else v.w = 0; }
   { const act = b.act, on = sim.beam && mode === 'fight', aim = act && act.id === 'beam' && act.stage === 0 && act.t > act.tell * .45; S.beam = damp(S.beam || 0, on ? 1 : aim ? .16 : 0, on ? 30 : 14, dt); if (on) S.bang = b.yaw + sim.beam.rel; else if (aim) S.bang = b.yaw - act.side * A.beam.arc; fx.beam(headW, b.x, b.z, S.bang || 0, S.beam); if (on) { const r = 2 + Math.random() * 13; fx.burst(V(b.x + Math.sin(S.bang) * r, .1, b.z + Math.cos(S.bang) * r), 3, [0xff4030, 0xf0e2c0], { speed: 4, size: .16, up: 4, g: 9, hot: 1.4 }); } }
   if (mode === 'fight') { if (p.state === 'exec') { const t = p.t, by = b.yaw, sd = S.xs || (S.xs = Math.random() < .5 ? 1 : -1), a = by + sd * lerp(.95, 1.35, t / 1.4), r = t < PD.exec.land ? 5.6 : 6.6, w = V(b.x + Math.sin(a) * r, t < .7 ? 1.1 : lerp(1.1, .55, ease((t - .7) / .3)), b.z + Math.cos(a) * r), q = 1 - Math.exp(-14 * dt); C.cine = { pos: cam.position.clone().lerp(inside(w), q), look: V(lerp(p.x, headW.x, .5), 1.5 + p.y * .62, lerp(p.z, headW.z, .5)), fov: lerp(cam.fov, 52 + p.y * 4, q), soft: 1 }; } else if (p.state === 'clash') { const v = sim.clash ? sim.clash.v : .5, y = sim.toBoss(), a = y + 1.15, q = 1 - Math.exp(-7 * dt), mx = (p.x + b.x) / 2, mz = (p.z + b.z) / 2; C.cine = { pos: cam.position.clone().lerp(inside(V(mx + Math.sin(a) * 8.6, 1.3, mz + Math.cos(a) * 8.6)), q), look: V(mx, 3.5, mz), fov: lerp(cam.fov, 60 - v * 6, q), soft: 1, roll: Math.sin(T * 38) * .008 }; $('#clash i').style.transform = `scaleX(${clamp(v).toFixed(3)})`; } else if (p.state === 'star') { const q = 1 - Math.exp(-9 * dt), y = Math.atan2(S.starP.x - b.x, S.starP.z - b.z) + .16 * p.t, up = ease(clamp((p.t - PD.star.rise) / .18)) * (1 - ease(clamp((p.t - PD.star.dive) / .2))), w = inside(V(b.x + Math.sin(y) * 10.8, lerp(2.3, 1.2, up), b.z + Math.cos(y) * 10.8)); C.cine = { pos: cam.position.clone().lerp(w, q), look: V(b.x, S.lookY = damp(S.lookY || 3.5, 3.5 + up * 1.5, 12, dt), b.z), fov: lerp(cam.fov, 58 + up * 8, q), soft: 1 }; } else { if (C.cine) C.cine = null; S.xs = 0; } const br = b.state === 'stagger' && !b.execd && p.state !== 'exec'; if (br !== S.brk) { S.brk = br; $('#brk').classList.toggle('on', br); if (br) $('#brk span').textContent = keys ? 'BREAK HIM  [ E ]' : 'BREAK HIM'; } }
   // eye cues
   if (S.cue) { S.cueT -= wdt; if (S.cueT < -.12) S.cue = null; } const k = S.cue ? 1 - clamp(S.cueT / S.cueD) : 0, pul = .72 + .28 * Math.sin(T * 30), body = S.cue && !S.cueH ? 1 : 0, hd = S.cue && S.cueH ? 1 : 0; const cc = S.cue === 'w' ? [1.5, 1.45, 1.3] : [2.2, .08, .08]; const gone = b.state === 'stagger' || b.state === 'finish'; if (!sim.duel) { B.ring.material.color.setRGB(...cc); B.ring.material.opacity = damp(B.ring.material.opacity, body * (.35 + .65 * k) * pul, 25, dt); B.glow.material.color.setRGB(...(body ? cc : gone ? [.7, .3, 1.6] : [1.1, .08, .08])); B.glow.material.opacity = damp(B.glow.material.opacity, body ? (.4 + .5 * k) * pul : .16, 18, dt); B.glow.scale.setScalar(body ? 5 + k * 3 : 4.4); B.sevGlow.material.color.setRGB(2.2, 2.1, 1.9); B.sevGlow.material.opacity = hd * (.3 + .6 * k) * pul; S.star = Math.max(0, S.star - wdt * 3.2); const sm = S.starH ? B.sevStar : B.star, so = S.starH ? B.star : B.sevStar; sm.material.opacity = S.star > 0 ? 1 : 0; sm.scale.setScalar(S.star > 0 ? (S.starH ? 4 : 7) * Math.sin(Math.min(1, S.star * 1.05) * 3.14) + .01 : .01); sm.material.rotation = S.star * 1.5; so.material.opacity = 0; }
   W.evil.position.set(headW.x + Math.sin(b.yaw) * 1.5, headW.y, headW.z + Math.cos(b.yaw) * 1.5); W.evil.color.setRGB(...(S.cue === 'w' && body ? [1, .95, .85] : gone ? [.6, .3, 1] : [1, .13, .1])); W.evil.intensity = (body ? 20 + 18 * k : 7) * (W.dark ? .5 : 1);
-  S.bossF = Math.max(0, S.bossF - dt * 9); const st = gone ? .1 + .05 * Math.sin(T * 7) : 0; for (const m of B.mats) m.userData.u.uFlash.value.setRGB(S.bossF * .62 + st * .8, S.bossF * .55 + st * .25, S.bossF * .42 + st * 1.6); S.plF = Math.max(0, S.plF - dt * 5); const od = p.od > 0 ? .16 + .06 * Math.sin(T * 16) : 0, ch = p.rip > 0 ? .13 + .08 * Math.sin(T * 34) : p.state === 'heavy' && !p.did ? clamp(p.t / sim.W.heavy.hit) * .22 : 0, glo = PA.glow * (S.cue ? .15 : .34), gb = p.od > 0; S.perf = damp(S.perf || 0, PA.cur && mode === 'fight' ? 1 : 0, PA.cur ? 26 : 7, dt); for (const m of P.mats) { const w = m === P.wingM, r = m.userData.u.uRim.value; if (!m.userData.rim0) m.userData.rim0 = r.clone(); r.copy(m.userData.rim0); if (!w) { const k = S.perf * (S.cue ? .4 : 1); r.r += .85 * k * (gb ? .4 : 1); r.g += .5 * k * (gb ? 1.2 : 1); r.b += .2 * k * (gb ? 4 : 1); } const gl = w ? 0 : glo; m.userData.u.uFlash.value.setRGB(S.plF * .9 + ch + od * .3 + gl * (gb ? .4 : 1), S.plF * .7 + ch * .5 + od * .9 + gl * (gb ? .8 : .62), S.plF * .45 + od * 1.8 + gl * (gb ? 1.3 : .28)); }
+  S.bossF = Math.max(0, S.bossF - dt * 9); const st = gone ? .1 + .05 * Math.sin(T * 7) : 0; for (const m of B.mats) m.userData.u.uFlash.value.setRGB(S.bossF * .62 + st * .8, S.bossF * .55 + st * .25, S.bossF * .42 + st * 1.6); S.plF = Math.max(0, S.plF - dt * 5); const od = p.od > 0 ? .16 + .06 * Math.sin(T * 16) : 0, ch = p.rip > 0 ? .13 + .08 * Math.sin(T * 34) : p.state === 'heavy' && !p.did ? clamp(p.t / sim.W.heavy.hit) * .22 : 0, glo = PA.glow * (S.cue ? .15 : .34), gb = p.od > 0 && sim.aspect === 'weaver';
+  const glow = chipA.set(sim.kit.ink); S.perf = damp(S.perf || 0, PA.cur && mode === 'fight' ? 1 : 0, PA.cur ? 26 : 7, dt); for (const m of P.mats) { const w = m === P.wingM, r = m.userData.u.uRim.value; if (!m.userData.rim0) m.userData.rim0 = r.clone(); r.copy(m.userData.rim0); if (!w) { const k = S.perf * (S.cue ? .4 : 1); r.r += .85 * k * (gb ? .4 : 1); r.g += .5 * k * (gb ? 1.2 : 1); r.b += .2 * k * (gb ? 4 : 1); } const gl = w ? 0 : glo; m.userData.u.uFlash.value.setRGB(S.plF * .9 + ch + od * glow.r * 1.8 + gl * (gb ? .4 : 1), S.plF * .7 + ch * .5 + od * glow.g * 1.8 + gl * (gb ? .8 : .62), S.plF * .45 + od * glow.b * 1.8 + gl * (gb ? 1.3 : .28)); }
   if (gone && Math.random() < dt * 40) fx.p(b.x + (Math.random() - .5) * 3.4, Math.random() * 1.2, b.z + (Math.random() - .5) * 3.4, 0, 2 + Math.random() * 2, 0, .08 + Math.random() * .16, [0x9a5cff, 0xc79bff][Math.random() * 2 | 0], 1, { g: 0, hot: 1.3 });
   // sword light and embers
   if (P.bladeM.emissiveIntensity > .3 && !sun.on) { if (P.stage && PA.size > .9 && Math.random() < dt * [0, 7, 18, 38][P.stage]) { const a = Math.random() * 6.28; fx.p(p.x + Math.cos(a) * .7, .1 + Math.random() * 1.5, p.z + Math.sin(a) * .7, 0, .9 + Math.random(), 0, .035 + Math.random() * .06, sv.look === 'ashen' ? 0xa06aff : [0xffb050, 0xff6a30][Math.random() * 2 | 0], .9, { g: -.4, hot: 1.6 }); } P.tip.getWorldPosition(tmp); P.base.getWorldPosition(tmp2); const sw = p.state === 'atk' || p.state === 'heavy'; if (Math.random() < dt * (sw ? 160 : 34)) { const u = Math.random(); fx.embers(tmp2.clone().lerp(tmp, u), 1, p.od > 0 ? 0x8fdcff : sim.kit.ink, .5); } W.sword.position.copy(tmp2).lerp(tmp, .5); W.sword.color.set(p.od > 0 ? 0x4aa8ff : sim.kit.ink); W.sword.intensity = damp(W.sword.intensity, sw ? 9 : 2.5, 12, dt); } else W.sword.intensity = 0; { const l = show.M.light; if (l.k > .4) { W.sword.position.copy(l.p); W.sword.color.copy(l.c); W.sword.intensity = l.k * show.dim; W.sword.distance = 13; } else W.sword.distance = 9; }
-  if (p.od > 0) { if (Math.random() < dt * 26) fx.p(p.x + (Math.random() - .5) * .8, Math.random() * 1.8, p.z + (Math.random() - .5) * .8, 0, 2.5, 0, .05 + Math.random() * .1, ICE[Math.random() * 3 | 0], .6, { g: 0, hot: 1.8 }); S.gt = (S.gt || 0) - dt; if (S.gt <= 0 && (p.move > .2 || p.state !== 'free')) { S.gt = .13; ghost(0x1f66ac, .2); } }
+  if (p.od > 0) { if (Math.random() < dt * 26) fx.p(p.x + (Math.random() - .5) * .8, Math.random() * 1.8, p.z + (Math.random() - .5) * .8, 0, 2.5, 0, .05 + Math.random() * .1, Math.random() < .5 ? sim.kit.ink : sim.kit.hot, .6, { g: 0, hot: 1.8 }); S.gt = (S.gt || 0) - dt; if (S.gt <= 0 && (p.move > .2 || p.state !== 'free')) { S.gt = .13; ghost(sim.kit.ink, .2); } }
   for (const g of ghosts) if (g.t > 0) { g.t -= dt; const q = g.t / g.life; g.m.opacity = q * .55; if (g.t <= 0) g.root.visible = false; }
   if (!sim.duel) for (const f of W.flames) if (f.on && Math.random() < dt * 5) fx.p(f.x + (Math.random() - .5) * .3, f.y + .2, f.z + (Math.random() - .5) * .3, 0, 1.4 + Math.random(), 0, .05 + Math.random() * .1, Math.random() < .5 ? 0xff5a30 : 0xffb080, 1.3, { g: -.5, hot: 1.5 });
   if (!sim.duel) { if(mode==='fight')warden.update(wdt); else warden.clear(); }
@@ -880,7 +942,7 @@ function visuals(dt, wdt, realDt=dt) {
   else W.update(dt, T, cam, b.x, b.z, 5);
   if (W.force) { W.paper.visible = W.inkDisc.visible = U.reveal.value > 1; W.shaft.visible = true; W.hole.visible = true; W.cap.visible = true; W.hole.position.x = b.x; W.hole.position.z = b.z; W.hemi.intensity = .55; W.key.intensity = 1.3; W.skyM.uniforms.uDim.value = .16; } else { W.hole.position.x = W.hole.position.z = 0; } if (mode === 'intro' || mode === 'title') W.haze.material.opacity = W.wide ? 0 : .42; if (mode === 'fight' || mode === 'ready') { W.wide = 0; P.root.scale.setScalar(1); if (!W.force) W.skyM.uniforms.uDim.value = .36; }
   W.key.position.set(p.x * .5 + b.x * .5 + 3, 24, p.z * .5 + b.z * .5 + 5); W.key.target.position.set((p.x + b.x) / 2, 0, (p.z + b.z) / 2);
-  S.flash = Math.max(0, S.flash - dt * 4.2); S.hurt = Math.max(0, S.hurt - dt * 2.2); if (mode !== 'death') S.desat = damp(S.desat, sim.slowT > 0 ? .75 : 0, 10, dt); if (sim.slowT <= 0 && S.muf) { S.muf = false; audio.muffle(false); } if (sim.slowT > 0) S.muf = true; S.black = damp(S.black, S.blackTo, 5, dt); const u = post.U; u.flash.value.set(S.fr, S.fg, S.fb, clamp(S.flash)); u.hurt.value = Math.max(S.hurt * .75, mode === 'fight' && p.hp / p.maxHp < .3 ? .22 + .1 * Math.sin(T * 5) : 0); u.desat.value = S.desat; u.blue.value = p.od > 0 ? .5 : 0; fx.calm = S.cue && mode === 'fight' ? .45 : 1; u.zoom.value = sv.reduced ? 0 : Math.max(0, C.zoom - .4) * .55 * (S.cue && mode === 'fight' ? 0 : 1); u.time.value = T; u.paper.value = U.paper.value; u.black.value = S.black < .01 ? 0 : S.black; u.dim.value = S.dimV = damp(S.dimV || 0, Math.max(S.dimT || 0, show.want()), S.dimT || show.want() ? 24 : 10, dt); u.inv.value = S.inv && !sv.reduced ? 1 : 0;
+  S.flash = Math.max(0, S.flash - dt * 4.2); S.hurt = Math.max(0, S.hurt - dt * 2.2); if (mode !== 'death') S.desat = damp(S.desat, sim.slowT > 0 ? .75 : 0, 10, dt); if (sim.slowT <= 0 && S.muf) { S.muf = false; audio.muffle(false); } if (sim.slowT > 0) S.muf = true; S.black = damp(S.black, S.blackTo, 5, dt); const u = post.U; u.flash.value.set(S.fr, S.fg, S.fb, clamp(S.flash)); u.hurt.value = Math.max(S.hurt * .75, mode === 'fight' && p.hp / p.maxHp < .3 ? .22 + .1 * Math.sin(T * 5) : 0); u.desat.value = S.desat; u.blue.value = gb ? .5 : 0; fx.calm = S.cue && mode === 'fight' ? .45 : 1; u.zoom.value = sv.reduced ? 0 : Math.max(0, C.zoom - .4) * .55 * (S.cue && mode === 'fight' ? 0 : 1); u.time.value = T; u.paper.value = U.paper.value; u.black.value = S.black < .01 ? 0 : S.black; u.dim.value = S.dimV = damp(S.dimV || 0, Math.max(S.dimT || 0, show.want()), S.dimT || show.want() ? 24 : 10, dt); u.inv.value = S.inv && !sv.reduced ? 1 : 0;
 }
 let last = 0, slow = 0, frames = 0; const FIX = 1 / 60; let bot = null;
 function tick(dt) {
@@ -926,7 +988,7 @@ async function boot() {
     get jolt() { return BA.jolt; },
     set jolt(k) { if (sim.duel) blade.react(k); else BA.jolt = k; }
   };
-  show = makeShow({ scene, cam, fx, audio, kick, ghosts, P, B:anchor, BA:reactions, S, C, sim: () => sim, sv }); trail = makeTrail(scene, P, show.M.guardEye); flesh = makeBody({ B, scene:hall, cam, sv, audio, show, fx }); warden=makeWarden({scene:hall,fx,show,sv,sim:()=>sim}); show.flash = flash; fx.liquid(show.M.moonG, show.M.moonMat);
+  show = makeShow({ scene, cam, fx, audio, kick, ghosts, P, B:anchor, BA:reactions, S, C, sim: () => sim, sv }); trail = makeTrail(scene, P, show.M.guardEye); flesh = makeBody({ B, scene:hall, cam, sv, audio, show, fx }); warden=makeWarden({scene:hall,fx,show,sv,sim:()=>sim}); show.flash = flash;
   title(); renderer.compile(scene, cam); last = performance.now(); requestAnimationFrame(loop);
   if (__TEST__) window.__g = { get blade(){ return blade; }, get court(){ return court; }, audio, body: flesh, found, keys: i => pageOf(i).keys, cam, scene, shotcam(o) { cam.position.copy(o.pos); cam.fov = o.fov; cam.up.set(0, 1, 0); cam.updateProjectionMatrix(); cam.lookAt(o.look); draw(); }, sim, tick, draw, get mode() { return mode; }, intro, fight, S, C, U, W, B, BA, PA, P, fx, show, ui, sv, layout, setBot(k) { bot = k ? new Bot(sim, SKILL[k]) : null; }, finisher, prepare, title, sv_: sv, drill(id, speed = 1) { drill = id ? { id, speed } : null; }, inp, press, release, renderer };
 }

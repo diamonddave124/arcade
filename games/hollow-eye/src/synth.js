@@ -63,6 +63,14 @@ const boom = (k, t, g, d = 1.1, f = 1) => { k.thump(t, 150 * f, 38 * f, d, g, 4.
 // ---------- the bank ----------  name: [seconds, level in dB, versions, reverb send, how it is made]
 const combat = arcade(RATE);
 export const BANK = {
+  aegis: [.5, -19, 2, .24, k => { whoosh(k, 0, .09, .8, 900, 4600); glassy(k, .04, .4, .65, [3, 5], .006); }],
+  judgementArc: [.52, -18, 2, .26, k => { rend(k, 0, .18, .75, 1.4); glassy(k, .03, .45, .9, [2, 4.5]); }],
+  sanctum: [1.4, -13, 1, .4, k => { boom(k, 0, .5, .7); glassy(k, .06, 1.25, 1, [1, 2, 3.5], .14); }],
+  lunge: [.46, -19, 2, .24, k => { flame(k, 0, .4, .85); whoosh(k, 0, .22, 1, 1800, 220); }],
+  sunder: [.76, -18, 2, .3, k => { boom(k, 0, .7, .45); for (let i=0;i<4;i++) rend(k, .06*i, .29, .6, .5+.18*i); }],
+  cataclysm: [1.5, -13, 1, .4, k => { flame(k, 0, 1.35, 1); boom(k, .04, 1, 1); boom(k, .23, .85, .9, .7); }],
+  tide: [.8, -18, 2, .3, k => { whoosh(k, 0, .48, 1, 320, 3200); whoosh(k, .12, .63, .85, 3400, 440); }],
+
   ...combat,
   // --- your weapons
   swingM: [.38, -22, 3, .08, k => { whoosh(k, 0, .34, 1.2, 190, 900, .68, 1.8); k.tone(0, .1, .2, .22, 78, 60, 1, { bell: 1, lp: 700 }); }],

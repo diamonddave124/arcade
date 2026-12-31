@@ -49,7 +49,7 @@ export function makeShow({ scene, cam, fx, audio, kick, ghosts, P, B, BA, S, C, 
   // ---- director
   const sweep = (keepPending=false) => { M.crack=0; M.quiet(1); Z.twinDrop(keepPending); for (const e of live) if (e.h === hero && !e.free) e.out = 1; else if(e.free && e.o.userData.rubble)e.life=Math.min(e.life,e.t+.105); for (let i = timers.length - 1; i >= 0; i--) if (timers[i].h === hero) timers.splice(i, 1); };
 
-  const od = () => sim().p.od > 0;
+  const od = () => sim().aspect === 'weaver' && sim().p.od > 0;
   const size = lk => [1, 1, 1.07][lk.tier] * [1, 1.025, 1.05][lk.q];
   // Per-rotation material scale. Blend through the sky transition to compensate
   // for the bright ground and sky absorbing pale edges. Only mesh sizes change.
@@ -81,7 +81,7 @@ export function makeShow({ scene, cam, fx, audio, kick, ghosts, P, B, BA, S, C, 
     'overdrive>crescent'  : [0.966, 0.957, 0.867, 1.225, 1.05, 1.094],
   };
   const palette=lk=>{
-    const L=pal(lk.q,od()||lk.from==='overdrive'),m=mass[lk.id];
+    const L=pal(lk.q,od() || (sim().aspect === 'weaver' && lk.from === 'overdrive')),m=mass[lk.id];
     // the second different combo in a row is clearly bigger, and good timing adds more
     const pk=lk.id+':'+lk.v,pm=PIECE_MASS[pk]||(NAMES[pk]?[1,1.08]:null);
     L.mass=(pm?lerp(pm[0],pm[1],U.paper.value):lerp(m[lk.v],m[lk.v+3],U.paper.value))*Math.min(1.25,[1,.9,1.2][lk.tier]*[1,1.05,1.12][lk.q]);

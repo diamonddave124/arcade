@@ -279,3 +279,70 @@ advance(buffered, 40, 'heavy');
 advance(buffered, 10, 'light');
 assert.equal(buffered.p.lk?.id, 'heavy>light');
 console.log('Actionable weapon windows, Crossmoon, Dodge → Heavy, neutral reserves and interrupted inputs passed.');
+
+assert.equal(entries.length, 56);
+assert.equal(reached.size, 56);
+assert.equal(Object.keys(COMBOS).length, 24);
+assert.equal(Object.keys(FINISHERS).length, 4);
+const names = new Set();
+for (const [aspect, kit] of Object.entries(ASPECTS)) {
+  for (const name of Object.values(kit.skills)) names.add(name);
+  const dash = setup(aspect);
+  advance(dash, 4, 's1');
+  assert.equal(dash.p.surge, 4);
+  const progress = (dash.p.z - dash.p.rz0) / (dash.p.rz1 - dash.p.rz0);
+  if (aspect === 'warden') assert.ok(progress > .7);
+  else if (aspect === 'breaker') assert.ok(progress > .35 && progress < .7);
+  else assert.ok(progress > 0 && progress < .35);
+  advance(dash, 30);
+  assert.equal(dash.b.stag, PLAYER.rift.stag + (aspect === 'breaker' ? 5 : 0));
+  dash.tryAction('guard');
+  assert.equal(dash.p.win > PLAYER.guard.parry, aspect === 'warden');
+  assert.equal(dash.p.ward, 0);
+
+  const wave = setup(aspect);
+  let speed, embedded, shattered = 0;
+  wave.emit = (event, d) => {
+    if (event === 'crescent') speed = d.speed;
+    if (event === 'waveStick') embedded = wave.wave.t;
+    if (event === 'shatter') shattered++;
+  };
+  advance(wave, 1, 's2');
+  assert.equal(wave.p.surge, 3);
+  advance(wave, 44);
+  assert.equal(speed, aspect === 'warden' ? 36 : PLAYER.crescent.speed);
+  assert.equal(embedded, aspect === 'breaker' ? 2.8 : undefined);
+  assert.ok(wave.s.dealt > 0);
+  advance(wave, 60, 'heavy');
+  assert.equal(shattered, Number(aspect === 'breaker'));
+  assert.equal(wave.wave, null);
+
+  const power = setup(aspect, 'sword');
+  let tremors = 0;
+  power.emit = event => { if (event === 'tremor') tremors++; };
+  power.p.surge = 4.99;
+  power.tryAction('s3');
+  assert.equal(power.p.od, 0);
+  power.p.surge = 5;
+  advance(power, 45, 's3');
+  assert.ok(power.p.od > 0);
+  if (aspect === 'warden') {
+    power.tryAction('guard');
+    assert.equal(power.strike('sweep', 5, 0, 0, true), 'parried');
+    advance(power, 20);
+    assert.equal(power.s.counter, 48);
+  } else if (aspect === 'breaker') {
+    power.strike('sweep', 5, 0, 0, false);
+    assert.equal(power.p.state, 'free');
+  } else assert.equal(power.rate, PLAYER.overdrive.rate);
+  advance(power, 40, 'heavy');
+  assert.equal(tremors, Number(aspect === 'breaker'));
+  assert.equal(power.p.st, PLAYER.stamina);
+  power.stats.boss = 'veiled-blade';
+  power.stats.aspect = aspect === 'warden' ? 'breaker' : 'warden';
+  power.reset();
+  assert.ok(power.duel);
+  assert.equal(power.p.od + power.p.ward + power.delayed.length, 0);
+}
+assert.equal(names.size, 9);
+console.log('Nine Surge abilities, embedded Shatter and cross-boss reset passed.');
