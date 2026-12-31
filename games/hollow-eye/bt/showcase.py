@@ -225,6 +225,9 @@ with sync_playwright() as pw:
         page.tap('#practice')
         assert page.locator('[data-d=iai]').count() and not page.locator('[data-d=sweep]').count()
         fits()
+        page.tap('#strings')
+        assert page.locator('[data-d="cut cut cut plunge"]').count()
+        fits()
         page.tap('#bk')
         page.tap('#kitSummary')
         for aspect in ['warden','breaker','weaver']:

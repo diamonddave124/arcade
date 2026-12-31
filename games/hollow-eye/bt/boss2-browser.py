@@ -65,9 +65,32 @@ with sync_playwright() as playwright:
     assert page.locator('#kitSummary').text_content() == 'Ink hammer · Breaker'
     page.tap('#kitSummary')
     page.tap('#pr')
+    page.tap('#strings')
+    assert page.locator('#strings').get_attribute('aria-pressed') == 'true'
+    for width,height in [(568,320),(844,270),(390,844),(844,390)]:
+        page.set_viewport_size(dict(width=width,height=height))
+        page.evaluate('G.layout()')
+        assert page.evaluate('''[...document.querySelectorAll('.prep button')].every(el=>{
+          const r=el.getBoundingClientRect();
+          return r.top>=0 && r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
+            el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1;
+        })'''), (width,height)
+    page.tap('[data-v="1.35"]')
+    page.tap('[data-d="step cut"]')
+    assert page.evaluate('''() => {
+      run(128);
+      if (s.b.act?.id!=='step' || s.practice.speed!==1.35 || s.b.act.last) return false;
+      for(let i=0;i<160 && s.b.act?.id!=='cut';i++) G.tick(1/60);
+      return s.b.act?.id==='cut' && s.b.act.last && s.pr.streak===0;
+    }''')
+    page.tap('#pause')
+    page.tap('#pk')
+    assert page.locator('[data-d="step cut"].on').count()
+    page.tap('#strings')
+    page.tap('[data-v="1"]')
     page.tap('[data-d="step"]')
     page.evaluate('run(128)')
-    assert page.evaluate("s.b.act.id==='step' && G.audio.duel && G.audio.ok")
+    assert page.evaluate("s.b.act.id==='step' && s.b.act.last && G.audio.duel && G.audio.ok")
     # This legacy Attack overlaps the old Parry. Resolve on screen but
     # leave the original save intact until an explicit edit.
     cdp = page.context.new_cdp_session(page)
@@ -91,7 +114,17 @@ with sync_playwright() as playwright:
     page.tap('#lv')
     page.tap('#prep')
     page.tap('#fg')
-    print('Stance', page.evaluate("run(84); s.god=true; s.p.z=s.b.z+3; run(66)"))
+    shots = bundle.parent / 'shots'
+    shots.mkdir(exist_ok=True)
+    page.evaluate("run(23)")
+    assert page.evaluate("""() => {
+      const face=G.blade.target.getWorldPosition(G.cam.position.clone()).project(G.cam);
+      return G.mode==='bladeIntro' && Math.abs(face.x)<.22 && Math.abs(face.y)<.35;
+    }""")
+    page.screenshot(path=shots / 'blade-intro.png')
+    page.evaluate("run(31)")
+    page.screenshot(path=shots / 'blade-draw.png')
+    print('Stance', page.evaluate("run(30); s.god=true; s.p.z=s.b.z+3; run(66)"))
     page.evaluate("s.hitBoss(90000,0,'light'); run(180)")
     assert page.evaluate("s.b.phase===1 && G.audio.level===1")
     print('Unbound', page.evaluate("s.hitBoss(90000,0,'light'); run(250)"))
@@ -114,6 +147,7 @@ with sync_playwright() as playwright:
     assert page.locator('.rank strong').inner_text() == '50%'
     assert 'The Veiled Blade' in page.locator('.results header').text_content()
     page.tap('#practice')
+    assert not page.locator('#strings').count()
     assert page.locator('[data-d=sweep]').count() and not page.locator('[data-d=mist]').count()
     page.tap('#bk')
     page.tap('#pp')
@@ -138,6 +172,26 @@ with sync_playwright() as playwright:
     print('Blade and Eye', samples[-2:])
     assert samples[-2]['calls'] <= samples[-1]['calls']
     assert samples[-2]['triangles'] <= samples[-1]['triangles']
+    # Inspect the same resting rig from three angles without a hunter
+    # or HUD blocking its feet. Keep the cap and floor inside the frame.
+    page.evaluate("""() => {
+      G.sv.selectedBoss='veiled-blade';
+      G.fight(true);
+      G.P.root.visible=false;
+      document.querySelector('#hud').style.visibility='hidden';
+      G.blade.update(1,s,2,0);
+    }""")
+    for name,x,z in [('front',0,6),('side',6,0),('rear',0,-6)]:
+        assert page.evaluate("""([x,z]) => {
+          const b=s.b, v=G.cam.position.clone();
+          G.shotcam({pos:v.set(b.x+x,1.65,b.z+z),look:v.clone().set(b.x,1.65,b.z),fov:40});
+          const crown=G.blade.target.localToWorld(v.set(0,.87,0)).project(G.cam).y;
+          const floor=v.set(b.x,0,b.z).project(G.cam).y;
+          return crown>.5 && crown<1 && floor<-.5 && floor>-1;
+        }""",[x,z]), name
+        page.screenshot(path=shots / f'blade-{name}.png')
+    page.evaluate("G.P.root.visible=true; document.querySelector('#hud').style.visibility=''")
+    print('PASS Blade intro, front, side, rear and single/full string Practice')
     # Trigger two real neutral deflects, across a rematch. Only the first
     # may display the counter hint, even after generic Silk Cut tips.
     page.evaluate("""() => {
@@ -147,10 +201,13 @@ with sync_playwright() as playwright:
         s.b.gap=4;
         s.p.z=s.b.z+2.5;
         G.ui.say('waiting');
+        let warned=false;
         for (let i=0;i<140 && !s.b.act;i++) {
           if (s.p.state==='free') s.tryAction('light');
           G.tick(1/60);
+          if(!s.b.act && s.b.warningUntil>s.time && G.blade.tell.visible) warned=true;
         }
+        if(!warned) throw Error('missing guard glint');
         if(!s.b.act?.counter) throw Error('missing counter');
       };
       deflect();

@@ -1,12 +1,16 @@
 import { snap, bladeMoves } from './duel.js';
 import { THREE as T, V, patch, canvasTex, glowTex, ease, damp, clamp, lerp } from './gfx.js';
 
-const ink = 0x101226, steel = 0x354760, jade = 0x6dacae, pearl = 0xd9fff5, cord = 0xb32843;
+const ink = 0x10101a, steel = 0x283041, braid = 0x50474a, pearl = 0xd9fff5;
+const stature = .655;
+const restAngle = -1.96, restPitch = -.34;
 const box = (w,h,d) => new T.BoxGeometry(w,h,d);
-const tube = (a,b,h,n=8) => new T.CylinderGeometry(a,b,h,n);
+const tube = (a,b,h) => new T.CylinderGeometry(a,b,h,8);
+// The wrapped cores close the bands. Omit their hidden end caps.
+const wrap = (a,b,h) => new T.CylinderGeometry(a,b,h,8,1,true);
 const ball = (x,y,z) => new T.SphereGeometry(1,8,5).scale(x,y,z);
 
-// Bake the plates, welts and trim into one draw per moving joint.
+// Bake the folds, wraps and trim into one draw per moving joint.
 export function batch(parent, material, build) {
   const xyz = [], rgb = [], col = new T.Color();
   build((geometry, color, x=0, y=0, z=0) => {
@@ -27,26 +31,28 @@ export function batch(parent, material, build) {
   return m;
 }
 
-function maskMap() {
-  return canvasTex(128,112,g => {
-    g.fillStyle='#f8edd4'; g.fillRect(0,0,128,112);
-    function line(color,w,...points) {
-      g.strokeStyle=color; g.lineWidth=w; g.beginPath();
-      for(const [x,y] of points) g.lineTo(x,y);
-      g.stroke();
+// Two interlocking rows on the same black curved surface. Leave ink
+// between the teeth so the grin survives minification at phone resolution.
+function grinMap() {
+  return canvasTex(256,192,g=>{
+    g.fillStyle='#000'; g.fillRect(0,0,256,192);
+    for(const lower of [false,true]) {
+      const n=lower?12:13;
+      const seam=x=>133-69*((x-128)/124)**2;
+      for(let i=0;i<n;i++) {
+        const w=240/n, x=8+i*w, mid=x+w*.5, side=Math.abs(mid-128)/120;
+        const h=(lower?41:-37)*(1-.7*side**3);
+        const tip=lower?-4:8+8*(i%3);
+        g.fillStyle=lower?'#c5bca9':i%3?'#f5ebce':'#fff8e3';
+        g.beginPath();
+        g.moveTo(x+1,seam(x)+h);
+        g.lineTo(x+w-1,seam(x+w)+h);
+        g.lineTo(x+w*.9,seam(x+w*.9)+.38*h);
+        g.lineTo(mid+2*Math.sin(i*9),seam(mid)+tip);
+        g.lineTo(x+2,seam(x+2)+.34*h);
+        g.fill();
+      }
     }
-    for(const x of [0,128]) {
-      const d=x? -1:1;
-      line('#811f34',5,[x+15*d,42],[x+35*d,62],[x+26*d,93]);
-      line('#0d0d22',19,[x+9*d,30],[x+39*d,41],[x+55*d,40]);
-      line('#69e4db',5,[x+33*d,39],[x+40*d,40]);
-    }
-    const shadow=g.createLinearGradient(0,5,0,60);
-    shadow.addColorStop(0,'#100e21ee'); shadow.addColorStop(1,'#100e2100');
-    g.fillStyle=shadow; g.fillRect(0,0,128,60);
-    line('#252131',4,[74,0],[66,21],[78,37],[69,46],[75,63],[63,80],[67,112]);
-    line('#383039',2,[75,63],[94,70],[97,86],[112,97]);
-    line('#413941',3,[3,68],[25,73],[34,82],[30,109]);
   });
 }
 
@@ -68,163 +74,157 @@ export function makeBlade(starMap, fx) {
   root.name='Veiled Blade'; root.add(body);
   const coat = m => patch(m,{rim:0x29405e, rimPow:3.4, dissolve:true, edge:0xa0fff8});
   const mat = coat(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
-  const porcelain = coat(new T.MeshLambertMaterial({map:maskMap(),emissive:0x4c423d}));
-  const edge = coat(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x91dfdb}));
+  const grin=patch(new T.MeshLambertMaterial({color:0,emissive:0xffffff,emissiveMap:grinMap(),fog:false}),{dissolve:true});
+  const ember=patch(new T.MeshLambertMaterial({color:0,emissive:0xff0920,fog:false}),{dissolve:true});
+  const edge = coat(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x386671}));
   const lacquer=patch(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),
     {rim:0x101323,rimPow:4,dissolve:true,edge:0xa0fff8});
-  const mats=[mat,porcelain,edge,lacquer];
+  const mats=[mat,grin,ember,edge,lacquer];
   const part = (parent,build,m=mat) => {
     const mesh=batch(parent,m,build); mesh.castShadow=true; return mesh;
   };
-  const mouth=V(.64,.09,.5), sheathAxis=V(.42,-.32,-.85).normalize();
+  body.scale.setScalar(stature);
+  const shadowMap=glowTex();
+  const mouth=V(.83,-.04,.53), sheathAxis=V(.42,-.43,-.85).normalize();
   const torso=part(body,add=>{
-    add(tube(.61,.31,1.27).scale(1,1,.68),ink,0,.66);
-    add(tube(.36,.67,.72).scale(1,1,.7),ink,0,-.28);
-    for(let j=0;j<5;j++) {
-      const r=.39+.057*j;
-      add(tube(r-.04,r,.21).scale(1,1,.67),j%2?steel:0x25354b,0,.21+.2*j);
-      add(tube(r,r,.021).scale(1,1,.67),jade,0,.12+.2*j);
-    }
-    add(tube(.425,.43,.23).scale(1,1,.83),cord,0,.04);
-    add(box(.19,.19,.1).rotateZ(.78),pearl,0,.04,.34);
-    for(const sign of [-1,1]) {
-      add(box(.145,1.04,.11).rotateX(.14).rotateZ(-sign*.5),ink,sign*.2,.79,.33);
-      add(box(.028,1.04,.12).rotateX(.14).rotateZ(-sign*.5),jade,sign*.28,.79,.33);
-      for(let j=0;j<3;j++) add(box(.39,.165,.66).rotateZ(-sign*.29),j===1?steel:ink,sign*(.65+.085*j),1.28-.135*j);
-    }
-    add(tube(.41,.59,.34).rotateZ(.1),0x711f3d,0,1.35);
-    add(tube(.43,.48,.12).rotateZ(-.14),cord,0,1.46);
+    add(ball(.71,.85,.48),ink,0,.75);
+    add(tube(.48,.7,.86).scale(1,1,.82),ink,0,-.29);
+    add(ball(.83,.42,.55),ink,0,1.19,-.07);
+    add(tube(.46,.65,.35).rotateZ(.12),0x202130,0,1.37,.09);
 
     // The sheath and the resting hand use the same hip-local anchor.
     const q=new T.Quaternion().setFromUnitVectors(V(0,1,0),sheathAxis);
     const fit=(g,c,d)=>add(g.translate(0,d,0).applyQuaternion(q),c,mouth.x,mouth.y,mouth.z);
     fit(tube(.076,.124,4),ink,2);
     fit(tube(.13,.135,.12),0xcfad6d,.06);
-    fit(tube(.127,.129,.24),cord,.42);
+    fit(tube(.127,.129,.24),braid,.42);
     fit(tube(.085,.09,.15),steel,3.96);
   });
   const head=part(torso,add=>{
-    add(ball(.38,.49,.37),ink);
-    add(tube(.4,.35,.28),ink,0,-.44);
-    add(tube(.41,.44,.15),0x8f192d,0,-.49);
-
-    // Lacquered ribs, a bound lip and a nearly black underside.
+    add(ball(.44,.51,.42),0x010106);
+    add(tube(.4,.185,.42),0x030308,0,-.26);
+    // A stepped, bound lip, radial reeds and charcoal lacquer.
     const lathe=(profile,color)=>add(new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),32),color);
-    lathe([[0,1.01],[.16,.99],[.57,.73],[1.55,.18],[1.74,.11]],0x241c29);
-    lathe([[1.74,.11],[1.76,.055],[1.69,.04]],0x88694a);
-    lathe([[1.69,.04],[.34,.46]],0x050410);
-    lathe([[.29,.918],[.42,.837]],0x841f32);
-    add(tube(.11,.19,.105),steel,0,1.015);
-    for(let i=0;i<16;i++)
-      add(box(.021,.024,1.6).rotateX(.525).translate(0,.54,.93).rotateY(i*Math.PI/8),0x463339);
+    lathe([[0,.87],[.17,.84],[.49,.58],[1.09,.23],[1.2,.18]],0x242431);
+    lathe([[1.2,.18],[1.21,.14],[1.16,.12]],0x554846);
+    lathe([[1.16,.12],[.31,.52]],0x04040b);
+    lathe([[.32,.727],[.36,.695]],0x453b3b);
+    for(let j=0;j<4;j++) {
+      const x=.58+.15*j, y=.584-(x-.49)*.583;
+      lathe([[x,y],[x+.013,y-.007]],j%2?0x161621:0x39343a);
+    }
+    for(let i=0;i<26;i++) {
+      const a=i*Math.PI/13;
+      const reed=box(.013,.018,1.18+.05*Math.sin(i*37));
+      add(reed.rotateX(.547).translate(0,.49,.677).rotateY(a),i%3?0x37333b:0x161621);
+    }
   },lacquer);
-  head.position.y=1.86;
-  const tassels=[-1,1].map(sign=>{
-    const knot=part(head,add=>{
-      add(tube(.021,.023,.54,5),cord,0,-.26);
-      add(tube(.053,.094,.38,6),0xd32339,0,-.74);
-      add(tube(.067,.054,.105,6),0xe5c38a,0,-.51);
-    });
-    knot.position.set(sign*1.69,.08,.34);
-    return knot;
-  });
-  const face=new T.PlaneGeometry(.78,.65,10,4), fp=face.attributes.position;
+  head.position.set(0,1.83,.43);
+  const face=new T.PlaneGeometry(.83,.62,12,5), fp=face.attributes.position;
   for(let i=0;i<fp.count;i++){
     const x=fp.getX(i), y=fp.getY(i);
-    fp.setXYZ(i,x*(.85+y*.69),y-.09+Math.abs(x)*.31,.48-x*x*1.65-Math.abs(y)*.19);
+    fp.setXYZ(i,x*(.94+y*.47),y-.15+.76*x*x*Math.max(0,-y*3),.475-x*x*1.18+y*.12);
   }
   face.computeVertexNormals();
-  const target=new T.Mesh(face,porcelain); head.add(target);
+  const target=new T.Mesh(face,grin); head.add(target);
+  const glow=new T.SpriteMaterial({map:shadowMap,color:0xff0016,depthWrite:false,blending:T.AdditiveBlending});
+  const eyes=[-1,1].map(sign=>{
+    const eye=new T.Mesh(ball(.128,.055,.038),ember);
+    eye.position.set(sign*.197,.035,.453);
+    eye.rotation.set(0,sign*.42,sign*.33);
+    const halo=new T.Sprite(glow);
+    halo.position.copy(eye.position); halo.position.z+=.046;
+    head.add(eye,halo);
+    return halo;
+  });
   const wrist=new T.Group();
   body.add(wrist);
   const blade=part(wrist,add=>{
     add(tube(.067,.073,1.05),ink,0,-.22);
-    for(let j=0;j<7;j++) add(tube(.078,.078,.038).rotateZ(.16),jade,0,-.66+j*.12);
-    add(tube(.25,.25,.07),0xbca465,0,.2);
+    for(let j=0;j<7;j++) add(wrap(.078,.078,.038).rotateZ(.16),braid,0,-.66+j*.12);
+    add(tube(.25,.25,.07),0x826344,0,.2);
     add(ball(.2,.2,.2),ink);
   });
   const steelwork=new T.Group();
   blade.add(steelwork);
   steelwork.position.y=.22;
-  part(steelwork,add=>add(bladeStrip(-.118,.04),steel));
+  part(steelwork,add=>add(bladeStrip(-.149,.08),steel));
   part(steelwork,add=>{
-    add(bladeStrip(.04,.153,.047),pearl);
-    add(bladeStrip(.04,.153,-.047),pearl);
+    add(bladeStrip(.08,.139,.047),pearl);
+    add(bladeStrip(.08,.139,-.047),pearl);
   },edge);
 
-  // Each leg solves from hip to ankle. Batch the sabatons with the
-  // boot so the moving tassels can use the former toe joints' draw calls.
-  const shadowMap=glowTex(), up=V(0,1,0), axis=V(), knee=V(), hip=V(), ankle=V(), elbow=V(), shoulder=V(), palm=V();
+  // Solve in rig space. Shadows, ground tells and trails use world units.
+  const up=V(0,1,0), axis=V(), knee=V(), hip=V(), ankle=V(), elbow=V(), shoulder=V(), palm=V();
   function span(m,a,b) {
     axis.subVectors(b,a);
     m.position.copy(a); m.scale.y=axis.length();
     m.quaternion.setFromUnitVectors(up,axis.normalize());
   }
   const limbs=[-1,1].map(sign=>{
-    const thigh=part(body,add=>add(tube(.19,.29,1.12),ink,0,.49));
+    const thigh=part(body,add=>{
+      add(tube(.167,.259,1.12),ink,0,.49);
+      add(wrap(.18,.208,.14).rotateZ(.12),0x212332,0,.84);
+    });
     const shin=part(body,add=>{
-      add(tube(.134,.202,1.06),ink,0,.5);
-      add(tube(.142,.218,.78,6).scale(1,1,.8),steel,0,.48,-.055);
-      add(tube(.214,.22,.048),jade,0,.13,-.025);
-      add(ball(.215,.19,.206),0x24334e,0,0,-.05);
-      add(box(.035,.68,.052).rotateX(.08),jade,0,.49,-.2);
+      add(tube(.105,.164,1.12),ink,0,.5);
+      add(ball(.174,.154,.17),ink);
+      for(let j=0;j<5;j++) {
+        const r=.164-j*.011;
+        add(wrap(r,r+.012,.124).rotateZ(j%2?.17:-.13),j%2?0x232433:0x343241,0,.19+j*.151);
+      }
     });
     const foot=part(body,add=>{
-      add(tube(.17,.185,.09).scale(1,1,2.26),ink,0,.045,.18);
-      add(tube(.15,.17,.24).scale(1,1,1.34),ink,0,.211,.02);
-      add(tube(.17,.17,.068),steel,0,.34);
-      for(let j=0;j<3;j++)
-        add(tube(.128,.185,.117,6).scale(1,1,1.14).rotateX(.27),
-          j===1?0x536a78:steel,0,.214-.043*j,.148+.132*j);
+      add(tube(.122,.148,.31),ink,0,.213);
+      add(ball(.152,.121,.294),ink,0,.126,.126);
+      add(tube(.156,.145,.055).scale(1,1,1.93),0x25222b,0,.036,.126);
+      add(wrap(.14,.15,.062).rotateZ(.11),0x403c44,0,.255);
     });
-    const shade = new T.Mesh(new T.PlaneGeometry(1.8,2.4),new T.MeshBasicMaterial({color:0x01030c,map:shadowMap,transparent:true,depthWrite:false}));
+    const shade = new T.Mesh(new T.PlaneGeometry(1.18,1.58),new T.MeshBasicMaterial({color:0x01030c,map:shadowMap,transparent:true,depthWrite:false}));
     shade.rotation.x=-Math.PI/2; root.add(shade);
     const sleeve=part(body,add=>add(tube(.186,.245,1.13),ink,0,.5));
     const bracer=part(body,add=>{
-      add(tube(.135,.206,1.1),steel,0,.49);
-      add(tube(.204,.21,.08),jade,0,.74);
+      add(tube(.135,.206,1.1),ink,0,.49);
+      for(let j=0;j<4;j++) add(wrap(.19-j*.014,.205-j*.014,.085).rotateZ(.12),0x393544,0,.27+j*.168);
       add(ball(.18,.21,.18),ink,0,1);
     });
     return {sign,thigh,shin,foot,shade,sleeve,bracer};
   });
 
   const cloak=part(torso,add=>{
-    // Join four-sided rings and cap both ends. Even an edge-on fold
-    // has thickness, and all the folds share one opaque draw.
-    function strip(color,point) {
+    // Three staggered skirts of overlapping, closed rush bundles. Each
+    // section has a raised spine and an inset back, even at the sides.
+    const tones=[0x161822,0x22232f,0x1a1c2a,0x262735,0x10121d];
+    for(let tier=0;tier<3;tier++) for(let i=0;i<22;i++) {
+      const seed=i+23*tier, a=(i+.34*tier)*Math.PI/11;
+      const front=Math.max(0,Math.cos(a)), jitter=Math.sin(seed*13.23);
+      const length=2.74-.7*tier-.62*front+.34*jitter+.13*Math.cos(seed*2);
       const pos=[], indices=[0,1,2,0,2,3];
-      for(let j=0;j<=6;j++){
-        for(let k=0;k<4;k++){
-          pos.push(...point(j/6,k===1||k===2?1:-1,k<2?0:1));
+      for(let j=0;j<4;j++) {
+        const f=j/4, fall=length*f, slope=1-Math.exp(-3*fall);
+        const taper=ease((f-.55)/.45), w=.215*(1-.97*taper);
+        for(let k=0;k<4;k++) {
+          const theta=a+(k===0?-w:k===2?w:0)+.19*f*f*jitter+.12*taper*Math.sin(seed*4);
+          const r=.09*tier+.05*Math.sin(seed*7+f*4)+(k===1?.087:k===3?-.145:0)*(1-.94*taper)+.15*taper;
+          const x=.36+.62*slope+.049*fall+r;
+          const z=.32+.19*slope+.064*fall*fall+r;
+          pos.push(x*Math.sin(theta),1.44+.056*tier-fall-.09*Math.abs(Math.sin(theta)),
+            z*Math.cos(theta)-.05-.012*fall*fall+.12*front*fall);
           if(j) {
             const l=(j-1)*4+k, n=(j-1)*4+(k+1)%4;
             indices.push(l,l+4,n,n,l+4,n+4);
           }
         }
       }
-      indices.push(24,26,25,24,27,26);
+      // Close the last section into a single torn tip.
+      const tip=a+.19*jitter+.12*Math.sin(seed*4);
+      pos.push((1.16+.05*length+.09*tier)*Math.sin(tip),1.37+.056*tier-length,
+        (.64+.064*length*length+.09*tier)*Math.cos(tip)-.05-.012*length*length+.12*front*length);
+      for(let k=0;k<4;k++) indices.push(12+k,16,12+(k+1)%4);
       const g=new T.BufferGeometry();
       g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
       g.setIndex(indices);
-      add(g,color);
-    }
-    // Overlap through the upper folds, separate into uneven torn points.
-    for(let i=0;i<17;i++){
-      const a=(i-8)*.158, h=2.69+.4*Math.cos(i*7.9)+.21*Math.sin(i*3.4);
-      strip([0x0d1020,0x17182c,0x101226][i%3],(f,side,back)=>{
-        const w=.152*(1-.86*ease((f-.72)/.28));
-        const flare=f*(1.55-.55*f);
-        const angle=a+side*w+f*.05*Math.sin(i);
-        const r=.065*Math.sin(i*2.4+f*3)+back*.12;
-        return [(.65+flare+r)*Math.sin(angle),1.36-h*f,
-          -(.42+1.12*f*f+r)*Math.cos(angle)-.22*flare];
-      });
-    }
-    for(const sign of [-1,1]) {
-      strip(0x352037,(f,side,back)=>[
-        sign*(.25+1.65*f+.22*Math.sin(f*5)+back*.084),
-        1.35-.62*f+.24*Math.sin(f*7+sign)*f+side*(.14-.105*f),
-        -.27-2.35*f]);
+      add(g,tones[seed%tones.length]);
     }
   },lacquer);
   const tell=new T.Sprite(new T.SpriteMaterial({map:starMap,transparent:true,depthWrite:false,depthTest:false}));
@@ -265,8 +265,8 @@ export function makeBlade(starMap, fx) {
   let gait=0, dip=0, recoil=0, walked=0, lateral=0, lastSwing, lastTime;
   function reset() {
     gait=dip=recoil=walked=lateral=0; lastSwing=null;
-    dir.set(Math.sin(-1.32),-.39,Math.cos(-1.32)).normalize();
-    blade.position.set(-.92,2.74,.53);
+    dir.set(Math.sin(restAngle),restPitch,Math.cos(restAngle)).normalize();
+    blade.position.set(-1.14,2.12,.32);
     steelwork.visible=true;
     steelwork.scale.setScalar(1);
     wrist.position.setScalar(0);
@@ -285,7 +285,7 @@ export function makeBlade(starMap, fx) {
       geo.attributes.color.array.set(crimson ? blood : ocean);
       geo.attributes.color.needsUpdate=true;
       light.color.set(crimson ? 0xff5970 : 0xaffff8);
-      edge.emissive.set(crimson ? 0xffa6b5 : 0x91dfdb);
+      edge.emissive.set(crimson ? 0x9e5260 : 0x386671);
     }
     body.visible=!c?.hidden;
     // Hold the coil until four frames before contact. The edge crosses
@@ -311,7 +311,7 @@ export function makeBlade(starMap, fx) {
     const twist=hand*((.78+.78*follow)*slash-wind*1.17)*(overhead?.39:stab?.61:1);
     const sink=wind*(iai?.79:stab||sweepLow||rising?.58:draw?.42:.24);
     const commit=slash*(rising ? .58-.35*follow : overhead ? .59+.24*follow : .59);
-    const rise=2.46+.036*Math.sin(t*2.2)-.8*dip-.72*crouch
+    const rise=2.42+.047*Math.sin(t*2.2)-.8*dip-.72*crouch
       -sink-commit-.12*drive-.043*walked*Math.cos(2*gait);
     root.position.set(b.x,0,b.z); root.rotation.y=b.yaw;
     body.position.y=b.y;
@@ -320,16 +320,16 @@ export function makeBlade(starMap, fx) {
     // Load over the trailing heel, drive the belt forward, then drop
     // the sword shoulder as the edge passes through the target.
     torso.position.set(.19*wind-.24*slash,rise,.63*slash+.14*drive-.31*wind-.14*recoil);
-    torso.rotation.set(.07+dip*.66+.36*crouch+commit*.69+.15*drive+sink*.4-recoil*.18,
-      .23*coil+twist-.11*recoil,.16*twist+.25*commit-.065*lateral);
-    head.rotation.set(.035+.23*bow-dip*.24+.13*wind,-torso.rotation.y*.72,.034*Math.sin(t*2)-.09*twist);
-    for(let i=0;i<tassels.length;i++) {
-      const sway=Math.sin(t*3.6+i*1.4);
-      tassels[i].rotation.set(-head.rotation.x+.09*sway+.09*walked+.38*air,
-        0,-head.rotation.z+.065*Math.cos(t*4+i)+.09*(2*i-1)-.1*lateral-.16*twist);
-    }
-    cloak.rotation.set(.07+.08*walked+.04*Math.sin(t*2.5)+.67*air+.24*slash,
-      -.24*twist+.1*lateral,.06*lateral);
+    const lean=.36+.032*Math.sin(t*2.2)+.08*walked;
+    torso.rotation.set(lean+dip*.49+.27*crouch+commit*.45+.09*drive+sink*.28-recoil*.12,
+      .48*coil+twist-.11*recoil,.16*twist+.25*commit-.065*lateral-.135*coil);
+    // Counter-rotate in body space so winding either shoulder back
+    // cannot tip the brim across the eyes during a tell.
+    head.rotation.set(.108+.13*bow+.35*dip+.22*slash,
+      .15*torso.rotation.y,.03*Math.sin(t*2)-.07*twist-.04*coil);
+    head.quaternion.premultiply(inverse.copy(torso.quaternion).invert());
+    cloak.rotation.set(-.15+.1*walked+.052*Math.sin(t*2.5)+.59*air+.24*slash,
+      -.24*twist+.1*lateral+.052*Math.sin(t*2),.06*lateral);
     cloak.position.copy(collar).sub(v.copy(collar).applyQuaternion(cloak.quaternion));
     // Hitstop reduces dt on the contact frame. Sample the authored strike
     // directly so steel is already on target when the freeze begins.
@@ -340,6 +340,7 @@ export function makeBlade(starMap, fx) {
       +slash*(iai?.14:rising?.99*follow:sweepLow?-.12:.42-.55*follow), .53+1.17*slash);
     if(stab) goal.set(-.47,rise+.49,.24+2.02*drive);
     if(overhead) goal.set(-.22,rise+.58+1.62*wind-.51*follow*slash,.46+1.27*slash);
+    goal.lerp(v.set(-1.14,rise-.26+.045*Math.sin(t*2.2),.32),coil);
     if(embed) goal.set(-.61,2.18,.97);
     goal.lerp(v.set(-.79,2.84,1.19),block);
     blade.position.lerp(goal,speed);
@@ -349,9 +350,9 @@ export function makeBlade(starMap, fx) {
       goal.set(-.16*side,Math.sin(pitch),Math.cos(pitch));
     } else if(stab) goal.set(.09,-.12,1);
     else {
-      const rest=hand>0 && left<0 ? 2*Math.PI-1.32 : -1.32;
+      const rest=hand>0 && left<0 ? 2*Math.PI+restAngle : restAngle;
       const angle=rest*coil+(draw||reverse?2.58:2.05)*sweep;
-      goal.set(Math.sin(angle),-.39*coil+plane*(1-coil),Math.cos(angle));
+      goal.set(Math.sin(angle),restPitch*coil+plane*(1-coil),Math.cos(angle));
     }
     goal.normalize().lerp(v.set(.81,.56,.16),block);
     dir.lerp(goal.normalize(),speed).normalize();
@@ -371,13 +372,18 @@ export function makeBlade(starMap, fx) {
       axis.copy(sheathAxis).applyQuaternion(torso.quaternion);
       v.copy(mouth).applyQuaternion(torso.quaternion).add(torso.position)
         .addScaledVector(axis,-.22-1.19*pull);
-      blade.position.set(-.92,rise+.28,.53).lerp(v,1-cut);
-      const angle=lerp(Math.atan2(axis.x,axis.z),-1.32,cut);
-      const pitch=lerp(Math.asin(axis.y),Math.atan(-.39),cut)+.43*Math.sin(cut*Math.PI);
+      blade.position.set(-1.14,rise-.26,.32).lerp(v,1-cut);
+      // Always draw across the front, even if the canted sheath
+      // points just past -pi while the shoulders breathe.
+      const start=Math.atan2(axis.x,axis.z);
+      const angle=lerp(start<0 ? start+Math.PI*2 : start,restAngle,cut);
+      const pitch=lerp(Math.asin(axis.y),Math.atan(restPitch),cut)+.43*Math.sin(cut*Math.PI);
       dir.set(Math.sin(angle),Math.tan(pitch),Math.cos(angle)).normalize();
       steelwork.visible=pull>0;
       steelwork.scale.set(1,.303*pull+.697*cut,.303*pull+.697*cut);
     }
+    // Preserve odachi reach independently of the smaller human-scale rig.
+    steelwork.scale.y*=1.34;
     // Add the impulse after smoothing so hitstop shows it immediately.
     wrist.position.set(-.09*recoil,.17*recoil,-.28*recoil);
     blade.quaternion.setFromUnitVectors(up,v.copy(dir).addScaledVector(up,.31*recoil).normalize());
@@ -390,7 +396,7 @@ export function makeBlade(starMap, fx) {
       if(fresh || lastTime!==c.t) {
         for(let i=history.length-1;i>0;i--) history[i].copy(history[i-1]);
         v.set(0,.22+3.88*steelwork.scale.y,.46*steelwork.scale.z).applyQuaternion(blade.quaternion).add(blade.position).add(wrist.position);
-        v.applyQuaternion(body.quaternion).add(body.position).applyQuaternion(root.quaternion).add(root.position);
+        v.multiplyScalar(stature).applyQuaternion(body.quaternion).add(body.position).applyQuaternion(root.quaternion).add(root.position);
         history[0].copy(v);
         if(fresh) for(const point of history) point.copy(v);
         lastTime=c.t; lastSwing=c;
@@ -403,29 +409,29 @@ export function makeBlade(starMap, fx) {
           const i=(layer*(segments+1)+j)*2+edge;
           if(stab) {
             const width=(edge-.5)*taper*(layer===0?.92:.135);
-            const z=6.15-u*(4.9+c.distance);
-            path.setXYZ(i,-.47+.09*(z-2)+width,2.19-.12*(z-2)+(layer-1)*.22*taper,z);
+            const z=5.35-u*(4.1+c.distance);
+            path.setXYZ(i,-.31+.09*(z-1.5)+width,1.44-.12*(z-1.5)+(layer-1)*.22*taper,z);
           } else {
             const r=1-(layer===0?.53*edge:layer===1?.059*edge:.21+.03*edge)*taper;
-            path.setXYZ(i,v.x*r,Math.max(.07,v.y+(2.3+b.y-v.y)*(1-r)),v.z*r);
+            path.setXYZ(i,v.x*r,Math.max(.07,v.y+(1.5+b.y-v.y)*(1-r)),v.z*r);
           }
         }
       }
       path.needsUpdate=true;
-      trail.material.opacity=(fx.reduced?.49:1)*ease((left+.27)/.19)*(stab||iai ? snapK : leap ? .83 : 1);
+      trail.material.opacity=(fx.reduced?.42:.8)*ease((left+.27)/.19)*(stab||iai ? snapK : leap ? .83 : 1);
     }
     for(const {sign,thigh,shin,foot,shade,sleeve,bracer} of limbs) {
       const step=sign*Math.sin(gait)*walked, lift=Math.max(0,sign*Math.cos(gait))*walked;
-      const z=-sign*(.3+.39*wind+.69*slash+.16*drive)+step*.52;
+      const z=-sign*(.47+.32*wind+.69*slash+.16*drive)+step*.52;
       const y=.16*lift+b.y*(sign===1?.19:.06)+air*(sign<0?.46:.05);
-      foot.position.set(sign*(.32+dip*.12+.14*slash)+step*lateral*.31,y,z);
+      foot.position.set(sign*(.41+dip*.12+.14*slash)+step*lateral*.31,y,z);
       if(walk && sign*Math.cos(oldGait)>0 && sign*Math.cos(gait)<=0 && !b.y && s.running) {
-        v.copy(foot.position).applyQuaternion(root.quaternion).add(root.position);
+        v.copy(foot.position).multiplyScalar(stature).applyQuaternion(root.quaternion).add(root.position);
         v.y=.046;
         fx.shock(v,.85,0x71b5bd,.32,null,.65);
       }
       foot.rotation.set(lift*.15,sign*(.07+.19*wind+.23*slash),0);
-      shade.position.set(foot.position.x+.16*Math.sin(foot.rotation.y),.021,z+.13);
+      shade.position.set(stature*foot.position.x+.09*Math.sin(foot.rotation.y),.021,stature*(z+.13));
       shade.rotation.z=foot.rotation.y;
       shade.visible=body.visible;
       shade.material.opacity=(1-clamp(mat.userData.u.uDis.value*2))/(1+5*y+b.y*2);
@@ -458,7 +464,18 @@ export function makeBlade(starMap, fx) {
     if(wave.visible) wave.position.set(0,1.16,c.travel-3.23);
     const release=introTime===null ? -1 : introTime-.43;
     const glimmer=release>=0 && release<.16;
-    aura.visible=tell.visible=!!active || glimmer;
+    const warning=!c && b.pressure && b.state==='idle' && b.warningUntil>s.time;
+    const flare=Math.max(crimson?.73:0,warning?1:0,active?.58+.42*clamp(1-Math.abs(left-.23)*7):0);
+    edge.emissiveIntensity=active || introTime!==null ? 1.8 : .52;
+    ember.emissiveIntensity=1.8+flare*4;
+    glow.opacity=(.62+flare*.38)*(1-clamp(mat.userData.u.uDis.value*3));
+    for(const halo of eyes) halo.scale.setScalar(.53+.46*flare);
+    aura.visible=tell.visible=!!(active || glimmer || warning);
+    if(warning) {
+      tell.material.color.set(0xffd799); aura.material.color.set(0xff491c);
+      tell.scale.setScalar(.96*(b.warningUntil-s.time)/.25);
+      aura.scale.setScalar(tell.scale.x*1.45);
+    }
     if(glimmer) {
       tell.material.color.set(0xe5ffff); aura.material.color.set(0x7ddcea);
       tell.scale.setScalar(1.6*(1-release/.16)); aura.scale.setScalar(tell.scale.x*1.3);
@@ -470,7 +487,7 @@ export function makeBlade(starMap, fx) {
       aura.material.color.copy(tell.material.color);
       aura.scale.setScalar(1.6+glint*2.1);
     }
-    for(const m of mats) m.userData.u.uFlash.value.setRGB(flash,flash,flash+(low?.18:0));
+    for(const m of mats) if(m!==grin && m!==ember) m.userData.u.uFlash.value.setRGB(flash,flash,flash+(low?.18:0));
   }
   return {root,torso,target,tell,mats,reset,update,react(k){recoil=Math.min(1.5,recoil+k);}};
 }

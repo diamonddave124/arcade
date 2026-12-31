@@ -35,10 +35,41 @@ export const bladeReach = {
   thrust: thrustDistance + pointRange
 };
 const strings = [
-  ['cut cut', 'thrust', 'draw', 'rise low', 'cut cleave', 'low rise thrust'],
+  ['cut cut', 'thrust', 'draw', 'rise low', 'cut cleave', 'low rise thrust', 'feint cut'],
   ['step cut', 'ink thrust', 'rise cut cleave', 'low rise', 'cut draw', 'feint low', 'iai rise'],
   ['cut cut cut plunge', 'ink step cut', 'step cut plunge', 'cut low rise cleave', 'rise draw thrust', 'low cleave', 'iai low rise', 'vault cut']
 ];
+
+// Practice replays the same queue as combat and scores the whole string.
+export const bladeStrings = strings.flat().filter(key => key.includes(' '));
+export function stringName(key, format = name => name) {
+  return key.split(' ').map(id => {
+    const name = id==='plunge' ? bladeMoves[id].name : id[0].toUpperCase()+id.slice(1);
+    return format(name, bladeMoves[id].parry);
+  }).join(' › ');
+}
+
+// Keep this independent of the Eye's body radius, which also controls
+// the hunter's bonus reach while the boss is down.
+export const duelGap = 2.68;
+export function separateDuel(s, wall) {
+  const {b,p} = s, c = b.act;
+  if (b.air || b.state==='dead' || p.state==='rift' || p.state==='star' ||
+      (c?.id==='iai' && c.stage===1)) return;
+  const gap = Math.max(duelGap,s.rad), d = s.dist();
+  if (d>=gap) return;
+  const dx=d ? (p.x-b.x)/d : Math.sin(b.yaw);
+  const dz=d ? (p.z-b.z)/d : Math.cos(b.yaw);
+  p.x=b.x+dx*gap; p.z=b.z+dz*gap;
+  // Against the rim, transfer the blocked translation to the swordsman.
+  const r=Math.hypot(p.x,p.z);
+  if (r>wall) {
+    p.x*=wall/r; p.z*=wall/r;
+    b.x=p.x-dx*gap; b.z=p.z-dz*gap;
+    contain(b);
+    if (b.headDown) { b.headX=b.x; b.headZ=b.z; }
+  }
+}
 
 function pick(s) {
   const b = s.b, pool = strings[b.phase], band = s.distanceBand();
@@ -49,7 +80,7 @@ function pick(s) {
       s.emit('drill', { streak: s.pr.streak });
     }
     s.pr.hit = false;
-    b.queue = [s.practice.id];
+    b.queue = s.practice.string ? s.practice.string.split(' ') : [s.practice.id];
   } else if (band === 'far') {
     const choices = ['step','mist','vault','ink'].filter(id => id !== b.lastFar);
     b.lastFar = choices[Math.min(choices.length-1, Math.floor(s.rng()*choices.length))];
@@ -75,6 +106,9 @@ function start(s, counter = false) {
   b.pressure = 0;
   b.sw = -(b.sw || -1);
   b.act = { id, t: 0, tell, stage: 0, counter, side: b.sw, last: !b.queue.length };
+  // The opening pair stays familiar. Enter Rising Slash from the flank
+  // in the Stance's rise/low pair, using the same lock and damage window.
+  b.act.flank = !b.phase && id==='rise' && b.queue[0]==='low';
   // Retreat during the early tell only. The usual line lock and parry
   // clocks still apply and a hop grants no invulnerability.
   if (!s.practice && ['step','ink','thrust'].includes(id) && s.dist()<4.6 &&
@@ -98,13 +132,13 @@ function expose(s, c, duration) {
 // fewer hits per opening, but carry more force on Heavy and ripostes.
 const counters = {
   blades: { posture: { warden: 0, breaker: 0, weaver: 0 }, damage: 1 },
-  sword: { posture: { warden: 60, breaker: 22, weaver: 50 }, damage: 1.65 },
+  sword: { posture: { warden: 60, breaker: 22, weaver: 54 }, damage: 1.65 },
   hammer: { posture: { warden: 72, breaker: 46, weaver: 54 }, damage: 2.25 }
 };
 const counter = s => counters[s.stats.weapon] ?? counters.sword;
 // Breaker already has Shatter and the full Heavy link set. Compensate
 // for fewer Heavy follow-ups in the other two hammer kits in this duel.
-export const hammerHeavy = { warden: 1.6, breaker: 1, weaver: 1.2 };
+export const hammerHeavy = { warden: 1.44, breaker: .95, weaver: 1.2 };
 // Weaver's hammer lacks a Heavy finisher. Reward a committed hit with
 // more posture damage instead of raising direct damage or echo strength.
 export function heavyPosture(s, punish, rip) {
@@ -119,7 +153,7 @@ export function duelMultiplier(s, punish, rip) {
   // Fast blades can trade many more hits during a windup. Keep
   // exposed hits and ripostes at full value and soften only the windup.
   if (s.b.act?.stage < 2) {
-    if (s.stats.weapon === 'blades' && s.aspect !== 'weaver') return .66;
+    if (s.stats.weapon === 'blades' && s.aspect !== 'weaver') return .60;
     return .72;
   }
   return 1;
@@ -177,7 +211,10 @@ export function deflect(s, move, link, protectedHit = false) {
   b.pressure = time - b.lastContact < .82 ? b.pressure + 1 : 1;
   b.lastContact = time;
   const threshold = s.stats.weapon === 'blades' ? 4 : s.stats.weapon === 'hammer' ? 2 : 3;
-  if (b.pressure === threshold-1) s.emit('guardSpark');
+  if (b.pressure === threshold-1) {
+    b.warningUntil = time + .25;
+    s.emit('guardSpark');
+  }
   if (b.pressure < threshold) return false;
 
   b.deflectUntil = time + 6;
@@ -247,6 +284,17 @@ export function stepDuel(s, dt) {
   contain(s.b);
 }
 
+function vanish(s,c) {
+  c.hidden=true;
+  c.from={x:s.b.x,z:s.b.z};
+  s.emit('mist');
+}
+function emerge(s,c) {
+  c.hidden=false;
+  c.emerged=true;
+  s.emit('mist',{from:c.from});
+}
+
 function advanceBlade(s, dt) {
   const { b, p } = s, c = b.act;
   if (!c) {
@@ -266,7 +314,7 @@ function advanceBlade(s, dt) {
   const vault = c.id === 'vault', jump = c.id === 'plunge' || vault;
   if (c.stage < 2) {
     if (c.id === 'mist' && !c.emerged) {
-      if (!c.hidden && c.t >= .1) { c.hidden = true; s.emit('mist'); }
+      if (!c.hidden && c.t >= .17) vanish(s,c);
       if (c.t >= .31) {
         // Reappear on the near flank, with at least .63s left to react.
         const angle = s.toBoss() + c.side*.93;
@@ -274,11 +322,10 @@ function advanceBlade(s, dt) {
         b.z = p.z + 3.65*Math.cos(angle);
         contain(b);
         b.yaw = s.toBoss()+Math.PI;
-        c.hidden = false; c.emerged = true;
-        s.emit('mist');
+        emerge(s,c);
       }
     }
-    if (feint && c.t <= .24) {
+    if ((feint || c.flank) && c.t <= .24) {
       const step = c.side * Math.sin(Math.PI*c.t/.24)*dt*12;
       b.x += Math.cos(b.yaw)*step; b.z -= Math.sin(b.yaw)*step;
       if (!c.skid) { s.emit('skid'); c.skid = true; }
@@ -301,9 +348,9 @@ function advanceBlade(s, dt) {
       }
       c.dx = Math.sin(b.yaw); c.dz = Math.cos(b.yaw);
       c.x = b.x; c.z = b.z;
-      c.distance = Math.max(0, Math.min(dash ? 14 : thrustDistance, s.dist() - 2.25));
-      if (iai) c.distance = Math.min(14,s.dist()+2.3);
-      if (!lunge) c.distance = Math.max(0, Math.min(snapDistance, s.dist()-2.1));
+      c.distance = Math.max(0, Math.min(dash ? 14 : thrustDistance, s.dist() - duelGap));
+      if (iai) c.distance = Math.min(14,s.dist()+duelGap);
+      if (!lunge) c.distance = Math.max(0, Math.min(snapDistance, s.dist()-duelGap));
       c.locked = left <= (dash ? .48 : jump ? .36 : .29);
     }
     if (jump && left < c.tell * .78) {
@@ -315,7 +362,7 @@ function advanceBlade(s, dt) {
       b.air = true;
       b.y = (vault ? 1.86 : 4.2) * Math.sin(Math.PI * Math.max(0, left) / (c.tell * .78));
       const k = Math.min(1, dt * 8);
-      b.x += (c.zone.x - c.dx * 1.6 - b.x) * k; b.z += (c.zone.z - c.dz * 1.6 - b.z) * k;
+      b.x += (c.zone.x - c.dx * duelGap - b.x) * k; b.z += (c.zone.z - c.dz * duelGap - b.z) * k;
     }
     if (!c.stage && left <= .3) {
       c.stage = 1;
@@ -324,19 +371,21 @@ function advanceBlade(s, dt) {
     if (!jump && c.id !== 'ink' && left < .16) {
       // Long dashes start with a sliding step so even the longest approach
       // remains trackable before the four-frame snap.
+      if (dash && !c.hidden && !c.emerged && left<=.11) vanish(s,c);
       const slide = Math.max(0,c.distance-2.1);
       const d = slide*Math.min(1,1-left/.16) + (c.distance-slide)*snap(left);
       b.x = c.x + c.dx * d; b.z = c.z + c.dz * d;
     }
     if (left > 0) return;
     contain(b);
+    if (c.hidden) emerge(s,c);
     c.stage = 2;
     c.end = c.t + (c.last ? .68 * s.tempo : .29);
     s.emit('steel', { id: c.id });
     if (jump) {
       // Land just behind the point. Leave room for body collision even
       // when the hunter stands perfectly still in the centre of the tell.
-      b.x = c.zone.x - c.dx * 1.6; b.z = c.zone.z - c.dz * 1.6; b.y = 0; b.air = false;
+      b.x = c.zone.x - c.dx * duelGap; b.z = c.zone.z - c.dz * duelGap; b.y = 0; b.air = false;
       contain(b);
       if (Math.hypot(p.x-c.zone.x, p.z-c.zone.z) < c.zone.r) strike(s, c);
       if (vault) c.done = true;

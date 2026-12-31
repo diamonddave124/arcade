@@ -1,7 +1,7 @@
 // Run from games/hollow-eye. Same player, seeds, skill bands and stats as base.mjs.
 import assert from 'node:assert/strict';
-import { BOSS, WEAPONS } from '../src/data.js';
-import { BLADE, bladeMoves, bossOf } from '../src/duel.js';
+import { ARENA, BOSS, WEAPONS } from '../src/data.js';
+import { BLADE, bladeMoves, bladeStrings, duelGap, bossOf } from '../src/duel.js';
 import { ASPECTS } from '../src/aspects.js';
 import { Sim } from '../src/sim.js';
 import { migrateRecords, recordClear } from '../src/mastery.js';
@@ -76,6 +76,9 @@ for (const weapon of weapons) for (const defense of ['guard','dodge']) {
   const c = sim.b.act;
   assert.ok(c?.counter && c.last && sim.hitstop>0,weapon);
   assert.equal(events.filter(([e])=>e==='deflect').length,1);
+  assert.equal(events.filter(([e])=>e==='guardSpark').length,1);
+  const warning=events.findIndex(([e])=>e==='guardSpark');
+  assert.equal(events.slice(warning).filter(([e])=>e==='hit').length,1);
   assert.equal(events.filter(([e])=>e==='hit').length,weapon==='hammer'?1:weapon==='blades'?3:2);
   assert.ok(events.find(([e,d])=>e==='tell' && d.parry && d.dur>=.56));
   assert.equal(sim.s.links||0,0);
@@ -231,7 +234,8 @@ for (const id of ['step','ink','thrust']) {
   const locked=sim.b.yaw;
   advance(()=>sim.b.act.stage===2);
   assert.equal(sim.b.yaw,locked);
-  if(id!=='ink') assert.ok(sim.dist()<2.5);
+  if(id!=='ink') assert.ok(Math.abs(sim.dist()-duelGap)<.01);
+  if(id==='step') assert.equal(events.filter(([e])=>e==='mist').length,2);
 }
 reset();
 sim.b.z=14.8; sim.p.z=15.8; sim.b.gap=4;
@@ -240,6 +244,48 @@ advance(()=>{
   return sim.time>3;
 });
 console.log('PASS: pressure deflect, counter parry/dodge, protected hits, orbit, hop, lock and boundary');
+// Coincident spawns, contact at the wall and sustained forward pressure.
+assert.ok(duelGap>=2.5 && duelGap<Math.min(...weapons.map(w=>WEAPONS[w].reach)));
+for (const z of [0,14.8]) {
+  reset();
+  sim.b.z=sim.p.z=z; sim.b.gap=4;
+  for(let i=0;i<120;i++) {
+    sim.step(1/60,{...input,mx:Math.sin(sim.toBoss()),mz:Math.cos(sim.toBoss())});
+    assert.ok(sim.dist()>=duelGap-1e-6);
+    assert.ok(Math.hypot(sim.p.x,sim.p.z)<=ARENA.radius-.599);
+    assert.ok(Math.hypot(sim.b.x,sim.b.z)<=ARENA.radius-1.599);
+  }
+}
+for(const id of Object.keys(bladeMoves)) {
+  reset();
+  sim.p.z=sim.b.z+3; sim.b.queue=[id]; sim.p.inv=4;
+  advance(()=>{
+    const c=sim.b.act;
+    if(!sim.b.air && !(id==='iai' && c?.stage===1))
+      assert.ok(sim.dist()>=duelGap-1e-6,id);
+    return c?.stage===2;
+  });
+  if(['mist','iai','step'].includes(id)) {
+    assert.ok(sim.b.act.emerged && !sim.b.act.hidden);
+    assert.equal(events.filter(([e])=>e==='mist').length,2);
+  }
+}
+for(const string of bladeStrings) {
+  const ids=string.split(' ');
+  sim.practice={id:ids[0],speed:1,string};
+  reset();
+  sim.p.z=sim.b.z+3; sim.p.inv=20;
+  for(const [i,id] of ids.entries()) {
+    advance(()=>!!sim.b.act);
+    assert.equal(sim.b.act.id,id);
+    assert.equal(sim.b.act.last,i===ids.length-1);
+    assert.equal(sim.pr.streak,0);
+    advance(()=>!sim.b.act);
+  }
+  advance(()=>sim.pr.streak===1);
+  assert.deepEqual(sim.b.queue,ids);
+}
+console.log('PASS: duel separation, dash exits and',bladeStrings.length,'full string drills');
 sim.practice = { id:'hand', speed:1 };
 reset();
 assert.equal(sim.practice,null);
