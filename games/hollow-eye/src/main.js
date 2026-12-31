@@ -174,6 +174,7 @@ stage.addEventListener('pointerdown', e => {
     }
     return;
   }
+  if (e.target.closest('#back-to-fight')) return;
   if (mode !== 'fight' || paused) return; if (sim.clash) { e.preventDefault(); if (e.pointerType === 'mouse') setKeys(true); inp.press.light = true; return; } const b = e.target.closest('[data-b]'); if (e.target.closest('#pause')) return; e.preventDefault();
   if (b) { ptr.set(e.pointerId, b); b.classList.add('dn'); press(b.dataset.b); if (navigator.vibrate && !sv.reduced) try { navigator.vibrate(8); } catch (x) {} return; }
   if (e.pointerType === 'mouse') { setKeys(true); press(e.button === 2 ? 'heavy' : 'light'); ptr.set(e.pointerId, e.button === 2 ? 'heavy' : 'light'); return; }
@@ -200,8 +201,8 @@ window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) ret
     if (!e.repeat) carousel.step(e.code === 'ArrowRight' ? 1 : -1);
     return;
   }
-  if (e.target.closest?.('#screen button') && (e.code === 'Enter' || e.code === 'Space')) return;
-  if (e.repeat) return; kd[e.code] = 1; if (any && mode !== 'title') any(e); if (e.code === 'Escape' && mode === 'fight') return paused ? resume() : pause(); if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space') && $('#go')) return begin(); if (mode === 'results' && (e.code === 'Enter' || e.code === 'Space') && $('#ag')) return fight(true); if (KM[e.code] && mode === 'fight' && !paused) { setKeys(true); e.preventDefault(); press(KM[e.code]); } });
+  if (e.target.closest?.('#screen button, #back-to-fight') && (e.code === 'Enter' || e.code === 'Space')) return;
+  if (e.repeat) return; kd[e.code] = 1; if (any && mode !== 'title') any(e); if (e.code === 'Escape' && mode === 'fight') return paused ? resume() : pause(); if (mode === 'title' && (e.code === 'Enter' || e.code === 'Space') && $('#go')) return begin(); if (mode === 'results' && (e.code === 'Enter' || e.code === 'Space') && $('#ag')) return backToFight(); if (KM[e.code] && mode === 'fight' && !paused) { setKeys(true); e.preventDefault(); press(KM[e.code]); } });
 window.addEventListener('keyup', e => { kd[e.code] = 0; if (KM[e.code]) release(KM[e.code]); }); window.addEventListener('blur', () => { releasePointers(); for (const k in kd) kd[k] = 0; for (const k in held) held[k] = false; });
 const gpPrev = {}; const GB = { 0: 'dodge', 1: 'heal', 2: 'light', 3: 'heavy', 4: 'guard', 5: 's1', 6: 's2', 7: 's3', 13: 'heal', 11: 'exec' };
 let waitForCenter = false;
@@ -673,7 +674,12 @@ function drillName() {
   if (!drill) return '';
   return drill.string ? stringName(drill.string) : encounter(sv.selectedBoss).moves[drill.id].name;
 }
-function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAspect, str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drillName(), 0); sim.reset();
+function backToFight() {
+  paused = false;
+  drill = null;
+  fight(true);
+}
+function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAspect, str: sv.str, vit: sv.vit, foc: sv.foc, weapon: sv.weapon, tier: drill ? 0 : sv.tier }; sim.practice = drill; ui.drill(drillName(), 0); ui.drillReturn(drill?.targeted ? backToFight : null); sim.reset();
   ui.setSkills(sim.aspect);
   trail.clear();
   trail.set(chipA.set(sim.kit.ink), chipB.set(sim.kit.hot));
@@ -826,8 +832,13 @@ function finish(win, line) {
   // Prepare can replace the simulation while this results card is on the back stack.
   const bossId = sim.boss, boss = encounter(bossId).name;
   const left = Math.ceil(sim.b.hp / sim.b.maxHp * 100);
-  const previous = recordsFor(sv)[sv.selectedAspect]?.[sv.tier]?.time;
-  const newGrade = win && recordClear(sv, time, rank);
+  const record = recordsFor(sv)[sv.selectedAspect]?.[sv.tier];
+  const previous = record?.time;
+  const splits = sim.splits.slice(0, phase).map(({ time, hits }) => ({ time: Math.round(time), hits }));
+  const previousSplits = win ? record?.splits : null;
+  const newGrade = win && recordClear(sv, time, rank, splits);
+  const lethal = win ? null : sim.lethal;
+  const target = lethal && (lethal.string ? stringName(lethal.string) : encounter(bossId).moves[lethal.id].name);
   const delta = previous ? time - previous : null;
   sv.tries++;
   if (win) {
@@ -850,12 +861,17 @@ function finish(win, line) {
   if (celebrate) audio.play('record');
   const show = (firstView = false) => ui.results({
     boss, bossId, aspect, newGrade, celebrate: firstView === true && celebrate, win, line, rank, tip, phase, previous, delta,
-    left, time, s, l0, x0, gain, found: fresh
+    left, time, s, l0, x0, gain, found: fresh, splits, previousSplits, target
   }, sv, {
     book: () => { audio.play('ui'); ui.book(sv, returnToCard); },
-    again: () => { audio.play('ui'); fight(true); },
+    again: () => { audio.play('ui'); backToFight(); },
     prep: () => { audio.play('ui'); prepare(returnToCard); },
-    practice: () => practice(returnToCard),
+    practice: lethal ? () => {
+      sv.selectedBoss = bossId;
+      const id = lethal.string ? lethal.string.split(' ')[0] : lethal.id;
+      drill = { id, string: lethal.string, speed: 1, targeted: true };
+      fight(true);
+    } : () => practice(returnToCard),
     save, how: () => ui.how(returnToCard, keys)
   });
   function returnToCard() { gain = 0; l0 = sv.lvl; x0 = sv.xp; show(); }
@@ -863,7 +879,16 @@ function finish(win, line) {
 }
 function pause() { if (mode !== 'fight' || paused) return; paused = true; releasePointers(); audio.ctx && audio.music.gain.setTargetAtTime(0, audio.ctx.currentTime, .05); const m = () => ui.pauseMenu(sv, { resume, restart: () => { paused = false; fight(false); }, drill, pick: () => ui.practice(sv, (id, speed, string) => { paused = false; drill = { id, speed, string }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
-$('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.ctx?.suspend?.()?.catch(() => {}); } else if (audio.ctx) audio.init(); });
+$('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    pause();
+    audio.ctx?.suspend?.()?.catch(() => {});
+  } else audio.foreground();
+});
+window.addEventListener('pageshow', () => {
+  if (!document.hidden) audio.foreground();
+});
 function practice(back) {
   audio.play('ui');
   ui.practice(sv, (id, speed, string) => { drill = { id, speed, string }; fight(false); }, back, drill);

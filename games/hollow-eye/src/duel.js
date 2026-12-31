@@ -100,12 +100,16 @@ function pick(s) {
 }
 
 function start(s, counter = false) {
-  const b = s.b, id = b.queue.shift(), a = bladeMoves[id];
+  const b = s.b;
+  const followUp = b.stringQueue === b.queue;
+  if (!followUp) b.stringName = b.queue.join(' ');
+  const id = b.queue.shift(), a = bladeMoves[id];
+  b.stringQueue = b.queue.length ? b.queue : null;
   const tell = Math.max(a.minTell ?? .56, a.tell * s.tempo) * (b.m.slow?.k || 1);
   if (b.m.slow) { s.unbrand('slow'); s.emit('late', { id }); }
   b.pressure = 0;
   b.sw = -(b.sw || -1);
-  b.act = { id, t: 0, tell, stage: 0, counter, side: b.sw, last: !b.queue.length };
+  b.act = { id, t: 0, tell, stage: 0, counter, side: b.sw, last: !b.queue.length, string: followUp ? b.stringName : null };
   // The opening pair stays familiar. Enter Rising Slash from the flank
   // in the Stance's rise/low pair, using the same lock and damage window.
   b.act.flank = !b.phase && id==='rise' && b.queue[0]==='low';
@@ -161,7 +165,7 @@ export function duelMultiplier(s, punish, rip) {
 
 function strike(s, c) {
   const a = bladeMoves[c.id], b = s.b;
-  const result = s.strike(c.id, a.dmg, b.x, b.z, a.parry);
+  const result = s.strike(c.id, a.dmg, b.x, b.z, a.parry, c.string);
   if (result === 'hit' && !s.pendingStagger) {
     b.stag = Math.max(0, b.stag - 38);
     b.guardUntil = s.time + .85;

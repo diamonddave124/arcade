@@ -67,11 +67,14 @@ export function bossRecord(sv) {
   return { grade: grade || '—', time: Number.isFinite(time) ? time + 's' : '—' };
 }
 
-export function recordClear(sv, time, rank) {
+export function recordClear(sv, time, rank, splits) {
   const records = recordsFor(sv)[sv.selectedAspect] ??= {};
   const old = records[sv.tier] || {};
   const grade = bestGrade(old.grade, rank);
-  records[sv.tier] = { time: Math.min(old.time || time, time), grade };
+  const fastest = !old.time || time < old.time;
+  records[sv.tier] = { ...old, time: fastest ? time : old.time, grade };
+  if (splits && (fastest || (time === old.time && !old.splits))) records[sv.tier].splits = splits;
+  else if (fastest) delete records[sv.tier].splits;
   if (sv.selectedBoss === BLADE) return grade !== old.grade;
   sv.bestGrade = bestGrade(sv.bestGrade, rank);
   if (!sv.bests[sv.tier]?.[0] || time < sv.bests[sv.tier][0]) sv.bests[sv.tier] = [time, rank];

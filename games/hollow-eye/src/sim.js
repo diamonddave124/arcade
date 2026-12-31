@@ -26,6 +26,8 @@ export class Sim {
     this.pendingStagger = false; this.lateRing = 0; this.beam = null;
     this.handQ = []; this.zones = []; this.rings = []; this.waves = []; this.delayed = [];
     this.s = { dealt: 0, damageTaken: 0, punishes: 0, parries: 0, perfects: 0, hits: 0, handParries: 0, eyeHits: 0, execs: 0, clashes: 0, top: 0, flasksUsed: 0, killer: null };
+    this.lethal = null;
+    this.splits = this.practice ? null : Array.from({ length: 3 }, () => ({ time: 0, hits: 0 }));
     this.bt = 0; this.rad = B.body;
   }
   get tempo() { return this.practice ? this.practice.speed : B.phases[this.b.phase].tempo * this.tier.tempo; }
@@ -42,7 +44,9 @@ export class Sim {
     for (const a of ['dodge', 'guard', 'light', 'heavy', 's1', 's2', 's3', 'heal', 'exec']) if (inp.press[a]) { if (a !== 'heal' && a !== 'exec') { p.clean = this.time - p.prT > P.web.clean ? { a, t: this.time } : null; p.prT = this.time; } p.buf = a; p.bufT = a === 'dodge' || a === 'guard' ? P.defBuffer : P.buffer; if (this.clash && a !== 'heal') { this.clash.v += P.clash.tap; this.emit('clashTap', { v: this.clash.v }); } }
     if (!this.running) return;
     if (this.hitstop > 0) { this.hitstop -= dt; return; }
-    this.time += dt; this.stepStyle(dt);
+    this.time += dt;
+    if (this.splits) this.splits[this.b.phase].time += dt;
+    this.stepStyle(dt);
     let bdt = dt;
     if (this.slowT > 0) { this.slowT -= dt; bdt = dt * 0.28; }
     this.stepPlayer(dt, inp);
@@ -354,7 +358,7 @@ export class Sim {
     p.hp -= dmg;
   }
   // Returns what happened when something strikes the player.
-  strike(id, dmg, sx, sz, parry) {
+  strike(id, dmg, sx, sz, parry, string = null) {
     const p = this.p; dmg *= B.damageScale * this.tier.dmg * (p.od > 0 ? P.overdrive.taken : 1);
     if (p.state === 'dead' || !this.running) return 'none';
     if (p.state === 'dodge' && p.t < P.dodge.inv) {
@@ -372,14 +376,25 @@ export class Sim {
       if (!p.od) p.st -= dmg * P.guard.staminaPerDmg;
       p.stDelay = 0.6; this.takeDamage(dmg * P.guard.chip); this.s.killer = id;
       if (p.st <= 0) { p.st = 0; this.hurt(sx, sz, 0.85, 5); this.emit('guardBreak'); } else { this.hitstop = 0.05; this.emit('block', { x: sx, z: sz }); }
-      this.checkDeath(id); return 'blocked';
+      this.checkDeath(id, string); return 'blocked';
     }
     const armor = p.od > 0 && this.aspect === 'breaker' ? .2 :
       this.W.armor && (p.state === 'atk' || p.state === 'heavy') ? this.W.armor : 0;
-    if (armor) dmg *= 1 - armor; if (!this.god) this.takeDamage(dmg); this.style = Math.max(0, this.style - STYLE.hurt); this.pr.hit = true; if (this.practice) p.hp = Math.max(p.hp, 1); this.s.hits++; this.s.killer = id; this.hitstop = 0.09; if (!armor) this.hurt(sx, sz, 0.42, 9); p.inv = 0.85; this.emit('hurt', { id, dmg, x: sx, z: sz, armor }); this.checkDeath(id); return 'hit';
+    if (armor) dmg *= 1 - armor; if (!this.god) this.takeDamage(dmg); this.style = Math.max(0, this.style - STYLE.hurt); this.pr.hit = true; if (this.practice) p.hp = Math.max(p.hp, 1); this.s.hits++;
+    if (this.splits) this.splits[this.b.phase].hits++;
+    this.s.killer = id; this.hitstop = 0.09; if (!armor) this.hurt(sx, sz, 0.42, 9); p.inv = 0.85; this.emit('hurt', { id, dmg, x: sx, z: sz, armor }); this.checkDeath(id, string); return 'hit';
   }
   hurt(sx, sz, dur, v) { const p = this.p; let dx = p.x - sx, dz = p.z - sz, n = Math.hypot(dx, dz) || 1; p.vx = dx / n * v; p.vz = dz / n * v; p.hurtDur = dur; this.dropCombo(); this.set('hurt'); p.y = 0; }
-  checkDeath(id) { const p = this.p; if (this.practice) p.hp = Math.max(1, p.hp); if (p.hp <= 0) { p.hp = 0; this.set('dead'); this.over = 'death'; this.emit('death', { id }); } }
+  checkDeath(id, string) {
+    const p = this.p;
+    if (this.practice) p.hp = Math.max(1, p.hp);
+    if (p.hp > 0) return;
+    this.lethal = { id, string };
+    p.hp = 0;
+    this.set('dead');
+    this.over = 'death';
+    this.emit('death', { id });
+  }
 
   // ---------- BOSS ----------
   addStag(n) { const b = this.b; if (b.state === 'stagger' || b.state === 'finish' || b.state === 'trans' || b.state === 'dead') return; b.stag = Math.min(B.stagger, b.stag + n); b.stagDelay = 5; if (b.stag >= B.stagger) this.pendingStagger = true; }
