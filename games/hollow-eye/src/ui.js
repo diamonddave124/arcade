@@ -91,7 +91,7 @@ export class UI {
     this.tap('[data-l]', b => { sv.look = b.dataset.l; refresh(); });
     this.tap('#bk', on.back); this.tap('#pr', on.practice); this.tap('#ed', on.edit); this.tap('#fg', on.fight);
   }
-  practice(sv, go, back, cur) { const { moves: A, drills } = encounter(sv.selectedBoss); let sp = (cur && cur.speed) || 1; const draw = () => { this.screen(`<div class="veil"><div class="prep"><div class="drills">${drills.map(id => `<button class="card${cur && cur.id === id ? ' on' : ''}" data-d="${id}"><b>${A[id].name}</b><span>${A[id].parry ? 'Parry or dodge' : 'Dodge only'}</span></button>`).join('')}</div><footer><span><button class="b s" id="bk">Back</button></span><span class="spd">Speed ${[[1.35, 'Slow'], [1, 'Normal'], [.74, 'Fast']].map(([v, n]) => `<button class="b s${sp === v ? ' p' : ''}" data-v="${v}">${n}</button>`).join('')}</span></footer></div></div>`); this.tap('[data-d]', b => go(b.dataset.d, sp)); this.tap('[data-v]', b => { sp = +b.dataset.v; if (cur) cur.speed = sp; draw(); }); this.tap('#bk', back); }; draw(); }
+  practice(sv, go, back, cur) { const { moves: A, drills } = encounter(sv.selectedBoss); let sp = (cur && cur.speed) || 1; const draw = () => { this.screen(`<div class="veil"><div class="prep"><div class="drills${sv.selectedBoss === BLADE ? ' swordDrills' : ''}">${drills.map(id => `<button class="card${cur && cur.id === id ? ' on' : ''}" data-d="${id}"><b>${A[id].name}</b><span>${A[id].parry ? 'Parry or dodge' : 'Dodge only'}</span></button>`).join('')}</div><footer><span><button class="b s" id="bk">Back</button></span><span class="spd">Speed ${[[1.35, 'Slow'], [1, 'Normal'], [.74, 'Fast']].map(([v, n]) => `<button class="b s${sp === v ? ' p' : ''}" data-v="${v}">${n}</button>`).join('')}</span></footer></div></div>`); this.tap('[data-d]', b => go(b.dataset.d, sp)); this.tap('[data-v]', b => { sp = +b.dataset.v; if (cur) cur.speed = sp; draw(); }); this.tap('#bk', back); }; draw(); }
   sx(e, v, k) { v = Math.max(0, Math.min(1, v)); const r = v.toFixed(3); if (this.last[k] !== r) { this.last[k] = r; e.style.transform = `scaleX(${r})`; } }
   cls(e, c, on, k) { if (this.last[k] !== on) { this.last[k] = on; e.classList.toggle(c, on); } }
   noMarks() { for (const k in this.mk) this.unmark(k); }
@@ -175,11 +175,12 @@ export class UI {
     this.screen(`${ARCADE}<section class="home" aria-label="Boss showcase">
       <nav><button class="b s" id="book"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 4V19Q8 18 12 21Q16 18 22 19V4Q16 3 12 6V21"/></svg>Combo book <em>${this.found(sv)} / ${BOOK_ALL}</em></button>
         <button class="b s" id="how"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${I.light}"/></svg>How to fight</button></nav>
+      <button id="kitSummary" aria-label="Prepare · ${WEAPONS[sv.weapon].name} · ${ASPECTS[sv.selectedAspect].name}">${WEAPONS[sv.weapon].name} <span>· ${ASPECTS[sv.selectedAspect].name}</span></button>
       <div class="hero" aria-live="polite" aria-atomic="true"></div>
       <div class="pager"><button data-step="-1" aria-label="Previous boss"></button>
         <span>${encounters.map(() => '<i></i>').join('')}</span>
         <button data-step="1" aria-label="Next boss"></button></div>
-      <footer><button class="b p" id="go">Fight</button><button class="b" id="prep">Prepare</button></footer>
+      <footer><button class="b p" id="go">Fight</button><button class="b" id="prep">Prepare</button><button class="b s" id="practice">Practice</button></footer>
     </section>`);
     this.portrait(sv);
   }
@@ -256,9 +257,9 @@ export class UI {
       </div>
       <div class="trials">${trials.map(t => `<span class="${sv.trials[t.id] ? 'ok' : ''}">${sv.trials[t.id] ? '✓' : '◇'} ${blade && t.id === 'eye' ? 'Strike the exposed Blade 12 times in one fight' : t.text}</span>`).join('')}</div>
       <footer>${ARCADE}<button class="b s" id="bo">Combo book${d.found ? ' +' + d.found : ''}</button>
-        <button class="b s" id="pp">Prepare</button><button class="b" id="ag">Rematch</button></footer>
+        <button class="b s" id="pp">Prepare</button><button class="b s" id="practice">Practice</button><button class="b" id="ag">Rematch</button></footer>
     </section></div>`);
-    const pts = () => { $('#pt').textContent = sv.pts ? `${sv.pts} point${sv.pts > 1 ? 's' : ''} to spend` : 'No points to spend'; document.querySelectorAll('[data-s]').forEach(b => b.disabled = !sv.pts); }; pts(); this.tap('[data-s]', b => { if (!sv.pts) return; sv.pts--; sv[b.dataset.s]++; $('#v' + b.dataset.s).textContent = sv[b.dataset.s]; this.app.audio.play('pip'); on.save(); pts(); }); this.tap('#ag', on.again); this.tap('#pp', on.prep); this.tap('#bo', on.book);
+    const pts = () => { $('#pt').textContent = sv.pts ? `${sv.pts} point${sv.pts > 1 ? 's' : ''} to spend` : 'No points to spend'; document.querySelectorAll('[data-s]').forEach(b => b.disabled = !sv.pts); }; pts(); this.tap('[data-s]', b => { if (!sv.pts) return; sv.pts--; sv[b.dataset.s]++; $('#v' + b.dataset.s).textContent = sv[b.dataset.s]; this.app.audio.play('pip'); on.save(); pts(); }); this.tap('#ag', on.again); this.tap('#pp', on.prep); this.tap('#practice', on.practice); this.tap('#bo', on.book);
     let l = d.l0, x = d.x0, left = d.gain, shown = 0; const bar = $('#xb'), need = () => LEVEL.need(l); bar.style.width = Math.min(100, x / need() * 100) + '%'; clearInterval(this.xt); this.xt = setInterval(() => { if (!$('#xb')) return clearInterval(this.xt); const q = Math.min(left, Math.ceil(d.gain / 26)); left -= q; shown += q; x += q; while (l < LEVEL.max && x >= need()) { x -= need(); l++; $('#lv').textContent = l; this.app.audio.play('level'); } bar.style.width = (l >= LEVEL.max ? 100 : Math.min(100, x / need() * 100)) + '%'; $('#xp').textContent = `+${shown} XP`; this.app.audio.play('tick'); if (left <= 0) clearInterval(this.xt); }, 32);
   }
 }

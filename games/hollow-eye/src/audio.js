@@ -136,6 +136,29 @@ export class Audio {
   build(n) { this.cut(this.bld); this.bld = this.say(n, { pan: 0, pr: 3 }); }
   finish(n) { this.cut(this.bld, .012); this.bld = null; this.say(n, { pan: 0, pr: 3, fix: 1 }); this.say('chord', { pan: 0, fix: 1, g: .9, at: .02 }); this.row = 0; }
   groan(g = 1) { if (!this.ok) return; const t = this.now(); if (t - (this.gT ?? -9) < 4.2) return; this.gT = t; this.say('groan', { g, at: .05 }); }
+  bladeTell(id, parry) {
+    if (!this.ok || !this.on) return;
+    if (id === 'step') return this.play('mirror');
+    this.play(parry ? 'chimeLow' : 'drum');
+    // Directional accents sit above the common parry/dodge signal.
+    const warn = { to:this.warn, at:.06 };
+    switch (id) {
+      case 'iai':
+        this.hiss('bandpass',1250,6900,3,.29,.07,.22,warn);
+        this.tone('sine',2630,2625,.17,.002,.42,{to:this.warn,at:.26});
+        this.tone('sine',4110,4100,.08,.002,.29,{to:this.warn,at:.26});
+        break;
+      case 'mist': this.hiss('lowpass',3400,160,.9,.4,.03,.27,warn); break;
+      case 'vault': this.hiss('highpass',650,7800,1,.23,.06,.29,warn); break;
+      case 'rise': this.tone('triangle',390,1670,.19,.015,.25,warn); break;
+      case 'low': this.tone('triangle',710,170,.21,.015,.27,warn); break;
+      case 'reverse': this.hiss('bandpass',6100,1900,2,.35,.005,.14,warn); break;
+      case 'cleave': this.tone('sine',165,58,.5,.01,.45,{to:this.warn,at:.22}); break;
+      case 'feint':
+        for (const at of [.03,.21]) this.tone('triangle',540,110,.27,.01,.09,{to:this.warn,at});
+        break;
+    }
+  }
   play(n, p) {
     if (!this.ok || !this.on) return; const w = this.weapon; if (w === 'blades') n = { hit: 'hitB', swing: 'swingB', quick: 'swingB' }[n] || n; else if (w === 'hammer') n = { hit: 'hitM', swing: 'swingM', swingH: 'swingM' }[n] || n;
     n = { rift: 'riftGo', od: 'odGo' }[n] || n; const loud = WARN.has(n); if (loud) this.yield(); if (BANK[n]) return this.say(n, p || {}); this.to = loud ? this.warn : this.sfx; { const t = this.now(), k = n === 'no' ? .7 : .05; if (t - (this.last[n] ?? -9) < k) return; this.last[n] = t; }
