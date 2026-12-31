@@ -105,6 +105,10 @@ export class UI {
   mark(id, lv) { const e = this.mk[id]; e.className = ''; void e.offsetWidth; e.className = `on l${lv}`; }
   unmark(id) { this.mk[id].className = ''; }
   style(l, up) { this.stE.innerHTML = l ? `<b>${STYLE.names[l]}</b> +${Math.round((STYLE.dmg[l] - 1) * 100)}%<u><i></i></u>` : ''; this.stE.className = 's' + l + (up ? ' up' : ''); this.stB = $('#style i'); }
+  drillReturn(go) {
+    $('#back-to-fight').classList.toggle('off', !go);
+    if (go) this.tap('#back-to-fight', go);
+  }
   drill(name, n) { $('#drill').innerHTML = name ? `Practice: ${name}<b>${n} clean in a row</b>` : ''; }
   editBar(reset, done) {
     const d = document.createElement('div');
@@ -329,6 +333,12 @@ export class UI {
       ? `<span>Clear time</span> <b>${d.time}s</b>${d.newGrade ? '<em>New best grade</em>' : ''}
          <p>${previous ? `${delta < 0 ? 'Previous PB' : 'Personal best'} ${previous}s` : 'Personal best'} <em>${badge}</em></p>`
       : `<span>Boss HP remaining</span><p>Time survived <b>${d.time}s</b>${d.newGrade ? '<em>New best grade</em>' : ''}</p>`;
+    const splits = d.splits.map(({ time, hits }, i) => {
+      const pb = d.previousSplits?.[i];
+      const diff = pb ? time - pb.time : 0;
+      const change = diff ? ` <em>(${diff > 0 ? '+' : '−'}${Math.abs(diff)}s)</em>` : '';
+      return `<div><b>P${i + 1}</b> ${time}s${change} · ${hits} ${hits === 1 ? 'hit' : 'hits'}</div>`;
+    }).join('');
     const stats = [
       ...(win ? [['Damage taken', Math.round(s.damageTaken)], ['Hits taken', s.hits]] :
         [['Boss phase', d.phase + ' / 3'], ['Perfect dodges', s.perfects]]),
@@ -353,9 +363,10 @@ export class UI {
           ${st('str', 'Strength', 'damage')}${st('vit', 'Vitality', 'health')}${st('foc', 'Focus', 'Surge gain')}
         </div>
       </div>
+      <div class="phase-splits" aria-label="Phase splits">${splits}</div>
       <div class="trials">${trials.map(t => `<span class="${sv.trials[t.id] ? 'ok' : ''}">${sv.trials[t.id] ? '✓' : '◇'} ${blade && t.id === 'eye' ? 'Strike the exposed Blade 12 times in one fight' : t.text}</span>`).join('')}</div>
       <footer>${ARCADE}<button class="b s" id="bo">Combo book${d.found ? ' +' + d.found : ''}</button>
-        <button class="b s" id="pp">Prepare</button><button class="b s" id="practice">Practice</button><button class="b" id="ag">Rematch</button></footer>
+        <button class="b s" id="pp">Prepare</button><button class="b s" id="practice">${d.target ? `Practice ${d.target}` : 'Practice'}</button><button class="b p" id="ag">Rematch</button></footer>
     </section></div>`);
     const pts = () => { $('#pt').textContent = sv.pts ? `${sv.pts} point${sv.pts > 1 ? 's' : ''} to spend` : 'No points to spend'; document.querySelectorAll('[data-s]').forEach(b => b.disabled = !sv.pts); }; pts(); this.tap('[data-s]', b => { if (!sv.pts) return; sv.pts--; sv[b.dataset.s]++; $('#v' + b.dataset.s).textContent = sv[b.dataset.s]; this.app.audio.play('pip'); on.save(); pts(); }); this.tap('#ag', on.again); this.tap('#pp', on.prep); this.tap('#practice', on.practice); this.tap('#bo', on.book);
     let l = d.l0, x = d.x0, left = d.gain, shown = 0; const bar = $('#xb'), need = () => LEVEL.need(l); bar.style.width = Math.min(100, x / need() * 100) + '%'; clearInterval(this.xt); this.xt = setInterval(() => { if (!$('#xb')) return clearInterval(this.xt); const q = Math.min(left, Math.ceil(d.gain / 26)); left -= q; shown += q; x += q; while (l < LEVEL.max && x >= need()) { x -= need(); l++; $('#lv').textContent = l; this.app.audio.play('level'); } bar.style.width = (l >= LEVEL.max ? 100 : Math.min(100, x / need() * 100)) + '%'; $('#xp').textContent = `+${shown} XP`; this.app.audio.play('tick'); if (left <= 0) clearInterval(this.xt); }, 32);

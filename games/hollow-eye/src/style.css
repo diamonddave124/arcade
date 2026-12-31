@@ -291,3 +291,8 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 #ebar [data-e=d]{background:#8a1a20;color:white}
 .reduced #screen *,.reduced #ebar *{transition:none;animation:none}
 @media(prefers-reduced-motion:reduce){#screen *,#ebar *{transition:none;animation:none}}
+
+.phase-splits{display:flex;gap:.35em 1.4em;flex-wrap:wrap;padding:.35em 0;color:var(--muted);font-size:.91em}
+.phase-splits b,.phase-splits em{color:var(--accent);font-style:normal}
+.sys footer #practice{white-space:normal}
+#back-to-fight{position:absolute;right:calc(var(--sr) + 8*var(--u));top:calc(var(--st) + 53*var(--u));margin:0;min-height:44px}

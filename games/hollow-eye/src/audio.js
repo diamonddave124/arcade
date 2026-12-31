@@ -43,7 +43,12 @@ export class Audio {
       source.start();
     } catch {}
   }
+  foreground() {
+    if (!this.on || !this.ctx || this.ctx.state === 'running') return;
+    this.ctx.resume?.()?.catch(() => {});
+  }
   init() {
+    if (!this.on) return;
     if (this.ctx) {
       if (this.ctx.state !== 'running') this.unlock(this.ctx);
       return;
@@ -61,7 +66,7 @@ export class Audio {
       this.drone(); this.ok = true;
     } catch (e) { this.ctx = null; }
   }
-  setOn(v) { this.on = v; if (this.ctx) this.master.gain.setTargetAtTime(v ? .85 : 0, this.now(), .03); }
+  setOn(v) { this.on = v; if (v) this.init(); if (this.ctx) this.master.gain.setTargetAtTime(v ? .85 : 0, this.now(), .03); }
   drone() { const c = this.ctx; for (const [f, g] of [[55, .22], [55.4, .2], [82.4, .1], [110.3, .07], [130.8, .035]]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = 420; fl.Q.value = 1.1; const G = c.createGain(); G.gain.value = g; const l = c.createOscillator(); l.frequency.value = .07 + Math.random() * .1; const lg = c.createGain(); lg.gain.value = 170; l.connect(lg); lg.connect(fl.frequency); o.connect(fl); fl.connect(G); G.connect(this.amb); o.start(); l.start(); } }
   ambient(v, t = .6) { if (this.ok) this.amb.gain.setTargetAtTime(v, this.now(), t); }
   track(source) {
