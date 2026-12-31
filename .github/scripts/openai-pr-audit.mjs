@@ -2,11 +2,9 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { appendFileSync } from 'node:fs'
 
-const { BASE, HEAD_SHA, GITHUB_OUTPUT, OPENAI_API_KEY,
-  MODEL, EFFORT, DEEP, PATH } = process.env
-const deep = DEEP === 'true'
-const model = deep ? 'gpt-6.3-astra' : MODEL || 'gpt-6.2-sol'
-const effort = deep ? 'high' : EFFORT || 'medium'
+const { BASE, HEAD_SHA, GITHUB_OUTPUT, OPENAI_API_KEY, OPENAI_AUDIT_MODEL, PATH } = process.env
+const model = OPENAI_AUDIT_MODEL?.trim() || 'gpt-6.2-sol'
+const effort = 'medium'
 const marker = '<!-- openai-pr-auditor -->'
 const game = 'games/hollow-eye'
 const page = game + '/index.html'
@@ -125,7 +123,7 @@ async function makePatch(changes) {
     const paths = candidates.filter(file => priority(file) === rank)
     if (!paths.length) continue
     const child = spawn('git', ['--literal-pathspecs', ...diff, range, '--', ...paths],
-      { env: { PATH }, stdio: ['ignore', 'pipe', 'inherit'] })
+      { env: { PATH }, stdio: ['ignore', 'pipe', 'ignore'] })
     const done = once(child, 'close')
     for await (const chunk of child.stdout) {
       patch = Buffer.concat([patch, chunk.subarray(0, limit + 1 - patch.length)])
@@ -165,17 +163,24 @@ async function review(patch) {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(240000),
     headers: { Authorization: 'Bearer ' + OPENAI_API_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model, reasoning: { effort }, max_output_tokens: deep ? 8000 : 4000,
+      model, reasoning: { effort }, max_output_tokens: 4096,
       instructions, input: 'Automated Checks\n' + checks.join('\n') + '\n\nPR diff\n' + patch,
       text: { format: { type: 'json_schema', name: 'audit', strict: true, schema } }
     })
-  })
+  }).catch(() => { throw new Error('OpenAI request failed or timed out. Retry the audit.') })
   if (!response.ok) throw new Error('OpenAI HTTP ' + response.status + '. Check model access, credentials and quota.')
-  const data = await response.json()
+  const data = await response.json().catch(() => null)
+  const content = data?.output?.flatMap(item => item.content ?? []).find(item => item.type === 'output_text')
+  if (data?.status !== 'completed' || !content) throw new Error('Incomplete OpenAI response')
+  let result
+  try {
+    result = JSON.parse(content.text)
+  } catch {
+    throw new Error('Invalid OpenAI review JSON')
+  }
+  if (!schema.properties.verdict.enum.includes(result?.verdict) ||
+      fields.some(name => typeof result[name] !== 'string')) throw new Error('Invalid OpenAI review fields')
   usage = data.usage
-  const content = data.output?.flatMap(item => item.content ?? []).find(item => item.type === 'output_text')
-  if (data.status !== 'completed' || !content) throw new Error('Incomplete OpenAI response')
-  const result = JSON.parse(content.text)
   const handoff = fields.slice(3).map(key => '- **' + key + '** — ' + result[key].replace(/\s+/g, ' '))
   return [
     '### Verdict\n' + result.verdict + ' — ' + result.sentence,
