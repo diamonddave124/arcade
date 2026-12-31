@@ -192,6 +192,51 @@ export class Audio {
     n = { rift: 'riftGo', od: 'odGo' }[n] || n; const loud = WARN.has(n); if (loud) this.yield(); if (BANK[n]) return this.say(n, p || {}); this.to = loud ? this.warn : this.sfx; { const t = this.now(), k = n === 'no' ? .7 : .05; if (t - (this.last[n] ?? -9) < k) return; this.last[n] = t; }
     const r = .92 + Math.random() * .16, T = (...a) => this.tone(...a), H = (...a) => this.hiss(...a);
     switch (n) {
+      // Short, tracked envelopes on the effects bus leave priority to tells.
+      case 'shieldChime':
+        for (const f of [835, 1668, 2530]) T('sine', f, f*.995, .14, .002, .4);
+        break;
+      case 'spearThrow':
+        H('bandpass', 680, 6100, 2, .43, .018, .18);
+        T('triangle', 520, 2380, .17, .01, .13);
+        break;
+      case 'swordChoir':
+        for (const at of [0,.065,.13]) T('sine', 340, 880+at*4800, .2, .04, .6, {at});
+        break;
+      case 'swordFlight':
+        H('highpass', 5800, 950, .7, .24, .01, .16);
+        T('sine', 2260, 760, .15, .003, .21);
+        break;
+      case 'bullRush':
+        H('lowpass', 280, 2550, .9, .59, .12, .15);
+        T('triangle', 165, 42, .54, .003, .26);
+        break;
+      case 'fissure':
+        T('sine', 185, 37, .77, .002, .45);
+        for (const at of [0,.054,.097,.16]) H('bandpass', 3100, 330, 1, .43, .002, .14, {at});
+        break;
+      case 'molten':
+        T('triangle', 84, 48, .6, .05, .81);
+        H('lowpass', 1800, 110, 1, .61, .004, .84);
+        break;
+      case 'blink':
+        H('bandpass', 4200, 250, 2, .43, .036, .12);
+        T('sine', 182, 970, .23, .003, .11, {at:.08});
+        break;
+      case 'inkSlash':
+        H('highpass', 300, 5500, .8, .32, .01, .12);
+        T('triangle', 810, 190, .14, .002, .1);
+        break;
+      case 'portalHum':
+        for (const f of [185,191]) T('sine', f*2, f, .15, .09, 2.8);
+        break;
+      case 'portalVolley':
+        for (const at of [0,.027,.054]) T('triangle', 1420, 250, .12, .003, .13, {at});
+        break;
+      case 'timeShift':
+        H('bandpass', 3500, 160, 2, .39, .12, .67);
+        for (const f of [430,860]) T('sine', f, f*.21, .23, .02, .88);
+        break;
       case 'chitinWake':
         H('lowpass', 620, 135, 1.2, .6, .09, .56);
         for (const at of [.19,.32,.41,.47]) T('triangle', 670, 95, .22, .002, .09, { at });

@@ -9,7 +9,7 @@ export function makeScenes({ scene, cam, fx, M, run, loose, later, pool:basePool
   const pool=(n,make)=>basePool(n,()=>{const m=make();M.guardEye(m.mat||m.material);return m;});
   // ---------- pools ----------
   const flP = pool(6, () => { const m = new Mesh(M.flameG, M.flameMat()); m.renderOrder = 7; m.frustumCulled = false; m.rotation.order = 'YXZ'; return m; });
-  const teP = pool(6, () => { const m = new Mesh(new THREE.PlaneGeometry(2, 2), M.tearMat()); m.renderOrder = 6; m.frustumCulled = false; return m; });
+  const teP = pool(6, () => { const m = new Mesh(M.floorG, M.tearMat()); m.renderOrder = 6; m.frustumCulled = false; return m; });
   const glP = pool(3, () => { const m = new Mesh(M.glassG, M.glassMat()); m.renderOrder = 9; m.frustumCulled = false; return m; });
   const moP = pool(8, () => { const m = new Mesh(M.moonG, M.moonMat()); m.renderOrder = 5; m.frustumCulled = false; return m; });
   const wvP = pool(4, () => { const m = new Mesh(M.waveG, M.waveMat()); m.renderOrder = 5; m.frustumCulled = false; return m; });

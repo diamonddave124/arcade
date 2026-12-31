@@ -25,6 +25,8 @@ with sync_playwright() as pw:
     def check_frame(w, h):
         # Allow the emulated screen change and the game's deferred resize
         # to settle even on a busy software renderer.
+        bleed = page.evaluate("navigator.standalone && innerWidth>innerHeight ? 2+visualViewport.offsetTop : 0")
+        h += bleed + (2 if bleed else 0)
         page.wait_for_function("""([w,h]) => {
           const box = document.querySelector('#stage').getBoundingClientRect();
           return box.width === w && box.height === h;
@@ -32,7 +34,7 @@ with sync_playwright() as pw:
         page.wait_for_timeout(400)
         for selector in ['#stage', '#c']:
             box = page.locator(selector).bounding_box()
-            assert box == dict(x=0, y=0, width=w, height=h), (selector, box, w, h)
+            assert box == dict(x=0, y=-bleed, width=w, height=h), (selector, box, w, h)
 
     def resize(w, h, insets):
         global left, top, right, bottom, width, height
@@ -137,7 +139,7 @@ with sync_playwright() as pw:
             page.evaluate('G.layout()')
             check_frame(w,h)
             safe('#tl,#boss,#stick,#btns [data-b=heal]')
-            assert page.evaluate("Math.abs(G.cam.aspect-852/393)<.0001")
+            assert page.evaluate("Math.abs(G.cam.aspect-852/document.querySelector('#c').clientHeight)<.0001")
             assert positions(page) == reference, positions(page)
             check_controls(page)
             check_edges(page, cdp)

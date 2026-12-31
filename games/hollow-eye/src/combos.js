@@ -59,7 +59,7 @@ export const NAMES = {
 
 // ---------- the combo book ----------
 export const SAYS = { light: 'Attack', heavy: 'Heavy', rift: 'Rift', crescent: 'Crescent', dodge: 'Dodge', parry: 'Parry', overdrive: 'Overdrive' };
-export const EFFECT = { light: 'Burning wound', heavy: 'Armor cracked', rift: 'Echo hits', crescent: 'Slower swing', star: 'Aerial barrage', shatter: 'Wave burst' };
+export const EFFECT = { light: 'Burning wound', heavy: 'Armor cracked', rift: 'Echo hits', crescent: 'Slower swing', star: 'Aerial barrage', shatter: 'Magma burst' };
 export const DOES = { light: 'sets him burning', heavy: 'cracks his armor, so every hit hurts more', rift: 'leaves a tear that repeats your next hits', crescent: 'makes his next swing come late' };
 export const WINGS = { crimson: ['Crimson', '#b01c2a'], ashen: ['Ashen', '#7a68a8'], dawn: ['Dawn', '#e8b45a'], ember: ['Ember', '#f0701c'], basalt: ['Basalt', '#77706a'], void: ['Void', '#1f8f96'], moon: ['Moon', '#c4d6ee'], ink: ['Ink', '#2a1518'], monarch: ['Monarch', '#6a2fd0'] };
 // one entry per name you can see on screen. key is id:v when that version has a name of its own
@@ -73,6 +73,6 @@ export function nextVariant(id, book, start) {
   return start;
 }
 export const BOOK = Object.keys(FINISHERS).map((to, i) => ({ to, tab: SAYS[to], wings: ['ember', 'basalt', 'void', 'moon'][i], rows: Object.keys(COMBOS).filter(id => id.endsWith('>' + to)).map(id => ({ from: SAYS[id.split('>')[0]], slots: [[id, COMBOS[id]], ...[0, 1, 2].filter(v => NAMES[id + ':' + v]).map(v => [id + ':' + v, NAMES[id + ':' + v]])] })) }));
-BOOK.push({ to: 'fin', tab: 'Finishers', wings: 'monarch', rows: [...Object.keys(FINISHERS).map(to => ({ from: `Three different combos, last one ends with ${SAYS[to]}`, slots: [['fin:' + to, FINISHERS[to][1]]] })), { from: 'Attack three times, then Rift', slots: [['star', 'Falling Star']] }, { from: 'Crescent, then Heavy while the wave sticks', slots: [['shatter', 'Shatter']] }] });
+BOOK.push({ to: 'fin', tab: 'Finishers', wings: 'monarch', rows: [...Object.keys(FINISHERS).map(to => ({ from: `Three different combos, last one ends with ${SAYS[to]}`, slots: [['fin:' + to, FINISHERS[to][1]]] })), { from: 'Attack three times, then Rift', slots: [['star', 'Falling Star']] }, { from: 'QUAKE, then Heavy before the spikes fade', slots: [['shatter', 'Shatter']] }] });
 export const pageOf = i => { const k = BOOK[i].rows.flatMap(r => r.slots.map(s => s[0])); return { keys: k, has: b => k.filter(x => b[x]).length }; };
 export const BOOK_ALL = BOOK.reduce((a, _, i) => a + pageOf(i).keys.length, 0);

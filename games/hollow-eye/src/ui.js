@@ -4,24 +4,24 @@ import { BLADE, encounter, encounters, bladeStrings, stringName } from './duel.j
 import { bestGrade, recordsFor, bossRecord } from './mastery.js';
 import { ASPECTS, owns } from './aspects.js';
 import { PLAYER as P, LEVEL, TRIALS, BOSS, WEAPONS, TIERS, STYLE } from './data.js'; import { BOOK, BOOK_ALL, FINISHERS, DOES, SAYS, WINGS, pageOf } from './combos.js';
-const MK = { burn: 'M12 2c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 2-4 3-7 2 1 2 3 2 5 2-3 2-7 1-11z', crack: 'M4 4h16v9l-8 8-8-8zM13 4l-3 6 4 2-3 7', echo: 'M7 21C5 14 8 8 12 3M13 21c-2-6 0-11 5-15M4 12l3 1M17 15l3 1', slow: 'M6 3h12M6 21h12M7 3c0 5 4 6 5 9-1 3-5 4-5 9M17 3c0 5-4 6-5 9 1 3 5 4 5 9' };
+const MK = { judged: 'M3 21 16 8M12 8l10-6-6 10zM5 15l4 4', burn: 'M12 2c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 2-4 3-7 2 1 2 3 2 5 2-3 2-7 1-11z', crack: 'M4 4h16v9l-8 8-8-8zM13 4l-3 6 4 2-3 7', echo: 'M7 21C5 14 8 8 12 3M13 21c-2-6 0-11 5-15M4 12l3 1M17 15l3 1', slow: 'M6 3h12M6 21h12M7 3c0 5 4 6 5 9-1 3-5 4-5 9M17 3c0 5-4 6-5 9 1 3 5 4 5 9' };
 const $ = s => document.querySelector(s); export { $ };
 const ARCADE = '<a id="arcade" href="../../">Arcade</a>';
 const glyphs = {
   warden: [
-    'M7 5l7-3 7 3v6q0 6-7 10-6-4-7-9M2 9h10M1 13h8M14 6v9',
-    'M2 19Q6 5 22 3 9 10 2 19ZM13 12l7 7m-6 1 7-7',
-    'M12 1v3m0 16v3M1 12h3m16 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M12 5l5 7-5 7-5-7z'
+    'M12 2 3 6v5q0 6 9 11 9-5 9-11V6zM7 11h10M12 6v11',
+    MK.judged,
+    'M12 2v20M8 16h8M3 5l3 15M21 5l-3 15M2 14l5-1M22 14l-5-1'
   ],
   breaker: [
-    'M2 8h8l-4 5h6l-4 8L22 9l-8 1 3-7z',
-    'M2 20l5-12 3 7 4-13 2 12 6-5-3 11M5 20h14',
-    'M12 22C2 21 2 12 6 8l2 5Q13 9 11 2q8 4 6 12l4-5q2 11-9 13zM12 22l-2-4 3-4 2 5z'
+    'M3 4l8 8-8 8M12 4l9 8-9 8M2 12h3',
+    'M2 20l4-12 3 7 4-13 2 12 7-5-3 11z',
+    'M12 22C2 21 2 12 6 8l2 5Q13 9 11 2q8 4 6 12l4-5q2 11-9 13zM10 21l3-7 2 6'
   ],
   weaver: [
-    'M3 21 21 3M8 21 21 8M3 14 14 3',
-    'M2 8q10 0 14 14Q9 13 2 8ZM7 2q11 0 15 14Q14 7 7 2Z',
-    'M13 2 5 13h6l-1 9 9-12h-6z'
+    'M2 16 12 3 9 14 4 21M13 10l7-7-5 12-6 6',
+    'M12 2a8 10 0 1 1 0 20 8 10 0 1 1 0-20M12 6l3 6-3 6-3-6zM1 12h5m12 0h5',
+    'M5 2h14M5 22h14M7 3q0 6 5 9-5 3-5 9M17 3q0 6-5 9 5 3 5 9M9 7h6'
   ]
 };
 const I = { light: 'M5 19 16 8M14 6l4 4M19 3l2 2-5 5-3-3 5-5zM4 15l5 5', heavy: 'M12 2v12M8 4l4-3 4 3v9l-4 4-4-4zM6 17h12M12 17v5', dodge: 'M3 8h9a4 4 0 1 0-4-4M3 13h15a3.5 3.5 0 1 1-3.5 3.5M3 18h6', guard: 'M12 2.5 20 6v6c0 5-3.5 8-8 9.8C7.500 20 4 17 4 12V6z', heal: 'M10 2h4M10.500 2v6L6 15a5 5 0 0 0 4.500 7h3A5 5 0 0 0 18 15l-4.500-7V2M7 15h10' };
@@ -43,7 +43,7 @@ export class UI {
       button.setAttribute('aria-label', name);
       button.style.setProperty('--skill', accent);
       button.querySelector('path').setAttribute('d', glyphs[aspect][i]);
-      button.querySelector('small').textContent = name.toUpperCase();
+      button.querySelector('small').textContent = name;
     });
   }
   placeAll(frame = this.frame) {
@@ -230,7 +230,7 @@ export class UI {
     return punish;
   }
   resetBars() {
-    clearTimeout(this.ct); clearTimeout(this.ht);
+    clearTimeout(this.ht);
     this.cueE.className = ''; this.hint.classList.remove('on');
     this.holdP = this.holdB = 0;
      $('#link').className = ''; this.chipP = this.chipB = this.pv = this.bv = 1; this.fillK = null;
@@ -239,7 +239,7 @@ export class UI {
     this.sx(this.hp, hp, 'a'); this.sx(this.hpc, this.chipP, 'b'); this.sx(this.st, p.st / P.stamina, 'c'); this.sx(this.bf, bh, 'd'); this.sx(this.bc, this.chipB, 'e'); this.sx(this.sf, b.stag / BOSS.stagger, 'f'); for (let i = 0; i < 5; i++) { const v = Math.max(0, Math.min(1, p.surge - i)) * 100 | 0; if (this.last['p' + i] !== v) { this.last['p' + i] = v; this.pip[i].style.height = v + '%'; } } const od = p.od > 0; this.cls(this.pips, 'full', od || p.surge >= 5, 'full'); this.cls(this.s1, 'rdy', od || p.surge >= 1, 's1'); this.cls(this.s2, 'rdy', od || p.surge >= 2, 's2'); { const can = n => od || p.surge >= n, star = s.starReady && can(1), cross = s.crossReady && can(2), sh = !!s.wave; this.cls(this.s1, 'lk', star, 'l1'); this.cls(this.s2, 'lk', cross, 'l2'); this.cls(this.heavy, 'lk', sh, 'l3'); const N = s.W.combo.length, n = p.state === 'atk' ? p.combo + 1 : p.comboT > 0 || p.hold > 0 ? p.combo + 1 : 0, held = p.hold > 0 && p.state !== 'atk', key = `${N}|${n}|${held}|${document.body.id}`; if (this.last.dt !== key) { this.last.dt = key; this.dots.innerHTML = Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join(''); this.dots.className = (n ? 'sh' : '') + (held ? ' held' : ''); } const kt = this.app.isKeys() ? (star ? '1: Falling Star' : cross ? '2: Crossmoon' : sh ? 'K: Shatter' : '') : ''; if (this.last.kt !== kt) { this.last.kt = kt; $('#lkt').textContent = kt; } }
     for (const k in this.mk) { const m = b.m && b.m[k]; this.cls(this.mk[k], 'end', !!m && m.t < 1, 'mk' + k); }
     if (this.stB && s.styleL) { const a = STYLE.step[s.styleL - 1], z = STYLE.step[s.styleL] || 138; this.sx(this.stB, (s.style - a) / (z - a), 'sty'); } this.cls(this.s3, 'rdy', !od && p.surge >= 5, 's3'); this.cls(this.bossE, 'stg', b.state === 'stagger' || b.state === 'finish', 'stg'); if (this.last.fl !== p.flasks) { this.last.fl = p.flasks; this.healN.textContent = `HEAL ${p.flasks}`; this.heal.classList.toggle('out', !p.flasks); } }
-  cue(parry, dur) { this.cueE.className = parry ? 'w' : 'r'; clearTimeout(this.ct); this.ct = setTimeout(() => this.cueE.className = '', dur * 1000); }
+  cue(parry) { this.cueE.className = parry ? 'w' : 'r'; }
   say(html, t = 2) { this.hint.innerHTML = html; this.hint.classList.add('on'); clearTimeout(this.ht); this.ht = setTimeout(() => this.hint.classList.remove('on'), t * 1000); }
   bigText(t, c = '') { const e = $('#big'); e.className = c; e.textContent = t; void e.offsetWidth; e.classList.add('on'); }
   bigOff() { $('#big').className = ''; }
@@ -301,6 +301,7 @@ export class UI {
   }
   found(sv) { return BOOK.reduce((a, _, i) => a + pageOf(i).has(sv.book), 0); }
   book(sv, back, at = 0) {
+    this.setSkills(sv.selectedAspect);
     const label = text => text.replace(/\b(Rift|Crescent|Overdrive)\b/g, role => this.labels[role.toLowerCase()]);
     const badges = key => Object.values(ASPECTS).filter(k => owns(k, key))
       .map(k => `<i style="color:${k.accent}">${k.name}</i>`).join(' ');

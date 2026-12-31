@@ -70,6 +70,8 @@ for (const [aspect, kit] of Object.entries(ASPECTS)) {
         press: i ? {} : { [button]: true }, hold: {}, mx: 0, mz: button === 'dodge' ? -1 : 0
       });
     }
+    // SIGIL resolves its link on the first delayed volley.
+    if (aspect === 'weaver' && end === 'crescent') advance(sim, 12);
     assert.ok(reached.has('fin:' + end), aspect + ' ' + end);
   }
 
@@ -284,65 +286,106 @@ assert.equal(entries.length, 56);
 assert.equal(reached.size, 56);
 assert.equal(Object.keys(COMBOS).length, 24);
 assert.equal(Object.keys(FINISHERS).length, 4);
-const names = new Set();
-for (const [aspect, kit] of Object.entries(ASPECTS)) {
-  for (const name of Object.values(kit.skills)) names.add(name);
-  const dash = setup(aspect);
-  advance(dash, 4, 's1');
-  assert.equal(dash.p.surge, 4);
-  const progress = (dash.p.z - dash.p.rz0) / (dash.p.rz1 - dash.p.rz0);
-  if (aspect === 'warden') assert.ok(progress > .7);
-  else if (aspect === 'breaker') assert.ok(progress > .35 && progress < .7);
-  else assert.ok(progress > 0 && progress < .35);
-  advance(dash, 30);
-  assert.equal(dash.b.stag, PLAYER.rift.stag + (aspect === 'breaker' ? 5 : 0));
-  dash.tryAction('guard');
-  assert.equal(dash.p.win > PLAYER.guard.parry, aspect === 'warden');
-  assert.equal(dash.p.ward, 0);
-
-  const wave = setup(aspect);
-  let speed, embedded, shattered = 0;
-  wave.emit = (event, d) => {
-    if (event === 'crescent') speed = d.speed;
-    if (event === 'waveStick') embedded = wave.wave.t;
-    if (event === 'shatter') shattered++;
-  };
-  advance(wave, 1, 's2');
-  assert.equal(wave.p.surge, 3);
-  advance(wave, 44);
-  assert.equal(speed, aspect === 'warden' ? 36 : PLAYER.crescent.speed);
-  assert.equal(embedded, aspect === 'breaker' ? 2.8 : undefined);
-  assert.ok(wave.s.dealt > 0);
-  advance(wave, 60, 'heavy');
-  assert.equal(shattered, Number(aspect === 'breaker'));
-  assert.equal(wave.wave, null);
-
-  const power = setup(aspect, 'sword');
-  let tremors = 0;
-  power.emit = event => { if (event === 'tremor') tremors++; };
-  power.p.surge = 4.99;
-  power.tryAction('s3');
-  assert.equal(power.p.od, 0);
-  power.p.surge = 5;
-  advance(power, 45, 's3');
-  assert.ok(power.p.od > 0);
-  if (aspect === 'warden') {
-    power.tryAction('guard');
-    assert.equal(power.strike('sweep', 5, 0, 0, true), 'parried');
-    advance(power, 20);
-    assert.equal(power.s.counter, 48);
-  } else if (aspect === 'breaker') {
-    power.strike('sweep', 5, 0, 0, false);
-    assert.equal(power.p.state, 'free');
-  } else assert.equal(power.rate, PLAYER.overdrive.rate);
-  advance(power, 40, 'heavy');
-  assert.equal(tremors, Number(aspect === 'breaker'));
-  assert.equal(power.p.st, PLAYER.stamina);
-  power.stats.boss = 'veiled-blade';
-  power.stats.aspect = aspect === 'warden' ? 'breaker' : 'warden';
-  power.reset();
-  assert.ok(power.duel);
-  assert.equal(power.p.od + power.p.ward + power.delayed.length, 0);
+const skills = Object.values(ASPECTS).flatMap(kit => Object.values(kit.skills));
+assert.equal(skills.join(' '), 'WARD LANCE AEGIS CHARGE QUAKE WRATH RIFT SIGIL PHASE');
+function cast(aspect, slot, z = 1) {
+  const s = setup(aspect, 'sword');
+  s.p.z = z;
+  s.events = [];
+  s.emit = (name, d) => s.events.push({ name, d, at: s.time });
+  s.count = name => s.events.filter(e => e.name === name).length;
+  s.tryAction(slot);
+  if (slot === 's3') assert.equal(s.p.od, aspect === 'weaver' ? 6.5 : 7);
+  else assert.equal(s.p.surge, slot === 's1' ? 4 : 3);
+  return s;
 }
-assert.equal(names.size, 9);
-console.log('Nine Surge abilities, embedded Shatter and cross-boss reset passed.');
+
+const ward = cast('warden','s1');
+advance(ward, 26);
+ward.p.st = 40;
+assert.equal(ward.strike('hammer', 30, 0, 0, false), 'parried');
+assert.ok(ward.p.st > 40 && ward.p.rip && ward.canAttack() && ward.b.stag === PLAYER.parry.stag);
+advance(ward, 6);
+assert.equal(ward.count('counterBurst'), 1);
+assert.equal(ward.count('thrust'), 0);
+const thrust = cast('warden','s1');
+advance(thrust, 27);
+assert.ok(thrust.count('thrust') === 1 && thrust.p.z < 1 && thrust.s.dealt > 0);
+
+for (const action of ['heavy','guard']) {
+  const lance = cast('warden','s2');
+  advance(lance, 42);
+  assert.ok(lance.b.m.judged.t > 3.5);
+  const before = lance.b.stag;
+  lance.tryAction(action);
+  if (action === 'guard') lance.strike('sweep', 10, 0, 0, true);
+  else advance(lance, 20);
+  assert.equal(lance.b.m.judged, undefined);
+  assert.equal(lance.b.stag-before, PLAYER.ward.bonus + (action === 'guard' ? PLAYER.parry : lance.W.heavy).stag);
+}
+for (const action of ['heavy','guard','dodge']) {
+  const aegis = cast('warden','s3');
+  advance(aegis, 42);
+  assert.equal(aegis.p.swords, 3);
+  aegis.tryAction(action, {}, 0);
+  if (action !== 'heavy') aegis.strike('sweep', 10, 0, 0, true);
+  assert.equal(aegis.p.swords, 2);
+  advance(aegis, 66);
+  assert.equal(aegis.s.sword, PLAYER.aegis.dmg);
+  assert.equal(aegis.p.swords, 3);
+  assert.equal(aegis.p.st, PLAYER.stamina);
+}
+const rush = cast('breaker','s1', 6);
+advance(rush, 4);
+assert.equal(rush.strike('sweep', 10, 0, 0, true), 'hit');
+assert.ok(rush.p.hp < 100 && rush.p.state === 'rush');
+advance(rush, 12);
+assert.ok(rush.dist() < 3 && rush.p.z > rush.b.z && rush.b.stag === PLAYER.rush.stag);
+const quake = cast('breaker','s2');
+advance(quake, 15);
+assert.equal(quake.wave.t, 2.8);
+assert.ok(quake.wave.length > quake.dist());
+advance(quake, 20);
+advance(quake, 30, 'heavy');
+assert.equal(quake.count('shatter'), 1);
+assert.equal(quake.wave, null);
+const wrath = cast('breaker','s3');
+advance(wrath, 42);
+wrath.strike('sweep', 15, 0, 0, false);
+assert.equal(wrath.p.state, 'free');
+advance(wrath, 30, 'light');
+advance(wrath, 25, 'heavy');
+assert.equal(wrath.count('tremor'), 2);
+assert.equal(wrath.p.st, PLAYER.stamina);
+
+const rift = cast('weaver','s1');
+assert.ok(rift.p.z < rift.b.z && rift.clone.z === 1);
+advance(rift, 30);
+advance(rift, 10, 'light');
+assert.equal(rift.count('mirror'), 0);
+advance(rift, 20);
+assert.ok(rift.s.mirror > 0 && !rift.clone && rift.events.find(e => e.name === 'mirror').d.z === 1);
+const sigil = cast('weaver','s2');
+advance(sigil, 20);
+assert.ok(sigil.p.state === 'free' && sigil.portals.length === 1);
+advance(sigil, 180);
+const beats = sigil.events.filter(e => e.name === 'volley');
+assert.equal(beats.length, 3);
+assert.ok(beats.slice(1).every((e,i) => Math.abs(e.at-beats[i].at-PLAYER.sigil.beat)<.02));
+assert.ok(!sigil.portals.length && sigil.s.volley > 0);
+const phase = cast('weaver','s3');
+advance(phase, 60);
+assert.ok(Math.abs(phase.bt - .82) < .001);
+advance(phase, 40, 'light');
+assert.ok(phase.count('phaseEcho') === 3 && phase.s.phaseEcho > 0);
+assert.equal(phase.p.st, PLAYER.stamina);
+advance(phase, 292);
+assert.equal(phase.bossRate, 1);
+for (const s of [cast('weaver','s3'), rift, sigil, wrath, ward]) {
+  s.stats.boss = 'veiled-blade';
+  s.stats.aspect = 'warden';
+  s.reset();
+  assert.ok(s.duel && s.bossRate === 1 && !s.p.od && !s.p.swords && !s.clone && !s.wave);
+  assert.equal(s.portals.length + s.delayed.length, 0);
+}
+console.log('Nine Aspect skills, Shatter, clock restoration and cross-boss resets passed.');

@@ -69,7 +69,7 @@ export function makeTrail(scene, P, guard = m => m) {
     update(dt) {
       const two = P.weapon === 'blades'; R.forEach((r, i) => {
         for (const p of r.pts) p.t += dt; while (r.pts.length && r.pts[0].t > .17) r.pts.shift();
-        if (T.on && (i === 0 || two)) { const s = i ? P.swordL : P.sword; s.updateWorldMatrix(true, false); const L = P.tip.position.y; r.pts.push({ t: 0, a: V(0, L * .42, 0).applyMatrix4(s.matrixWorld), b: V(0, L * 1.04, 0).applyMatrix4(s.matrixWorld) }); if (r.pts.length > 12) r.pts.shift(); }
+        if (T.on && (i === 0 || two)) { const s = i ? P.swordL : P.sword; s.updateWorldMatrix(true, false); const L = P.tip.position.y; r.pts.push({ t: 0, a: V(0, L * .42, 0).applyMatrix4(s.matrixWorld), b: V(0, L * (T.molten ? 1.56 : 1.04), 0).applyMatrix4(s.matrixWorld) }); if (r.pts.length > 12) r.pts.shift(); }
         const n = r.pts.length; r.m.visible = n > 2; if (n < 3) return; const pos = r.g.attributes.position, uv = r.g.attributes.uv, q = r.pts;
         for (let k = 0; k < N; k++) { const f = k / (N - 1) * (n - 1), j = Math.min(n - 2, f | 0), t = f - j, z = x => q[clamp(x, 0, n - 1)]; cr(z(j - 1).a, q[j].a, q[j + 1].a, z(j + 2).a, t, A); cr(z(j - 1).b, q[j].b, q[j + 1].b, z(j + 2).b, t, B); const age = 1 - (q[j].t + (q[j + 1].t - q[j].t) * t) / .17; pos.setXYZ(k * 2, A.x, A.y, A.z); pos.setXYZ(k * 2 + 1, B.x, B.y, B.z); uv.setX(k * 2, age); uv.setX(k * 2 + 1, age); }
         pos.needsUpdate = uv.needsUpdate = true; r.m.material.uniforms.a.value = T.dim; });

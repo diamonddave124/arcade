@@ -41,7 +41,7 @@ def positions(page):
       return Object.fromEntries([...document.querySelectorAll('#btns button,#pause,#stick,#boss,#tl')].map(el=>{
         const r=el.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
         return [el.dataset.b || el.id, stage.classList.contains('rot') ?
-          [y-box.top,box.right-x,r.height,r.width] : [x-box.left,y-box.top,r.width,r.height]];
+          [y-box.top,box.right-x,r.height,r.width] : [x-box.left,y-(stage.classList.contains('native') ? 0 : box.top),r.width,r.height]];
       }));
     }""")
 
