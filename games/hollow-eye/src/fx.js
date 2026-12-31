@@ -10,7 +10,25 @@ export function makeFx(scene) {
   F.burst = (v, n, color, o = {}) => { n = Math.ceil(n * F.calm * (F.reduced ? .5 : 1)); const sp = o.speed ?? 5, sz = o.size ?? .16; for (let i = 0; i < n; i++) { const a = R() * 6.283, e = R() * 2 - .7, q = Math.sqrt(Math.max(0, 1 - e * e * .5)), s = sp * (.35 + R()); const c = Array.isArray(color) ? color[(R() * color.length) | 0] : color; F.p(v.x + rr(-.2, .2), v.y + rr(-.2, .2), v.z + rr(-.2, .2), Math.cos(a) * q * s + (o.dx || 0), e * s + (o.up ?? 1.5), Math.sin(a) * q * s + (o.dz || 0), sz * (R() < .15 ? 2.4 : .4 + R()), c, (o.life ?? .7) * (.5 + R() * .8), o); } };
   F.embers = (v, n, c = 0xffb45a, sp = 1) => { n = Math.ceil(n * F.calm); for (let i = 0; i < n; i++) F.p(v.x + rr(-.1, .1), v.y + rr(-.1, .1), v.z + rr(-.1, .1), rr(-1, 1) * sp, rr(-.3, 1.6) * sp, rr(-1, 1) * sp, rr(.025, .065), c, rr(.4, 1.1), { round: 1, g: -.6, drag: 1, hot: 2.2 }); };
   // ---- dust
-  { const n = 260, p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = R(); const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(p, 3)); const dm = F.dust = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: U.time, h: pm.uniforms.h, c: { value: V(0, 0, 0) }, pa: U.paper }, vertexShader: 'uniform float t,h;uniform vec3 c;varying float f;void main(){vec3 b=vec3(22.,13.,22.);vec3 q=position*b+vec3(sin(t*.3+position.y*20.)*.6,-t*.35,cos(t*.25+position.x*20.)*.6);q=c+mod(q-c,b)-b*.5;q.y+=5.5;vec4 m=modelViewMatrix*vec4(q,1.);gl_Position=projectionMatrix*m;f=.35+.45*fract(position.x*91.);gl_PointSize=clamp((.03+.05*fract(position.z*57.))*h*projectionMatrix[1][1]*.5/-m.z,1.,h*.03);}', fragmentShader: 'varying float f;uniform float pa;void main(){gl_FragColor=vec4(mix(vec3(.55,.52,.46),vec3(.05,.04,.05),pa),f);}' }); const d = new THREE.Points(dg, dm); d.frustumCulled = false; scene.add(d); }
+  { const n = 260, p = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) p[i] = R(); const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(p, 3)); const dm = F.dust = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: U.time, h: pm.uniforms.h, c: { value: V(0, 0, 0) }, pa: U.paper, storm: U.storm },
+    vertexShader: `uniform float t,h,storm;uniform vec3 c;varying float f,ember;
+      void main(){
+        vec3 b=vec3(22.,13.,22.);
+        float seed=fract(position.z*57.);
+        vec3 q=position*b+vec3(sin(t*.3+position.y*20.)*.6,-t*.35,cos(t*.25+position.x*20.)*.6);
+        ember=storm*step(.57,seed);
+        q.x+=storm*1.65*sin(t*1.2+position.x*25.);
+        q.y+=ember*2.1*sin(t*.96+position.z*27.);
+        q=c+mod(q-c,b)-b*.5;q.y+=5.5;
+        vec4 m=modelViewMatrix*vec4(q,1.);gl_Position=projectionMatrix*m;
+        f=.35+.45*fract(position.x*91.)+ember*.18*sin(t*6.+seed*49.);
+        gl_PointSize=clamp((.03+.05*seed+.032*ember)*h*projectionMatrix[1][1]*.5/-m.z,1.,h*.03);
+      }`,
+    fragmentShader: `varying float f,ember;uniform float pa;
+      void main(){
+        vec3 ash=mix(vec3(.55,.52,.46),vec3(.05,.04,.05),pa);
+        gl_FragColor=vec4(mix(ash,vec3(2.,.08+.53*f,.032),ember),f);
+      }` }); const d = new THREE.Points(dg, dm); d.frustumCulled = false; scene.add(d); }
 
   // ---- generic timed objects
   const live = []; const run = (o, life, up, end) => { o.visible = true; const e = { o, t: 0, life, up, end }; live.push(e); return e; }; const pool = (n, mk) => { const a = Array.from({ length: n }, () => { const o = mk(); o.visible = false; scene.add(o); return o; }); let i = 0; return () => { const o = a[i = (i + 1) % n]; for (let k = live.length - 1; k >= 0; k--) if (live[k].o === o) live.splice(k, 1); return o; }; };

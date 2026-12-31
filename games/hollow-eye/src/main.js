@@ -154,13 +154,14 @@ function placeStick() {
 for (const gesture of ['pointerdown', 'pointerup', 'touchend', 'click']) {
   window.addEventListener(gesture, () => audio.init(), { capture: true, passive: true });
 }
+const inBossIntro = () => mode === 'bladeIntro' || mode === 'wardenIntro';
 stage.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'mouse') setKeys(false);
-  if (mode === 'bladeIntro') {
+  if (inBossIntro()) {
     e.preventDefault();
     // A release over the newly visible Pause button must stay on stage.
     if (e.isTrusted) stage.setPointerCapture(e.pointerId);
-    return endBladeIntro();
+    return cine.end();
   }
   if (any) any(e);
   if (mode === 'edit') {
@@ -190,9 +191,9 @@ const up = e => { if (edit && e.pointerId === edit.id) { if (edit.moved) ui.stor
 for (const n of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'dblclick']) document.addEventListener(n, e => { if (e.cancelable) e.preventDefault(); }, { passive: false }); document.addEventListener('contextmenu', e => e.preventDefault());
 const KM = { Space: 'dodge', ShiftLeft: 'dodge', KeyF: 'guard', KeyL: 'guard', KeyJ: 'light', KeyK: 'heavy', Digit1: 's1', Digit2: 's2', Digit3: 's3', KeyR: 'heal', KeyE: 'exec' };
 window.addEventListener('keydown', e => { if (e.target.closest?.('#arcade')) return; audio.init();
-  if (mode === 'bladeIntro') {
+  if (inBossIntro()) {
     e.preventDefault();
-    return endBladeIntro();
+    return cine.end();
   }
   if (mode === 'title' && $('#go') && ['ArrowLeft','ArrowRight'].includes(e.code)) {
     e.preventDefault();
@@ -208,11 +209,11 @@ function readInput() { let x = stick.x, y = -stick.y; if (kd.KeyA || kd.ArrowLef
   if (mode === 'title') carousel.gamepad(gp);
   if (gp) {
     const moving = Math.hypot(gp.axes[0], gp.axes[1]) > .18;
-    if (mode === 'bladeIntro' && (moving || gp.axes.some(a => Math.abs(a) > .18) || gp.buttons.some(b => b.pressed))) {
+    if (inBossIntro() && (moving || gp.axes.some(a => Math.abs(a) > .18) || gp.buttons.some(b => b.pressed))) {
       // Consume the entire sample, including simultaneous buttons, until release.
       for (const i in GB) gpPrev[i] = !!gp.buttons[i]?.pressed;
       waitForCenter = moving;
-      return endBladeIntro();
+      return cine.end();
     }
     if (!moving) waitForCenter = false;
     if (moving && !waitForCenter) { x += gp.axes[0]; y -= gp.axes[1]; }
@@ -270,16 +271,22 @@ function camera(dt) {
     cam.fov+=10*lift;cam.updateProjectionMatrix();
   }
   // Blend into the actual gameplay camera, including its adaptive FOV.
-  if (mode === 'bladeIntro') {
+  if (inBossIntro()) {
     const t = cine.t, k = ease((t - 1.05) / .6);
     tmpCamQ.copy(cam.quaternion);
     tmp.copy(cam.position);
     const pull=ease((t-.37)/.67);
-    cam.position.set(b.x+.43+pull*.54, 2.48-.96*pull, b.z+2.85+2.95*pull);
-    cam.lookAt(b.x+.13, 2.72-1.06*pull, b.z);
+    if (sim.duel) {
+      cam.position.set(b.x+.43+pull*.54, 2.48-.96*pull, b.z+2.85+2.95*pull);
+      cam.lookAt(b.x+.13, 2.72-1.06*pull, b.z);
+    } else {
+      const lift = sv.reduced ? .75 : ease(t / 1.05);
+      cam.position.set(b.x - 2.3 + lift * 1.7, .65 + lift, b.z + 10.6 - lift * 2.5);
+      cam.lookAt(b.x - .5, 4.3 + lift * 1.35, b.z);
+    }
     cam.position.lerp(tmp, k);
     cam.quaternion.slerp(tmpCamQ, k);
-    cam.fov = lerp(33+8*pull, cam.fov, k);
+    cam.fov = lerp(sim.duel ? 33+8*pull : 52, cam.fov, k);
     cam.updateProjectionMatrix();
   }
   // Keep a margin above the actual moving eye, including the recoil during hitstop.
@@ -324,6 +331,19 @@ const skillSounds = {
   breaker: ['lunge', 'sunder', 'cataclysm'],
   weaver: ['riftGo', 'tide', 'odGo']
 };
+function recoil(pt, x, z, power) {
+  // The giant's spring works in world space. Keep his telegraph legible.
+  const strength = power * (sv.reduced || S.cue ? .45 : 1);
+  BA.pv.x += x * strength;
+  BA.pv.z += z * strength;
+  warden.sparks(pt, -x, -z, power);
+}
+function shatter(pt, x, z, execution = false) {
+  warden.shards(pt, x, z, execution);
+  audio.play(execution ? 'breakHim' : 'stoneBreak');
+  kick(-x, .25, -z, execution ? 7 : 3);
+  if (!sv.reduced && !S.cue) C.punch = Math.max(C.punch, execution ? .078 : .04);
+}
 function onEvent(n, d = {}) {
   const { ink, hot, skills } = sim.kit, sounds = skillSounds[sim.aspect];
   const p = sim.p, b = sim.b, od = p.od > 0 && sim.aspect === 'weaver', pal = od ? [...ICE, 0xffb347] : GOLD; const sx = Math.sin(p.yaw), sz = Math.cos(p.yaw);
@@ -371,7 +391,10 @@ function onEvent(n, d = {}) {
       // linked moves draw their own shape, so the ordinary sparks stand down
       if (!linked) { fx.burst(pt, 5 + w * 7, eye ? [...pal, 0xf0e2c0, 0xc81f2d] : pal, { speed: 3.5 + w * 1.7, size: .12 + w * .026, up: 2, g: 10, dx: -sx * 2, dz: -sz * 2, hot: 1.1, life: .55 }); fx.embers(pt, 4 + w * 3.5, od ? 0x8fdcff : 0xffb45a, 1.6 + w * .5); fx.burst(pt, 2 + w * 2, [0x0d0b0f, 0x1c171b], { speed: 4, size: .18, g: 12 }); }
       S.bossF = Math.min(.75, linked ? .3 : .2 + w * .17); if (d.rip && !d.punish) { audio.play('hitH'); audio.play('eye'); fx.cut(pt, cam, Math.random() * 3, 3.2, 0xffe6a8, .26); C.zoom = Math.max(C.zoom, .4); }
-      if (!sim.duel) BA.jolt = Math.min(1.6, .45 + w * .35);
+      if (!sim.duel) {
+        BA.jolt = Math.min(1.6, .45 + w * .35);
+        if (!linked && (d.kind === 'light' || d.kind === 'finish' || d.kind === 'heavy')) recoil(pt, sx, sz, big ? 2.8 : 1.5);
+      }
       else if (!linked) {
         if (d.kind === 'light') blade.react(.38);
         if (d.kind === 'finish') blade.react(.74);
@@ -399,7 +422,7 @@ function onEvent(n, d = {}) {
     case 'bleed': { const k = 1 - b.hp / b.maxHp, pt = bossPt(rand(1.4, 4)); if (!sim.duel) flesh.hurt(pt, k); if (d.kind === 'echo') show.echo(pt, od); break; }
     case 'parry': { const y = d.id === 'hand' ? 1.4 : 1.5; const q = V(p.x + sx * .8, y, p.z + sz * .8); fx.burst(q, 20, [...GOLD, 0xffffff], { speed: 9, size: .15, up: 2, g: 9, hot: 1.3, life: .5 }); fx.embers(q, 18, 0xffd080, 3); fx.shock(q, 2.8, 0xffe0a0, .28, cam.quaternion, 1.5); flash(.1, 0xfff0d0); S.plF = .5; C.zoom = .6; kick(sx, .1, sz, -5); audio.play('parry'); audio.duck(.2, .3);
       if (sim.duel) { blade.react(1.4); clashSparks(q,b); }
-      else BA.jolt = 1.5;
+      else { BA.jolt = 1.5; recoil(q, sx, sz, 3.2); }
       hint('okp', 'Perfect. <b>Hit now for double damage</b>', 1.6); break; }
     case 'block': { const q = V(p.x + sx * .6, 1.2, p.z + sz * .6); fx.burst(q, 14, [0xd8d8e8, 0xffb347], { speed: 5, size: .12 }); kick(-sx, 0, -sz, 3.5); audio.play('block'); hint('late', `Blocked. Tap ${btn('Parry', 'F')} later, just before it lands`, 2); break; }
     case 'guardBreak': audio.play('hurt'); S.hurt = 1; kick(-sx, -.3, -sz, 8); ui.say('Guard broken', 1); break;
@@ -577,7 +600,9 @@ function onEvent(n, d = {}) {
     case 'style': audio.heat = d.l; ui.style(d.l, d.up); if (d.up) audio.play('style', d.l); break;
     case 'exec': show.sweep(); audio.play('rift'); audio.duck(.35, .8); ghost(0xffa040, .4); later(.08, () => ghost(0xffa040, .4)); fx.shock(V(p.x, .07, p.z), 5, 0xffa040, .4); fx.burst(V(p.x, .4, p.z), 24, GOLD, { speed: 7, size: .18, up: 3 }); ui.hint.classList.remove('on'); $('#brk').classList.remove('on'); break;
     case 'execCut': { audio.play('hitH'); audio.play('eye'); const q = headW.clone(); fx.cut(q, cam, [.7, -.7, .05][d.n] + Math.random() * .2, 3.6, 0xffe0a0, .3); fx.burst(q, 11, [...pal, 0xf0e2c0], { speed: 7, size: .16, hot: 1.1, life: .5 }); S.bossF = .35; BA.jolt = 1.5; kick(d.n % 2 ? 1 : -1, .3, 0, 6); break; }
-    case 'execEnd': { audio.play('slam'); audio.play('final'); const q = headW.clone(); flash(.08, 0xfff0d0); fx.shock(V(q.x, .08, q.z), 8, 0xffb050, .5, null, 1.1); fx.burst(q, 34, [...GOLD, 0xffffff, 0xc81f2d, 0x0d0b0f], { speed: 12, size: .28, up: 4, hot: 1.5 }); fx.scar(q.x, q.z, 2.6); kick(0, -1, 0, 15); C.zoom = .8; break; }
+    case 'execEnd': {
+      if (!sim.duel) shatter(headW, -sx, -sz, true);
+      audio.play('slam'); audio.play('final'); const q = headW.clone(); flash(.08, 0xfff0d0); fx.shock(V(q.x, .08, q.z), 8, 0xffb050, .5, null, 1.1); fx.burst(q, 34, [...GOLD, 0xffffff, 0xc81f2d, 0x0d0b0f], { speed: 12, size: .28, up: 4, hot: 1.5 }); fx.scar(q.x, q.z, 2.6); kick(0, -1, 0, 15); C.zoom = .8; break; }
     case 'clash': audio.play('clang'); audio.duck(.3, .6); $('#clash').classList.add('on'); ui.hint.classList.remove('on'); break;
     case 'clashTap': { audio.play('grind'); const q = V((p.x + b.x) / 2, 2.1, (p.z + b.z) / 2); fx.embers(q, 7, 0xffc070, 3); fx.burst(q, 5, GOLD, { speed: 6, size: .1, hot: 1.6 }); kick(Math.random() - .5, Math.random() - .5, 0, 2.4); S.plF = .25; break; }
     case 'clashEnd': $('#clash').classList.remove('on'); audio.play(d.win ? 'parry' : 'clang'); if (d.win) { flash(.12, 0xfff0d0); ui.say('<b>Overpowered him</b>', 1.4); fx.shock(V(p.x, 1.4, p.z), 6, 0xffe0a0, .4, cam.quaternion, 2.2); } break;
@@ -586,7 +611,7 @@ function onEvent(n, d = {}) {
     case 'leapUp': audio.play('bossSwing'); fx.shock(V(b.x, .07, b.z), 6, 0xffd0b0, .4); fx.burst(V(b.x, .2, b.z), 34, [0x4a403c, 0x6e6258, 0xc81f2d], { speed: 8, size: .24, up: 5, g: 14 }); kick(0, 1, 0, 6); break;
     case 'leapLand': audio.play('slam'); audio.play('boom'); kick(0, -1, 0, 17); C.zoom = -.8; fx.shock(V(d.x, .07, d.z), 7, 0xffd0b0, .45); fx.burst(V(d.x, .1, d.z), 64, [0x4a403c, 0x6e6258, 0xc81f2d, 0xf0e2c0], { speed: 11, size: .3, up: 7, g: 17 }); fx.scar(d.x, d.z, 3.4); hint('eye', 'He is stuck. <b>Hit the eye</b>', 1.8); break;
     case 'drill': p.hp = p.maxHp; p.flasks = PD.flasks; ui.drill(drillName(), d.streak); if (d.streak && d.streak % 5 === 0) ui.say(`<b>${d.streak} in a row</b>`, 1.2); break;
-    case 'phase': $('#clash').classList.remove('on'); audio.play('roar'); kick(0, .5, 0, 9); flash(.3, 0xff4030); fx.shock(V(b.x, .08, b.z), 14, 0xff3a30, .7); fx.burst(V(b.x, 4, b.z), 60, CR, { speed: 11, size: .28, up: 3 }); flesh.burst(5); flesh.eye(d.n); if (d.n === 1) { audio.level = 1; ui.say('Now his right arm hunts too', 2); } if (d.n === 2) { audio.duck(.05, 2.2); later(.9, () => { audio.play('tear'); tearT = 0; U.origin.value.set(b.x, 0, b.z); }); } break;
+    case 'phase': audio.play('skyShock'); $('#clash').classList.remove('on'); audio.play('roar'); kick(0, .5, 0, 9); flash(.3, 0xff4030); fx.shock(V(b.x, .08, b.z), 14, 0xff3a30, .7); fx.burst(V(b.x, 4, b.z), 60, CR, { speed: 11, size: .28, up: 3 }); flesh.burst(5); flesh.eye(d.n); if (d.n === 1) { audio.level = 1; ui.say('Now his right arm hunts too', 2); } if (d.n === 2) { audio.duck(.05, 2.2); later(.9, () => { audio.play('tear'); tearT = 0; U.origin.value.set(b.x, 0, b.z); }); } break;
     case 'phaseGo': audio.play('drum'); if (d.n === 2) { audio.level = 2; kick(0, 1, 0, 6); } break;
     case 'finishReady': if (!sim.duel) { flesh.burst(6); flesh.eye(3); } audio.play('stagger'); audio.muffle(true); flash(.4, 0xffe0b0); $('#fin').classList.add('on'); $('#fin').querySelector('span').textContent = keys ? 'END IT  [ Click ]' : 'END IT'; break;
     case 'finisher': finisher(); break;
@@ -623,6 +648,7 @@ function resetWorld() {
   W.dive = false;
   audio.reset(sim.duel);
   fx.reset();
+  C.punch = 0;
   C.snap = true;
   C.yaw = Math.PI;
   C.side = sim.duel ? 3.15 : .95;
@@ -630,6 +656,7 @@ function resetWorld() {
   S.cueH = S.starH = S.muf = false;
   S.lookY = S.xs = S.gt = S.slow = 0;
   S.star0 = S.starC = S.starA = S.cmH = S.starE = S.cmA = undefined;
+  U.storm.value = 0;
   U.eyeMask.value.setScalar(0);
   U.origin.value.setScalar(0);
   if (sun.on) setSun(false);
@@ -661,7 +688,7 @@ function startSim() { sim.stats = { boss: sv.selectedBoss, aspect: sv.selectedAs
   inp.press = {};
 }
 function hudOn(v) { $('#hud').classList.toggle('off', !v); }
-function begin() { drill = null; ui.screen(''); if (sv.tries || sv.selectedBoss === BLADE) fight(false, true); else intro(); }
+function begin() { drill = null; fight(false, true, !sv.tries); }
 function go() { cine = null; C.cine = null; C.snap = true; any = null; $('#skip').classList.add('off'); ui.hush(); mode = 'fight'; hudOn(true); ui.fillK = null; ui.bossE.style.opacity = 1; sim.running = true; PA.over = BA.over = null; sim.b.gap = 1.0; C.side = sim.duel ? 3.15 : .95; if (!sim.duel) $('#bname b').textContent = sv.tier && !drill ? `The Hollow Eye, ${TIERS[sv.tier].name}` : BOSS.name; if (drill?.string) { ui.say('Parry white · Dodge red', 2); return; } if (drill) { ui.say(`<b>${encounter(sv.selectedBoss).moves[drill.id].name}</b> &nbsp;${encounter(sv.selectedBoss).moves[drill.id].tip}`, 4); return; } if (!coarse) hint('mv', 'WASD to move. Click to attack', 3); else hint('mv', 'Slide your left thumb to move', 2.6); }
 const spread = (H, h, L, R, t) => { const j = Math.sin(t * 45) * .05; H.set(-.3 + j, 8.6, -.7); h.set(3.5, 7.7 + j, .7); L.set(-.3, 0, 0); R.set(-.5, 0, j * 2); return { kH: 6, kh: 6, spin: 18 }; };
 const spreadS = G => G.set(-3.5, 7.7, .7);
@@ -675,6 +702,59 @@ function intro() {
     else { once('f', 10.7, () => { hudOn(false); BA.over = BA.hlOver = null; audio.ambient(0, .08); PA.over = 'still'; }); const k = clamp((t - 10.9) / 1.15); shot(lerp(-1.5, -1.9, k), lerp(1.0, 1.15, k), lerp(8.3, 8.9, k), 0, 1.35, 6.2, lerp(42, 50, k)); once('g', 10.95, () => audio.play('burn')); P.capeM.userData.u.uDis.value = k * 1.05; PA.capeWind = k * .7; if (k > 0 && k < 1 && Math.random() < .8) fx.embers(V((Math.random() - .5) * .5, lerp(.3, 1.6, k), 6.45), 2, 0xffa040, .7); P.bladeM.emissiveIntensity = inC(k) * 1.2; P.halo.visible = false;
       once('h', 12.05, () => { P.cape.visible = false; PA.capeWind = 0; PA.over = 'burst'; PA.overK = 26; PA.sp = 0; audio.play('ignite'); audio.start(0); audio.ambient(.2, .1); flash(.7, 0xffc070); P.bladeM.emissiveIntensity = P.glow; P.visor.material.color.set(P.eye); P.halo.visible = P.stage >= 2; fx.shock(V(0, .07, 6.2), 9, 0xffa040, .6); fx.shock(V(0, 1.3, 6.2), 5, 0xffe0b0, .4, cam.quaternion); fx.burst(V(0, 1.2, 6.2), 90, GOLD, { speed: 10, size: .2, up: 4, hot: 1.6 }); fx.embers(V(0, 1.2, 6.2), 60, 0xffb050, 4); kick(0, .4, 1, 12); feathers(16); }); if (t >= 12.05) { PA.size = outBack((t - 12.05) / .22); const q = t - 12.05; shot(-1.9 - q * .25, 1.2, 8.9 + q * 1.4, 0, 1.6 + q * .7, 6.2 - q * 3, 52 + q * 6); } }
   }, () => { for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; wings(true); go(); });
+}
+function wardenIntro(firstTitle) {
+  mode = 'wardenIntro';
+  PA.snapToRest(sim.p);
+  hudOn(false);
+  $('#skip').classList.remove('off');
+  const title = $('#big');
+  title.className = 'wardenTitle';
+  title.textContent = 'THE HOLLOW EYE';
+  audio.play('stoneWake');
+  BA.over = (head, hand, lean, tilt) => {
+    const rise = ease((cine.t - .12) / .53);
+    head.set(-.65, 6.1 + 1.65 * rise, 1.25 - rise);
+    hand.set(2.25 - .65 * rise, 2.4 - 1.4 * rise, .2);
+    lean.x = .39 - .35 * rise;
+    tilt.x = .68 - .36 * rise;
+    return { kH: 19, kh: 15, spin: 1.3 + 13 * rise * (1 - ease((cine.t - .62) / .5)) };
+  };
+  play(1.65, t => {
+    title.style.opacity = ease((t - .48) / .17) * (1 - ease((t - 1.18) / .28));
+    flesh.settle(t);
+    once('eye', .49, () => audio.play('eyeHorn'));
+  }, () => {
+    ui.bigOff();
+    title.style.opacity = '';
+    flesh.settle(1);
+    P.root.position.y = 0;
+    B.ballM.color.set(0xe8e0d8);
+    B.spM.color.copy(B.ballM.color);
+    B.star.material.color.set(0xffffff);
+    B.star.material.opacity = B.glow.material.opacity = 0;
+    BA.snap();
+    S.black = 0;
+    audio.reset(false);
+    audio.ambient(.2);
+    audio.start(0);
+    go();
+    // Preserve the original first-play prologue's opening gap.
+    if (!firstTitle) sim.b.gap = .7;
+  });
+}
+function wakeFlare(t) {
+  const lit = ease((t - .39) / .14);
+  const flare = lit * (1 - ease((t - .53) / .42)) * (sv.reduced ? .36 : 1);
+  B.ballM.color.set(0xe8e0d8).multiplyScalar(.04 + .96 * lit + flare);
+  B.spM.color.copy(B.ballM.color);
+  B.star.material.color.setRGB(2, 1.16, .42);
+  B.star.material.opacity = flare;
+  B.star.scale.set(10 * flare, 3 * flare, 1);
+  B.glow.material.color.setRGB(2.6, .055, .014);
+  B.glow.material.opacity = .08 * lit + flare;
+  B.glow.scale.setScalar(4.4 + 4 * flare);
+  W.evil.intensity = 7 * lit + 42 * flare;
 }
 function bladeIntro() {
   mode = 'bladeIntro';
@@ -704,10 +784,10 @@ function endBladeIntro() {
   go();
   sim.b.gap = .7;
 }
-function fight(instant, showIntro = false) { vary = {}; audio.weapon = sv.weapon || 'sword'; audio.row = 0; ui.screen(''); mode = 'ready'; startSim(); resetWorld(); wings(true); for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; hudOn(true); audio.ambient(.2); S.black = 1; S.blackTo = 0; any = null; C.cine = null; C.snap = true;
-  if (sim.duel && showIntro && !instant && !drill) return bladeIntro();
+function fight(instant, showIntro = false, firstTitle = false) { vary = {}; audio.weapon = sv.weapon || 'sword'; audio.row = 0; ui.screen(''); mode = 'ready'; startSim(); resetWorld(); wings(true); for (const s of ['#tl', '#btns', '#stick', '#pause']) $(s).style.opacity = ''; hudOn(true); audio.ambient(.2); S.black = 1; S.blackTo = 0; any = null; C.cine = null; C.snap = true;
+  if (showIntro && !instant && !drill) return sim.duel ? bladeIntro() : wardenIntro(firstTitle);
   audio.start(0); PA.over = 'burst'; PA.overK = 20; PA.sp = 0;
-  if (instant) {
+  if (instant || !sim.duel) {
     S.black = 0;
     C.yaw = sim.toBoss();
     PA.snapToRest(sim.p);
@@ -913,6 +993,7 @@ function visuals(dt, wdt, realDt=dt) {
   if (sim.duel) blade.update(wdt, sim, T, S.bossF, mode === 'bladeIntro' ? cine.t : null);
   else BA.update(wdt, sim, T);
   PA.calm = !!S.cue; PA.update(dt, p, T, T); P.root.position.y = (PA.py || 0) + (mode === 'fight' ? PA.hop : 0);
+  if (mode === 'wardenIntro') P.root.position.y -= 5 * (1 - ease((cine.t - 1.23) / .42));
   P.root.updateMatrixWorld(true); trail.on = mode === 'fight' && PA.trail > 0; trail.dim = S.cue ? .6 : 1; if (dt > .004) trail.update(dt); PA.glow = damp(PA.glow, 0, 7, dt); if (!cine || mode !== 'finisher') PA.py = 0;
   (sim.duel ? blade.target : B.eye).getWorldPosition(headW); if (p.state === 'exec' && mode === 'fight') P.root.position.y = p.y; if (mode !== 'fight') trail.clear(); starShow(dt, p, b); if (sim.wave && fx.stuck.on) fx.stuckAt(b.x, (sim.duel ? 1.35 : 3.1) + (b.y || 0), b.z, Math.atan2(cam.position.x - b.x, cam.position.z - b.z) + Math.PI, sim.wave.t, dt, p.state === 'star' ? 0 : S.cue ? .12 : show.busy() ? .10 : 1); show.update(dt, !!S.cue && mode === 'fight',realDt); if (!sim.duel) flesh.update(dt, sim, !!S.cue); { const q = show.split, u = post.U.sp.value; u.set(sv.reduced ? 0 : q.a, q.w, q.ang, q.g || 0); if (q.c) post.U.spc.value.copy(q.c.c); { const I=show.imp, w=post.U.im.value; if (I.t > 0) { tmp.copy(I.c).project(cam); w.set(tmp.x * .5 + .5, tmp.y * .5 + .5, 1); post.U.ima.value.copy(I.acc); } else w.z = 0; } const K = show.M, v = post.U.ck.value; if (K.crack > 0 && !sv.reduced) { tmp.copy(K.crackP).project(cam); v.set(tmp.x * .5 + .5, tmp.y * .5 + .5, K.crackR / (cam.position.distanceTo(K.crackP) * Math.tan(cam.fov / 114.59) * 2), K.crack); post.U.cs.value = Math.floor(K.crackP.x * 9) % 7; } else v.w = 0; }
   { const act = b.act, on = sim.beam && mode === 'fight', aim = act && act.id === 'beam' && act.stage === 0 && act.t > act.tell * .45; S.beam = damp(S.beam || 0, on ? 1 : aim ? .16 : 0, on ? 30 : 14, dt); if (on) S.bang = b.yaw + sim.beam.rel; else if (aim) S.bang = b.yaw - act.side * A.beam.arc; fx.beam(headW, b.x, b.z, S.bang || 0, S.beam); if (on) { const r = 2 + Math.random() * 13; fx.burst(V(b.x + Math.sin(S.bang) * r, .1, b.z + Math.cos(S.bang) * r), 3, [0xff4030, 0xf0e2c0], { speed: 4, size: .16, up: 4, g: 9, hot: 1.4 }); } }
@@ -920,6 +1001,14 @@ function visuals(dt, wdt, realDt=dt) {
   // eye cues
   if (S.cue) { S.cueT -= wdt; if (S.cueT < -.12) S.cue = null; } const k = S.cue ? 1 - clamp(S.cueT / S.cueD) : 0, pul = .72 + .28 * Math.sin(T * 30), body = S.cue && !S.cueH ? 1 : 0, hd = S.cue && S.cueH ? 1 : 0; const cc = S.cue === 'w' ? [1.5, 1.45, 1.3] : [2.2, .08, .08]; const gone = b.state === 'stagger' || b.state === 'finish'; if (!sim.duel) { B.ring.material.color.setRGB(...cc); B.ring.material.opacity = damp(B.ring.material.opacity, body * (.35 + .65 * k) * pul, 25, dt); B.glow.material.color.setRGB(...(body ? cc : gone ? [.7, .3, 1.6] : [1.1, .08, .08])); B.glow.material.opacity = damp(B.glow.material.opacity, body ? (.4 + .5 * k) * pul : .16, 18, dt); B.glow.scale.setScalar(body ? 5 + k * 3 : 4.4); B.sevGlow.material.color.setRGB(2.2, 2.1, 1.9); B.sevGlow.material.opacity = hd * (.3 + .6 * k) * pul; S.star = Math.max(0, S.star - wdt * 3.2); const sm = S.starH ? B.sevStar : B.star, so = S.starH ? B.star : B.sevStar; sm.material.opacity = S.star > 0 ? 1 : 0; sm.scale.setScalar(S.star > 0 ? (S.starH ? 4 : 7) * Math.sin(Math.min(1, S.star * 1.05) * 3.14) + .01 : .01); sm.material.rotation = S.star * 1.5; so.material.opacity = 0; }
   W.evil.position.set(headW.x + Math.sin(b.yaw) * 1.5, headW.y, headW.z + Math.cos(b.yaw) * 1.5); W.evil.color.setRGB(...(S.cue === 'w' && body ? [1, .95, .85] : gone ? [.6, .3, 1] : [1, .13, .1])); W.evil.intensity = (body ? 20 + 18 * k : 7) * (W.dark ? .5 : 1);
+  if (mode === 'wardenIntro') wakeFlare(cine.t);
+  if (!sim.duel && mode === 'fight') {
+    U.storm.value = damp(U.storm.value, b.phase * (sv.reduced ? .32 : .5), 3, dt);
+    if (!S.cue && !gone) {
+      B.glow.material.opacity += U.storm.value * .16 * (1 - Math.exp(-18 * dt));
+      W.evil.intensity += U.storm.value * (7 + Math.sin(T * 4) * 2);
+    }
+  }
   S.bossF = Math.max(0, S.bossF - dt * 9); const st = gone ? .1 + .05 * Math.sin(T * 7) : 0; for (const m of B.mats) m.userData.u.uFlash.value.setRGB(S.bossF * .62 + st * .8, S.bossF * .55 + st * .25, S.bossF * .42 + st * 1.6); S.plF = Math.max(0, S.plF - dt * 5); const od = p.od > 0 ? .16 + .06 * Math.sin(T * 16) : 0, ch = p.rip > 0 ? .13 + .08 * Math.sin(T * 34) : p.state === 'heavy' && !p.did ? clamp(p.t / sim.W.heavy.hit) * .22 : 0, glo = PA.glow * (S.cue ? .15 : .34), gb = p.od > 0 && sim.aspect === 'weaver';
   const glow = chipA.set(sim.kit.ink); S.perf = damp(S.perf || 0, PA.cur && mode === 'fight' ? 1 : 0, PA.cur ? 26 : 7, dt); for (const m of P.mats) { const w = m === P.wingM, r = m.userData.u.uRim.value; if (!m.userData.rim0) m.userData.rim0 = r.clone(); r.copy(m.userData.rim0); if (!w) { const k = S.perf * (S.cue ? .4 : 1); r.r += .85 * k * (gb ? .4 : 1); r.g += .5 * k * (gb ? 1.2 : 1); r.b += .2 * k * (gb ? 4 : 1); } const gl = w ? 0 : glo; m.userData.u.uFlash.value.setRGB(S.plF * .9 + ch + od * glow.r * 1.8 + gl * (gb ? .4 : 1), S.plF * .7 + ch * .5 + od * glow.g * 1.8 + gl * (gb ? .8 : .62), S.plF * .45 + od * glow.b * 1.8 + gl * (gb ? 1.3 : .28)); }
   if (gone && Math.random() < dt * 40) fx.p(b.x + (Math.random() - .5) * 3.4, Math.random() * 1.2, b.z + (Math.random() - .5) * 3.4, 0, 2 + Math.random() * 2, 0, .08 + Math.random() * .16, [0x9a5cff, 0xc79bff][Math.random() * 2 | 0], 1, { g: 0, hot: 1.3 });
@@ -929,6 +1018,9 @@ function visuals(dt, wdt, realDt=dt) {
   for (const g of ghosts) if (g.t > 0) { g.t -= dt; const q = g.t / g.life; g.m.opacity = q * .55; if (g.t <= 0) g.root.visible = false; }
   if (!sim.duel) for (const f of W.flames) if (f.on && Math.random() < dt * 5) fx.p(f.x + (Math.random() - .5) * .3, f.y + .2, f.z + (Math.random() - .5) * .3, 0, 1.4 + Math.random(), 0, .05 + Math.random() * .1, Math.random() < .5 ? 0xff5a30 : 0xffb080, 1.3, { g: -.5, hot: 1.5 });
   if (!sim.duel) { if(mode==='fight')warden.update(wdt); else warden.clear(); }
+  // Use the lens zoom independently of cinematic FOV and hitstop.
+  cam.zoom = 1 + C.punch;
+  C.punch = Math.max(0, C.punch - realDt * .62);
   fx.update(dt, wdt); camera(dt); followEye();
   if (ui.combatCues(sim, mode === 'fight')) {
     // Project the animated eye, including during head-down poses where followEye skips the mask.
@@ -988,7 +1080,7 @@ async function boot() {
     get jolt() { return BA.jolt; },
     set jolt(k) { if (sim.duel) blade.react(k); else BA.jolt = k; }
   };
-  show = makeShow({ scene, cam, fx, audio, kick, ghosts, P, B:anchor, BA:reactions, S, C, sim: () => sim, sv }); trail = makeTrail(scene, P, show.M.guardEye); flesh = makeBody({ B, scene:hall, cam, sv, audio, show, fx }); warden=makeWarden({scene:hall,fx,show,sv,sim:()=>sim}); show.flash = flash;
+  show = makeShow({ scene, cam, fx, audio, kick, ghosts, P, B:anchor, BA:reactions, S, C, sim: () => sim, sv }); trail = makeTrail(scene, P, show.M.guardEye); flesh = makeBody({ B, scene:hall, cam, sv, audio, show, shatter }); warden=makeWarden({scene:hall,fx,show,sv,sim:()=>sim}); show.flash = flash;
   title(); renderer.compile(scene, cam); last = performance.now(); requestAnimationFrame(loop);
   if (__TEST__) window.__g = { get blade(){ return blade; }, get court(){ return court; }, audio, body: flesh, found, keys: i => pageOf(i).keys, cam, scene, shotcam(o) { cam.position.copy(o.pos); cam.fov = o.fov; cam.up.set(0, 1, 0); cam.updateProjectionMatrix(); cam.lookAt(o.look); draw(); }, sim, tick, draw, get mode() { return mode; }, intro, fight, S, C, U, W, B, BA, PA, P, fx, show, ui, sv, layout, setBot(k) { bot = k ? new Bot(sim, SKILL[k]) : null; }, finisher, prepare, title, sv_: sv, drill(id, speed = 1) { drill = id ? { id, speed } : null; }, inp, press, release, renderer };
 }

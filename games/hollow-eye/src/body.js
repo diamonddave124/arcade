@@ -3,7 +3,7 @@
 import { THREE as T, U, V, rnd, clamp, canvasTex, TEX } from './gfx.js';
 const N = 256, R = Math.random, rr = (a, b) => a + (b - a) * R();
 
-export function makeBody({ B, scene, cam, sv, audio, show, fx }) {
+export function makeBody({ B, scene, cam, sv, audio, show, shatter }) {
   const data = U.plates.value.image.data, plates = [];
   const seed = rnd(91);
   // Group the triangles of a part around random centres. want = how many plates, sy = stretch of its long axis
@@ -38,11 +38,20 @@ export function makeBody({ B, scene, cam, sv, audio, show, fx }) {
   const put = q => { data[q.id * 4] = q.st * 110; data[q.id * 4 + 1] = clamp(q.heat) * 255; U.plates.value.needsUpdate = true; };
   const BIAS = { torso: 0, leg: .5, arm: .35, head: 1.3 };
   const near = (pt, st) => { let b = null, bd = 9e9; for (const q of plates) if (q.st === st) { const p = pos(q), d = p.distanceTo(pt) * .8 + BIAS[q.part] * (1.25 - want) + (nor(q).dot(cd.copy(cam.position).sub(p).normalize()) < .1 ? 1.6 : 0) + R() * .7; if (d < bd) { bd = d; b = q; } } return b; };
-  const breakOff = (q, force = 1) => { q.st = 2; q.heat = 1; put(q); const p = pos(q).clone(), n = nor(q).clone(); drop(p.addScaledVector(n, .15), n, rr(.42, .66), force); if (R() < .6) drop(p, n, rr(.22, .36), force); show.M.gush('ink', p, 3, n, 1.3, 3.4, .12, .26, .5, 0x7a1420, { g: 13, d: .7, st: 1.4 }); if (quiet <= 0) { audio.play('crackle', { g: .8 }); audio.say('stone', { g: .34, rate: 1.25 }); quiet = .22; } };
+  const breakOff = (q, force = 1) => { q.st = 2; q.heat = 1; put(q); const p = pos(q).clone(), n = nor(q).clone(); drop(p.addScaledVector(n, .15), n, rr(.42, .66), force); if (R() < .6) drop(p, n, rr(.22, .36), force); show.M.gush('ink', p, 3, n, 1.3, 3.4, .12, .26, .5, 0x7a1420, { g: 13, d: .7, st: 1.4 }); if (quiet <= 0) { audio.play('crackle', { g: .8 }); shatter(p, n.x, n.z); quiet = .22; } };
   const X = {
     plates, breakOff,
+    // Blue is the plate's outward displacement, independent of damage and heat.
+    settle(t) {
+      if (t > .64 && t < 1) return;
+      for (const q of plates) {
+        const k = clamp((t - (q.id * 17 % 31) * .013) / .19);
+        data[q.id * 4 + 2] = 255 * (1 - k * k);
+      }
+      U.plates.value.needsUpdate = true;
+    },
     get broken() { return plates.filter(q => q.st === 2).length; },
-    reset() { for (const q of plates) { q.st = q.heat = 0; } data.fill(0); U.plates.value.needsUpdate = true; for (const c of C) c.l = 0; eyeS = eyeH = 0; eyeM.uniforms.k.value.set(0, 0, 0); U.armorHot.value = 0; want = 0; },
+    reset() { for (const q of plates) { q.st = q.heat = 0; } data.fill(0); U.plates.value.needsUpdate = true; for (const c of C) c.l = 0; eyeS = eyeH = 0; eyeM.uniforms.k.value.set(0, 0, 0); U.armorHot.value = 0; want = quiet = 0; },
     // a blow landed at pt, and this much of his health is gone (0 to 1)
     hurt(pt, lost, hard = 1) { want = lost; const goal = Math.round(TOTAL * .66 * Math.pow(clamp(lost / .92), .9)); let have = X.broken, n = Math.min(hard > 1 ? 3 : 1, goal - have); while (n-- > 0) { const q = near(pt, 1) || near(pt, 0); if (!q) break; breakOff(q, hard > 1 ? 1.5 : 1); }
       // one or two more nearby are always just about to go
@@ -53,7 +62,8 @@ export function makeBody({ B, scene, cam, sv, audio, show, fx }) {
     eye(stage) { if (stage <= eyeS) return; eyeS = stage; eyeH = 1; audio.play('glass', { g: .7 }); },
     update(dt, s, cue) {
       quiet -= dt; const b = s.b, m = b.m || {}, M = show.M; let up = false; for (const q of plates) if (q.heat > 0) { q.heat = Math.max(0, q.heat - dt * (q.st === 2 ? .55 : .9)); data[q.id * 4 + 1] = q.heat * 255; up = true; } if (up) U.plates.value.needsUpdate = true;
-      U.armorHot.value += ((m.crack ? .55 + .45 * m.crack.lv / 2 : 0) - U.armorHot.value) * Math.min(1, dt * 9);
+      const heat = b.phase * (.21 + .045 * Math.sin(U.time.value * 4)) * (cue ? .5 : 1);
+      U.armorHot.value += ((m.crack ? .55 + .45 * m.crack.lv / 2 : heat) - U.armorHot.value) * Math.min(1, dt * 9);
       eyeH = Math.max(0, eyeH - dt * 1.4); eyeM.uniforms.h.value = Math.max(eyeH, eyeS === 3 ? .35 + .3 * Math.sin(U.time.value * 9) : 0); const kv = eyeM.uniforms.k.value; for (let i = 0; i < 3; i++) kv.setComponent(i, clamp(kv.getComponent(i) + (eyeS > i ? dt * 5 : 0)));
       const fight = s.running && b.state !== 'dead' && !b.air, k = (cue ? .3 : 1) * (sv.reduced ? .5 : 1), pick = () => { const q = plates[R() * TOTAL | 0]; return q; };
       if (fight) {

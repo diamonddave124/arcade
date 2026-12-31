@@ -164,6 +164,33 @@ export class Audio {
     n = { rift: 'riftGo', od: 'odGo' }[n] || n; const loud = WARN.has(n); if (loud) this.yield(); if (BANK[n]) return this.say(n, p || {}); this.to = loud ? this.warn : this.sfx; { const t = this.now(), k = n === 'no' ? .7 : .05; if (t - (this.last[n] ?? -9) < k) return; this.last[n] = t; }
     const r = .92 + Math.random() * .16, T = (...a) => this.tone(...a), H = (...a) => this.hiss(...a);
     switch (n) {
+      case 'stoneWake':
+        H('lowpass', 720, 145, 2, .74, .09, .86);
+        T('triangle', 78, 46, .46, .14, .79);
+        for (const at of [.12, .25, .36]) H('bandpass', 980, 210, 3, .39, .006, .21, { at });
+        break;
+      case 'eyeHorn':
+        // Brass attack, slightly detuned upper partial and a falling foundation.
+        T('triangle', 84, 98, .49, .064, 1.06, { rev: 1 });
+        T('sawtooth', 174, 197, .12, .085, .82);
+        T('sine', 270, 294, .16, .037, .64, { rev: 1 });
+        T('sine', 105, 38, .74, .008, .83);
+        break;
+      case 'stoneBreak':
+      case 'breakHim': {
+        const amp = n === 'breakHim' ? 1 : .48;
+        H('bandpass', 3900, 410, 1.4, .74 * amp, .002, .21);
+        for (const at of [.023, .069, .102]) {
+          H('highpass', 1600, 6200, .8, .22 * amp, .002, .12, { at });
+        }
+        T('triangle', 410, 137, .29 * amp, .003, .32, { rev: 1 });
+        T('sine', 142, 32, .89 * amp, .003, .64, { sl: .36 });
+        break;
+      }
+      case 'skyShock':
+        H('bandpass', 4800, 130, .95, .71, .004, .54, { rev: 1 });
+        T('sine', 214, 42, .71, .002, .66, { sl: .32 });
+        break;
       case 'unsheathe':
         // Scabbard scrape, ringing steel and a short low title accent.
         H('bandpass', 1050, 7600, 3, .6, .09, .35);

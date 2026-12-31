@@ -5,8 +5,14 @@ const { Mesh, Group } = THREE;
 export function makeWorld(scene) {
   const W = {}; const R = 21;
   // --- sky from the painting
-  const skyM = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { map: { value: TEX.sky }, uP: U.paper, uDim: { value: .34 }, t: U.time }, vertexShader: 'varying vec2 vU;varying float vY;void main(){vU=uv;vY=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 vU;varying float vY;uniform sampler2D map;uniform float uP,uDim,t;${NOISE}
-    void main(){vec2 u=vec2(vU.x*5.,vU.y);u.x+=t*.0016;u+=vec2(vn(u*7.+t*.05),vn(u*7.-t*.05))*.006;vec3 c=texture2D(map,u).rgb;c=mix(c*uDim*vec3(1.,.93,.88),c*1.0,uP);float low=smoothstep(.16,.0,vU.y);c=mix(c,vec3(.62,.05,.07)*mix(.55,1.1,uP),low*.8);float te=smoothstep(.62,.98,vU.y+(fbm(vec2(vU.x*46.,vU.y*7.))-.5)*.34);c=mix(c,vec3(.006,.006,.008),smoothstep(.45,.52,te));gl_FragColor=vec4(c,1.);}` });
+  const skyM = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { map: { value: TEX.sky }, storm: U.storm, uP: U.paper, uDim: { value: .34 }, t: U.time }, vertexShader: 'varying vec2 vU;varying float vY;void main(){vU=uv;vY=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 vU;varying float vY;uniform sampler2D map;uniform float uP,uDim,t,storm;${NOISE}
+    void main(){vec2 u=vec2(vU.x*5.,vU.y);u.x+=t*.0016;u+=vec2(vn(u*7.+t*.05),vn(u*7.-t*.05))*.006;vec3 c=texture2D(map,u).rgb;float ridge=dot(c,vec3(.45,.4,.15));
+      c=mix(c*uDim*vec3(1.,.93,.88),c,uP);
+      // The painted cloud edges carry the hot light through the paper reveal.
+      float fire=smoothstep(.055,.48,ridge+.04*sin(t*1.6+u.x*11.));
+      vec3 front=mix(vec3(.27,.003,.011),vec3(.96,.28,.033),fire);
+      c=mix(c,c*vec3(.78,.38,.34)+front*(.24+.55*fire),storm);
+      float low=smoothstep(.16,.0,vU.y);c=mix(c,vec3(.62,.05,.07)*mix(.55,1.1,uP),low*.8);float te=smoothstep(.62,.98,vU.y+(fbm(vec2(vU.x*46.,vU.y*7.))-.5)*.34);c=mix(c,vec3(.006,.006,.008),smoothstep(.45,.52,te));gl_FragColor=vec4(c,1.);}` });
   const sky = W.sky = new Mesh(new THREE.CylinderGeometry(70, 70, 78, 40, 1, true), skyM); sky.position.y = 30; sky.renderOrder = -10; scene.add(sky); W.skyM = skyM;
   const cap = new Mesh(new THREE.CircleGeometry(70, 24), new THREE.MeshBasicMaterial({ color: 0x060507, side: THREE.DoubleSide, fog: false })); cap.rotation.x = Math.PI / 2; cap.position.y = 69; scene.add(cap); W.cap = cap;
 
@@ -55,8 +61,19 @@ export function makeWorld(scene) {
   const sg = new THREE.PlaneGeometry(1, 28); { const p = sg.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, Math.sign(p.getX(i)) * (p.getY(i) > 0 ? 3.1 : 6.6) + (p.getY(i) > 0 ? -1.6 : 0)); } const shaft = W.shaft = new Mesh(sg, shaftM); shaft.position.y = 14; shaft.renderOrder = -4; scene.add(shaft);
   const haze = W.haze = new THREE.Sprite(new THREE.SpriteMaterial({ map: gt, color: 0x8f8472, transparent: true, opacity: .42, depthWrite: false, fog: false })); haze.renderOrder = -5; haze.scale.set(17, 17, 1); scene.add(haze);
 
-  // crimson mist
-  W.mist = []; for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: gt, color: 0xb3121f, transparent: true, opacity: .3, depthWrite: false })); s.userData = { a: i / 14 * 6.283, r: .6 + (i % 3) * .7, p: i * 1.7 }; scene.add(s); W.mist.push(s); }
+  // Batch the Torn Sky mist to leave room for the impact ribbons. Keep the
+  // original sprite transforms and material available to the court's clones.
+  const mistMap = new THREE.SpriteMaterial({ map: gt, color: 0xb3121f, transparent: true, opacity: .3, depthWrite: false });
+  W.mist = Array.from({ length: 14 }, (_, i) => {
+    const sprite = new THREE.Sprite(mistMap);
+    sprite.userData = { a: i / 14 * 6.283, r: .6 + (i % 3) * .7, p: i * 1.7 };
+    return sprite;
+  });
+  const mist = new THREE.InstancedMesh(new THREE.PlaneGeometry(),
+    new THREE.MeshBasicMaterial({ map: gt, color: mistMap.color, transparent: true, depthWrite: false }), W.mist.length);
+  mist.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mist.frustumCulled = false;
+  scene.add(mist);
 
   // lights
   W.hemi = new THREE.HemisphereLight(0xb9b0a6, 0x2a1a1c, .95); scene.add(W.hemi); const key = W.key = new THREE.DirectionalLight(0xffeeda, 2.0); key.position.set(3, 24, 5); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); const sc = key.shadow.camera; sc.left = sc.bottom = -17; sc.right = sc.top = 17; sc.near = 4; sc.far = 45; key.shadow.bias = -.002; key.shadow.normalBias = .05; scene.add(key, key.target);
@@ -64,7 +81,14 @@ export function makeWorld(scene) {
   scene.background = new THREE.Color(.006, .006, .008); scene.fog = new THREE.FogExp2(0x0d0a0c, .021); const fogA = new THREE.Color(0x0d0a0c), fogB = new THREE.Color(0xd8caa8), hA = new THREE.Color(0xc6c5ce), hB = new THREE.Color(0xfff2da), gA = new THREE.Color(0x463341), gB = new THREE.Color(0xa08a78);
   W.update = (dt, t, cam, bx, bz, by = 5) => { { const cr = Math.hypot(cam.position.x, cam.position.z), ca = Math.atan2(cam.position.x, cam.position.z); for (const [m, a, x, z] of W.pillars) { const da = Math.abs(Math.atan2(Math.sin(a - ca), Math.cos(a - ca))); m.visible = !(Math.hypot(x - cam.position.x, z - cam.position.z) < 2.4 || (cr > 17.5 && da < .3)); } } const p = U.paper.value; scene.fog.color.lerpColors(fogA, fogB, p); scene.fog.density = lerp(.021, .011, p); W.hemi.color.lerpColors(hA, hB, p); W.hemi.groundColor.lerpColors(gA, gB, p); W.hemi.intensity = lerp(1.04, 1.9, p); W.shaftM.uniforms.a.value = 1 - p; shaft.visible = p < .98; hole.visible = cap.visible = p < .5; const dark = p > .02; paper.visible = inkDisc.visible = dark; key.intensity = lerp(2.38, 1.7, p);
     const dx = bx - cam.position.x, dz = bz - cam.position.z, n = Math.hypot(dx, dz) || 1; haze.position.set(bx + dx / n * 5, by + .5, bz + dz / n * 5); haze.material.opacity = lerp(.3, .0, p); shaft.position.set(bx + dx / n * 3.4, 14, bz + dz / n * 3.4); shaft.rotation.y = Math.atan2(-dx, -dz);
-    for (const m of W.mist) { const u = m.userData, a = u.a + t * .12, br = 1 + Math.sin(t * .8 + u.p) * .2; m.position.set(bx + Math.cos(a) * u.r * 1.7, .55 + Math.sin(t * .6 + u.p) * .15, bz + Math.sin(a) * u.r * 1.2); m.scale.set(3.4 * br, 1.9 * br, 1); m.material.opacity = lerp(.3, .42, p); }
+    for (let i = 0; i < W.mist.length; i++) {
+      const m = W.mist[i], u = m.userData, a = u.a + t * .12, br = 1 + Math.sin(t * .8 + u.p) * .2;
+      m.position.set(bx + Math.cos(a) * u.r * 1.7, .55 + Math.sin(t * .6 + u.p) * .15, bz + Math.sin(a) * u.r * 1.2);
+      m.scale.set(3.4 * br, 1.9 * br, 1);
+      mist.setMatrixAt(i, m.matrix.compose(m.position, cam.quaternion, m.scale));
+    }
+    mist.instanceMatrix.needsUpdate = true;
+    mist.material.opacity = lerp(.3, .42, p);
     for (const f of W.flames) { const gone = U.reveal.value > 0 && Math.hypot(f.x - U.origin.value.x, f.z - U.origin.value.z) < U.reveal.value; f.s.visible = f.c.visible = !gone; f.on = !gone; const k = .85 + Math.sin(t * 17 + f.x) * .1 + Math.sin(t * 29 + f.z) * .08; f.c.scale.set(k, .8 + k * .4, k); f.s.material.opacity = .5 * k; } };
   return W;
 }
