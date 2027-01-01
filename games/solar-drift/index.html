@@ -454,7 +454,6 @@ function pulseJump(dt) {
   camera();
   if (t===1) {
     jump=null;
-    brake=true; // Require a fresh press before descending.
     flash=1;
     sweep(180,54,.28);
   }
@@ -508,9 +507,10 @@ function fly(dt) {
   steer(dt);
   locate();
   const pressed=pulseId!==null || keys.has('Space');
-  if (!pressed || !orbit || orbit.alignment<Math.SQRT1_2) brake=false;
-  const thrust=pressed && !brake && !ship.hold;
+  if (!pressed) brake=false;
   const facing=orbit && orbit.alignment>=Math.SQRT1_2;
+  // Turning away permits departure, but cannot substitute for releasing Pulse.
+  const thrust=pressed && !ship.hold && !(brake && facing);
   approach=!!(thrust && facing);
   const steering=(stick && hypot(stick.x,stick.y)>.4) || abs(ship.turn)+abs(ship.lift)>.45;
   if (!thrust || steering) jump=null;
@@ -524,6 +524,8 @@ function fly(dt) {
   }
   locate();
   const zone=jump ? null : system.planets.find(p=>p.ratio<=VIEW+.001);
+  // Both manual flight and completed jumps enter through this transition.
+  if (zone!==orbit) brake=!!zone && pressed;
   if (zone && zone!==orbit) {
     $('status').textContent='Viewing orbit of '+zone.name+'.';
     sweep(220,390,.32);
@@ -1179,6 +1181,7 @@ function markers(fs) {
   const high=top+fs*4.8, low=by-fs*3.3;
   const labels=[];
   for (const p of system.planets) {
+    if (obstructed(p)) continue;
     const {x,y,z,radius}=project(p.delta,p.r);
     const color=p.found ? gold : cyan;
     if (z<=0 || x<margin || x>W-margin || y<high || y>low) {
@@ -1370,12 +1373,17 @@ space.addEventListener('pointermove',e=>{
   stick.x=x/radius;
   stick.y=y/radius;
 });
+function releasePulse() {
+  if (pulseId!==null || keys.has('Space')) return;
+  jump=null;
+  brake=approach=false;
+}
 for (const event of ['pointerup','lostpointercapture']) {
   space.addEventListener(event,e=>{
     if (e.pointerId===stick?.id) stick=null;
     if (e.pointerId===pulseId) {
-      pulseId=jump=null;
-      brake=approach=false;
+      pulseId=null;
+      releasePulse();
     }
   });
 }
@@ -1401,7 +1409,10 @@ window.addEventListener('keydown',e=>{
     keys.add(e.code);
   }
 });
-window.addEventListener('keyup',e=>keys.delete(e.code));
+window.addEventListener('keyup',e=>{
+  keys.delete(e.code);
+  if (e.code==='Space') releasePulse();
+});
 for (const event of ['gesturestart','gesturechange','gestureend','contextmenu']) {
   document.addEventListener(event,e=>e.preventDefault(),{passive:false});
 }
