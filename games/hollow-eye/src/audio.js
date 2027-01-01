@@ -317,7 +317,12 @@ export class Audio {
       case 'beam': T('sawtooth', 92, 100, .26, .04, 1.2); T('sawtooth', 138, 150, .18, .04, 1.2); H('bandpass', 900, 2600, 1.2, .5, .05, 1.25, { rev: 1 }); break;
       case 'absorb': T('sine', 50, 300, .5, 1.4, .5, { rev: 1 }); T('sawtooth', 80, 480, .1, 1.5, .4, { rev: 1 }); H('bandpass', 300, 4200, 1, .5, 1.5, .3, { rev: 1 }); break;
       case 'style': for (let i = 0; i <= (p || 1); i++) T('square', 440 * Math.pow(1.335, i), 440 * Math.pow(1.335, i), .055, .002, .12, { at: i * .045, rev: 1 }); break;
-      case 'chime': T('triangle', 2093, 2093, .26, .001, .5, { rev: 1 }); T('sine', 3136, 3136, .18, .001, .42, { rev: 1 }); break;
+      case 'chime': {
+        const pitch = p ?? 1;
+        T('triangle', 2093*pitch, 2093*pitch, .26, .001, .5, { rev: 1 });
+        T('sine', 3136*pitch, 3136*pitch, .18, .001, .42, { rev: 1 });
+        break;
+      }
       case 'chimeLow': T('triangle', 1046, 1046, .24, .001, .34, { rev: 1 }); T('sine', 1568, 1568, .09, .001, .2, { rev: 1 }); break;
       case 'mark': T('square', 620 * r, 560, .05, .002, .07); break;
       case 'ring': T('sawtooth', 130, 520, .2, .05, .4, { rev: 1 }); H('bandpass', 400, 1700, 2, .5, .03, .4); break;

@@ -1,3 +1,4 @@
+import { echoCommit, echoGaze, stepPulse } from './apex.js';
 import { modifiers } from './oaths.js';
 import { takePortal, prepareSwing, surgeHit, signature } from './surge.js';
 import { STING, stingGap, stingHP, stepSting, stingMoves } from './sting.js';
@@ -14,6 +15,7 @@ export class Sim {
 
   reset(firstTime = false) {
     this.boons = null;
+    this.apex = false;
     this.grace = this.practice ? 0 : this.stats.grace || 0;
     this.oaths = modifiers();
     this.incoming = 1 - this.grace / 100;
@@ -669,6 +671,12 @@ export class Sim {
   hitBoss(dmg, stag, kind, stop, eye = false, surge = 0, punish = false) {
     const b = this.b, p = this.p; if (b.state === 'dead' || this.over) { this.soft = false; return; }
     if (b.state === 'trans') { this.emit('immune'); return; }
+    if (b.act?.pulse && (kind === 'rift' || kind === 'crescent' || kind === 'cross')) {
+      b.act.pulse = null;
+      // A Surge interrupt following a deflect also breaks posture.
+      if (p.rip > 0) this.addStag(B.stagger);
+      this.emit('interruptPulse');
+    }
     if (kind === 'heavy') this.boons?.emit('onHeavyHit');
     if (kind === 'fin') this.boons?.emit('onFinisher');
     if (this.duel && kind === 'heavy' && this.stats.weapon === 'hammer') dmg *= hammerHeavy[this.aspect];
@@ -761,11 +769,19 @@ export class Sim {
     if (p.state === 'dead') { this.stepHand(dt); return; }
     // Keep the player clock live, but suppress even proximity/rear counters.
     if (this.time < b.readyUntil) return;
+    if (b.act?.pulse) stepPulse(this,b.act,dt);
     if (this.sting) return stepSting(this, dt);
     if (this.duel) return stepDuel(this, dt);
     if (this.lateRing > 0) { this.lateRing -= dt; if (this.lateRing <= 0) { const r = { x: b.x, z: b.z, r: 1.2, n: 0, id: 'leap' }; this.rings.push(r); this.emit('ring', r); } }
-    this.stepHand(dt);
-    if (b.act) this.stepAct(dt);
+    // Let paired Hands follow the echo instead of striking through it.
+    const echo = this.apex && b.phase > 0 && echoCommit(b.act?.id ?? b.queue[0]);
+    if (!echo || this.hand.state !== 'rest') this.stepHand(dt);
+    if (echo && (this.hand.state === 'aim' || this.hand.state === 'stab')) return;
+    if (b.act) {
+      const c = b.act, stage = c.stage;
+      this.stepAct(dt);
+      if (echo && b.act === c && c.stage !== stage && !this.over) echoGaze(this,c);
+    }
     else if (b.queue.length) this.startAct(b.queue.shift());
     else {
       this.turn(dt, 3.2); const d = this.dist();
@@ -781,6 +797,10 @@ export class Sim {
     const blades = base && this.stats.weapon === 'blades';
     let s;
     if (this.practice) { if (b.n) { this.pr.streak = this.pr.hit ? 0 : this.pr.streak + 1; this.emit('drill', { streak: this.pr.streak }); } this.pr.hit = false; const id = this.practice.id; s = id === 'hand' ? { b: [], h: [0] } : { b: [id] }; }
+    else if (this.apex && b.phase && band === 'far' && b.lastFar !== 'beam') {
+      b.lastFar = 'beam';
+      s = {b:['beam']};
+    }
     else if (band === 'far') {
       // Keep Falling Eye exclusive to the higher tiers. Both ground attacks
       // target the hunter even across the full diameter of the arena.
@@ -831,6 +851,7 @@ export class Sim {
   }
   endAct() {
     const b = this.b, next = b.queue[0];
+    if (b.act?.pulse) return;
     // Decide at the chain boundary, after recovery. Keep the rolled neutral
     // gap, independent Hand clock and any already telegraphed hazards.
     if (next && !this.practice) {

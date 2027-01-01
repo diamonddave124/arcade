@@ -101,17 +101,18 @@ function pick(s) {
   b.gap = s.practice ? 1 : (1.10 - .14 * b.phase + .32 * s.rng()) * s.tier.gap;
 }
 
-function start(s, counter = false) {
+function start(s, counter = false, silk = false) {
   const b = s.b;
   const followUp = b.stringQueue === b.queue;
   if (!followUp) b.stringName = b.queue.join(' ');
   const id = b.queue.shift(), a = bladeMoves[id];
   b.stringQueue = b.queue.length ? b.queue : null;
-  const tell = Math.max(a.minTell ?? .56, a.tell * s.tempo) * (b.m.slow?.k || 1);
+  const tell = (silk ? 1.12 : Math.max(a.minTell ?? .56, a.tell * s.tempo)) * (b.m.slow?.k || 1);
   if (b.m.slow) { s.unbrand('slow'); s.emit('late', { id }); }
   b.pressure = 0;
   b.sw = -(b.sw || -1);
   b.act = { id, t: 0, tell, stage: 0, counter, side: b.sw, last: !b.queue.length, string: followUp ? b.stringName : null };
+  if (silk) b.act.silk = true;
   // The opening pair stays familiar. Enter Rising Slash from the flank
   // in the Stance's rise/low pair, using the same lock and damage window.
   b.act.flank = !b.phase && id==='rise' && b.queue[0]==='low';
@@ -168,6 +169,7 @@ export function duelMultiplier(s, punish, rip) {
 function strike(s, c) {
   const a = bladeMoves[c.id], b = s.b;
   const result = s.strike(c.id, a.dmg, b.x, b.z, a.parry, c.string);
+  if (c.silk && result === 'parried' && !s.p.caught) s.addStag(BOSS.stagger);
   if (result === 'hit' && !s.pendingStagger) {
     b.stag = Math.max(0, b.stag - 38);
     b.guardUntil = s.time + .85;
@@ -345,7 +347,7 @@ function advanceBlade(s, dt) {
     }
     if (!c.locked) {
       if (!b.air) s.turn(dt, c.id === 'reverse' ? 16 : 9);
-      if (!lunge && !jump && c.id !== 'ink' && c.id !== 'mist' && s.dist() > 3.7) {
+      if (!c.silk && !lunge && !jump && c.id !== 'ink' && c.id !== 'mist' && s.dist() > 3.7) {
         const k = dt*approachSpeed/s.dist();
         b.x += (p.x-b.x)*k;
         b.z += (p.z-b.z)*k;
@@ -356,7 +358,7 @@ function advanceBlade(s, dt) {
       c.x = b.x; c.z = b.z;
       c.distance = Math.max(0, Math.min(dash ? 14 : thrustDistance, s.dist() - duelGap));
       if (iai) c.distance = Math.min(14,s.dist()+duelGap);
-      if (!lunge) c.distance = Math.max(0, Math.min(snapDistance, s.dist()-duelGap));
+      if (!lunge && !c.silk) c.distance = Math.max(0, Math.min(snapDistance, s.dist()-duelGap));
       c.locked = left <= (dash ? .48 : jump ? .36 : .29);
     }
     if (jump && left < c.tell * .78) {
@@ -413,5 +415,14 @@ function advanceBlade(s, dt) {
     }
   }
   if (c.id === 'ink' && !c.done) wave(s, c, dt);
-  if (c.t >= c.end) s.endAct();
+  if (c.t >= c.end) {
+    // Branch before range pruning so a retreat can bait the gap-closer.
+    const silk = s.apex && b.phase && b.queue.length &&
+      (c.id === 'step' || c.id === 'rise' || c.id === 'cut' && b.queue[0] === 'low');
+    s.endAct();
+    if (silk) {
+      b.queue = ['cut'];
+      start(s,false,true);
+    }
+  }
 }

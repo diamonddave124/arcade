@@ -44,6 +44,12 @@ assert.equal(silent.ok,false);
 console.log('PASS: distinct arcade cues, peak limits, rapid combos and silent headless playback');
 
 // Compare scheduled warning gestures without opening an audio device.
+for (const pitch of [1,1.25]) {
+  const sound = new Audio(), notes = [];
+  Object.assign(sound,{ok:true,on:true,last:{},yield:()=>{},now:()=>1,tone:(_,hz)=>notes.push(hz)});
+  sound.play('chime',pitch);
+  assert.deepEqual(notes,[2093*pitch,3136*pitch]);
+}
 const cues = new Set();
 for (const id of ['rise','low','cleave','reverse','iai','feint','mist','vault']) {
   const {parry} = bladeMoves[id];

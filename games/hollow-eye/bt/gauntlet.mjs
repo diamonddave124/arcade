@@ -1,5 +1,6 @@
 import { curses, modifiers, toggleGrace, selectOaths } from '../src/oaths.js';
 import assert from 'node:assert/strict';
+import { CombatTrial } from '../src/trial.js';
 import { Sim } from '../src/sim.js';
 import { ASPECTS } from '../src/aspects.js';
 import { BoonBus, duos, boons, keysFor, primers, wires } from '../src/boons.js';
@@ -201,10 +202,11 @@ assert.equal(assisted.grade,undefined);
 assert.equal(legacy.bestGrade,'S');
 assert.deepEqual(legacy.lay.heavy,[2,3,4,.8]);
 assert.equal(legacy.bestHeat,undefined);
+assert.equal(legacy.apexClears,undefined);
 const ids = curses.map(([id])=>id);
-assert.deepEqual([...new Set(Array.from({length:64},(_,mask)=>
+assert.deepEqual([...new Set(Array.from({length:1<<ids.length},(_,mask)=>
   modifiers(ids.filter((_,i)=>mask & (1<<i))).heat))].sort((a,b)=>a-b),
-  [0,1,2,3,4,5,6,7,8,9,10]);
+  [0,1,2,3,4,5,6,7,8,9,10,11,12]);
 const oathSave = {weapon:'sword',selectedAspect:'warden',grace:true};
 selectOaths(oathSave,ids);
 assert.deepEqual(oathSave.activeOaths,[]);
@@ -216,7 +218,7 @@ assert.deepEqual(oathSave.activeOaths,[]);
 oathSave.activeOaths = ids;
 const hot = new Gauntlet(oathSave);
 assert.equal(hot.grace,0);
-assert.deepEqual(hot.mods,{heat:10,timing:.82,cards:2,speed:1.12,heal:.5,damage:1.15,stagger:.78,surge:.82});
+assert.deepEqual(hot.mods,{heat:12,apex:true,timing:.82,cards:2,speed:1.12,heal:.5,damage:1.15,stagger:.78,surge:.82});
 const heated = setup('warden',[]);
 hot.enter(heated);
 assert.equal(heated.bossRate,1.12);
@@ -267,14 +269,167 @@ for (const stage of ['second','greed','final']) {
 hot.round = 3;
 hot.endRound(heated,false,oathSave);
 assert.equal(oathSave.bestHeat,undefined);
+assert.equal(oathSave.apexClears,undefined);
 hot.endRound(heated,true,oathSave);
-assert.equal(oathSave.bestHeat,10);
-assert.deepEqual(oathSave.bestHeatByWeapon,{sword:10});
+assert.equal(oathSave.bestHeat,12);
+assert.equal(oathSave.apexClears,1);
+assert.deepEqual(oathSave.bestHeatByWeapon,{sword:12});
 for (const practice of [null,{speed:1}]) {
   heated.practice = practice;
   heated.reset();
   assert.deepEqual(heated.oaths,modifiers());
   assert.equal(heated.incoming,1);
+  assert.equal(heated.apex,false);
   assert.equal(heated.bossRate,1);
 }
 console.log('PASS: 24 Boons + Glass Vow, 15 pairs, depth, cooldown, drafts, endurance, GRACE and legacy records');
+
+// Drive real commitments through the fixed step. No timeouts independent of
+// the boss clock, even when a parry freezes both combatants.
+function remix(boss,queue,activeOaths=['apex','haste','relentless'],phase=1) {
+  const events = [];
+  const s = new Sim((name,data)=>events.push({name,data,at:s.time}),()=>.5);
+  Object.assign(s.stats,{boss,weapon:'sword',aspect:'breaker'});
+  s.reset();
+  const hp = s.b.hp;
+  if (activeOaths) {
+    const r = new Gauntlet({gauntlet:{completed:1},activeOaths},()=>0);
+    r.round = r.order.findIndex(e=>e.id===boss)+1;
+    r.enter(s);
+    assert.equal(s.b.hp,hp*[.78,.88,1][r.round-1]);
+  }
+  s.running=true;
+  if (s.b.readyUntil) {
+    advance(s,77);
+    assert.ok(!s.b.act && !events.some(e=>e.name==='tell'));
+  }
+  s.b.phase=phase;
+  s.b.queue=queue.split(' ');
+  s.b.gap=10;
+  s.p.z=s.b.z+4;
+  s.events=name=>events.filter(e=>e.name===name);
+  return s;
+}
+function until(s,condition) {
+  for(let i=0;i<300;i++) {
+    if (condition()) return;
+    advance(s,1);
+  }
+  assert.fail(s.boss+' missed '+condition);
+}
+const [eye,blade,sting] = new Gauntlet({},()=>0).order.map(e=>e.id);
+const attacks = [[eye,'sweep'],[blade,'rise cut cleave'],[sting,'impale']];
+for (const [boss,queue] of attacks) {
+  // Compare actual windups, releases and hit outcomes in base and unheated runs.
+  const traces = [null,[]].map(oaths=>{
+    const s = remix(boss,queue,oaths);
+    const trace=[];
+    for(let i=0;i<210;i++) {
+      advance(s,1);
+      const c=s.b.act;
+      assert.ok(!s.apex && !c?.pulse && !c?.silk);
+      trace.push([c?.id,c?.stage,c?.tell,c?.t,s.dist(),s.p.hp]);
+    }
+    return trace;
+  });
+  assert.deepEqual(...traces);
+  if (boss!==sting) {
+    const opening=remix(boss,queue,['apex'],0);
+    advance(opening,210);
+    assert.equal(opening.events('pulse').length,0);
+    assert.ok(!opening.events('tell').some(e=>e.data.dur===1.12));
+  }
+  for(const reset of ['phase','finish','restart']) {
+    const s=remix(boss,queue);
+    until(s,()=>s.b.act?.pulse || s.b.act?.silk);
+    if(reset==='restart') {
+      s.reset();
+      assert.ok(!s.apex && !s.boons);
+      s.running=true;
+      s.b.gap=10;
+    } else {
+      if(reset==='finish') s.b.phase=2;
+      s.hitBoss(1e6,0,'light',0);
+      assert.equal(s.b.state,reset==='finish'?'finish':'trans');
+    }
+    assert.equal(s.b.act,null);
+    advance(s,120);
+    assert.equal(s.events('pulse').length,0);
+    assert.ok(!s.events('steel').some(e=>e.data.id==='cut'));
+  }
+}
+for (const id of ['sweep','hammer','beam']) {
+  const s=remix(eye,id);
+  s.p.inv=4;
+  until(s,()=>s.b.act?.pulse);
+  s.p.inv=0;
+  until(s,()=>s.events('pulse').length);
+  assert.equal(s.events('glint').filter(e=>e.data.echo).length,1);
+  assert.equal(s.s.hits,1);
+  advance(s,60);
+  assert.equal(s.events('pulse').length,1);
+}
+for (const short of [true,false]) {
+  const s=remix(eye,'sweep');
+  until(s,()=>s.b.act?.pulse);
+  const trial=new CombatTrial(s,{trialProgress(){},trialCue(){}},s.aspect,short);
+  s.practice=trial.practice;
+  trial.stage();
+  assert.ok(!s.apex && !s.boons && !s.b.act && s.bossRate===1);
+  advance(s,120);
+  assert.equal(s.events('pulse').length,0);
+  assert.equal(s.b.act?.tell,short ? undefined : .9);
+}
+const twice=remix(eye,'sweep');
+twice.handQ=[0];
+until(twice,()=>twice.b.act?.t>=twice.b.act?.tell+.035);
+twice.tryAction('guard');
+until(twice,()=>twice.b.act?.pulse?.glint);
+assert.equal(twice.s.parries,1);
+assert.equal(twice.hand.state,'rest');
+advance(twice,10);
+twice.tryAction('guard');
+until(twice,()=>twice.s.parries===2);
+assert.equal(twice.s.hits,0);
+assert.ok(twice.pendingStagger);
+const punish=remix(eye,'sweep');
+until(punish,()=>punish.b.act?.t>=punish.b.act?.tell+.035);
+punish.tryAction('guard');
+until(punish,()=>punish.b.act?.pulse);
+punish.tryAction('s1');
+until(punish,()=>punish.b.state==='stagger');
+assert.equal(punish.events('interruptPulse').length,1);
+assert.equal(punish.events('pulse').length,0);
+const silk=remix(blade,'rise cut cleave');
+silk.p.inv=2;
+until(silk,()=>silk.b.act?.silk);
+assert.deepEqual(silk.b.queue,[]);
+silk.p.z=silk.b.z+8;
+silk.p.inv=0;
+const cut=silk.b.act;
+until(silk,()=>cut.tell-cut.t<.18);
+assert.equal(silk.dist(),8);
+silk.tryAction('guard');
+until(silk,()=>silk.b.state==='stagger');
+assert.ok(silk.dist()<4 && silk.s.parries===1 && silk.s.hits===0);
+for(const id of ['impale','crusher','quarry','skitter']) {
+  const s=remix(sting,id);
+  s.p.inv=3;
+  until(s,()=>s.b.act?.pulse);
+  assert.ok(!s.b.act.wave);
+  s.p.inv=0;
+  advance(s,80);
+  assert.equal(s.events('pulse').length,1);
+  assert.equal(s.s.hits,1);
+}
+for(const action of ['move','s1']) {
+  const s=remix(sting,'impale');
+  s.p.inv=2;
+  until(s,()=>s.b.act?.pulse);
+  s.p.inv=0;
+  if(action==='s1') s.tryAction('s1');
+  for(let i=0;i<80;i++) s.step(1/60,{...input,mx:Number(action==='move')});
+  assert.equal(s.s.hits,0);
+  assert.equal(s.events('pulse').length,Number(action==='move'));
+}
+console.log('PASS: Apex isolation, Echo Gaze, Feint-to-Silk, Quarry Aftershock, interrupts and resets');

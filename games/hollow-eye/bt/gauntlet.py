@@ -185,18 +185,27 @@ with sync_playwright() as pw:
         owned('#grace')
         assert js('G.sv.grace')
         owned('#oaths')
-        for id in ['razor','scarcity','haste','frail','relentless','drought']:
+        for id in ['apex','razor','scarcity','haste','frail','relentless','drought']:
             owned(f'[data-oath={id}]')
-        safe('.oaths,.oaths header,.oaths>div,.oaths button,.oaths span')
+        safe('.oaths,.oaths header,.oaths>div,.oaths button,.oaths span,.oaths b,.oaths strong')
+        assert js("""(() => {
+          const tiles=[...document.querySelectorAll('.oaths>div button')].map(e=>e.getBoundingClientRect());
+          const apex=tiles.pop();
+          return tiles.length===6 && tiles.every((r,i)=>r.height>=44 &&
+            r.top===tiles[i<3?0:3].top && r.left===tiles[i%3].left && r.bottom<=apex.top) &&
+            apex.left===tiles[0].left && apex.right===tiles[2].right && apex.height>=44
+        })()""")
+        assert 'HEAT 12 · +120% EMBERS' in page.inner_text('.oaths')
         assert 'GRACE turned off' in page.inner_text('.oaths')
-        assert js('!G.sv.grace && G.sv.activeOaths.length===6')
+        assert js('!G.sv.grace && G.sv.activeOaths.length===7')
         owned('[data-oath=close]')
         owned('#grace')
         assert js('G.sv.grace && !G.sv.activeOaths.length')
         owned('#oaths')
-        owned('[data-oath=scarcity]')
+        for id in ['scarcity','apex','haste','relentless','razor','drought','frail']:
+            owned(f'[data-oath={id}]')
         owned('[data-oath=close]')
-        assert 'HEAT 1' in page.inner_text('#oaths')
+        assert 'HEAT 12' in page.inner_text('#oaths')
 
     bounds('.home footer button')
     page.tap('#prep')
@@ -272,8 +281,10 @@ with sync_playwright() as pw:
             js('Math.random=random; G.run.rng=()=>.999' if i%2 else 'Math.random=random; G.run.rng=()=>1/7')
         pick('opening','[data-pick=fault]')
         if i%2:
-            assert page.inner_text('#runHud b')=='HEAT 1'
-            safe('#runHud b')
+            assert page.inner_text('#runHud b')=='HEAT 12 · APEX'
+            safe('#runHud,#runHud b')
+            assert js("""document.querySelector('#runHud').getBoundingClientRect().right <=
+              document.querySelector('#pause').getBoundingClientRect().left""")
         if i<3:
             assert js('s.kit.ink')==[0xcd831e,0xda123b,0x84caff][i]
         else:
@@ -295,6 +306,17 @@ with sync_playwright() as pw:
             frames=[js(f'frame({k})') for k in [1,11,8,16]]
             js("s.set('free'); s.tryAction('heavy')")
             frames.extend(js(f'frame({k})') for k in [10,14,8,14])
+            if i%2:
+                js("""s.clearActs(); s.set('free'); s.hitstop=0; s.p.inv=6; s.p.z=s.b.z+4;
+                  s.p.x=s.b.x; s.b.yaw=0; s.b.phase=1; s.b.gap=10;
+                  s.b.queue=s.eye?['sweep']:s.duel?['rise','cut','cleave']:['impale']""")
+                frames.append(js('frame(64)'))
+                assert js('s.apex && !!(s.duel?s.b.act.silk:s.b.act.pulse)'), (boss,js('s.b.act'))
+                assert js("""document.querySelector('#runHud').getBoundingClientRect().bottom <
+                  document.querySelector('#hint').getBoundingClientRect().top""")
+                frames.extend(js(f'frame({k})') for k in [16,10,12,14,12])
+                assert js('!s.b.act?.pulse && (!s.duel || s.b.act?.done)')
+                js('s.b.phase=0; s.p.inv=0')
             print(i+1,boss,max(f[0] for f in frames),frames[-1][1:],flush=True)
             samples.extend(frames)
             if i==1 and n==3:
@@ -329,7 +351,10 @@ with sync_playwright() as pw:
         safe('.gauntlet,.payout,.gauntlet footer button')
         assert 'Embers' in page.inner_text('.payout')
         if i%2:
-            assert 'HEAT 1 · +10% EMBERS' in page.inner_text('.gauntlet')
+            assert 'HEAT 12 · +120% EMBERS' in page.inner_text('.gauntlet')
+            safe('.apexBadge')
+            assert 'APEX CLEAR' in page.inner_text('.apexBadge').upper()
+        assert js('G.sv.apexClears')==(i+1)//2
         assert 'Gauntlet Mastery' in page.inner_text('.gauntlet')
         assert js('G.sv.gauntlet.completed')==i+1
         page.tap('#againRun')
@@ -340,7 +365,7 @@ with sync_playwright() as pw:
     bounds('.loadout footer button')
     page.tap('#fg')
     js('G.fight(true)')
-    assert js("""!G.run && !s.boons && !s.grace && s.duel && s.incoming===1 &&
+    assert js("""!G.run && !s.apex && !s.boons && !s.grace && s.duel && s.incoming===1 &&
        s.p.flasks===3 && G.sv.lay.s1.join()==='98,164,50,0.75' && G.sv.best===88""")
     assert not errors, errors
     peak=max(f[0] for f in samples)

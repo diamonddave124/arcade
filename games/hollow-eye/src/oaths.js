@@ -6,8 +6,10 @@ export const curses = [
   ['haste', 'Haste', 2, 'Boss actions 12% faster', { speed:1.12 }],
   ['frail', 'Frail', 2, 'Half rest healing · +15% damage taken', { heal:.5, damage:1.15 }],
   ['relentless', 'Relentless', 2, 'Staggers end 22% sooner', { stagger:.78 }],
-  ['drought', 'Drought', 2, 'Surge gain −18%', { surge:.82 }]
+  ['drought', 'Drought', 2, 'Surge gain −18%', { surge:.82 }],
+  ['apex', 'Apex', 2, 'Echo Gaze · Feint-to-Silk · Quarry Aftershock', { apex:true }]
 ];
+const maxHeat = curses.reduce((sum, [,,cost]) => sum + cost, 0);
 export const unlocked = sv => sv.gauntlet?.completed >= 1;
 export const multiplier = heat => 1 + .1 * heat;
 export function modifiers(ids = []) {
@@ -29,7 +31,8 @@ export function toggleGrace(sv) {
 }
 export function loadOaths(sv) {
   selectOaths(sv,sv.activeOaths);
-  const clamp = h => Number.isInteger(h) ? Math.max(0,Math.min(10,h)) : 0;
+  const clamp = h => Number.isInteger(h) ? Math.max(0,Math.min(maxHeat,h)) : 0;
+  if (!Number.isSafeInteger(sv.apexClears) || sv.apexClears < 0) sv.apexClears = 0;
   sv.bestHeat = clamp(sv.bestHeat);
   const best = sv.bestHeatByWeapon;
   sv.bestHeatByWeapon = {};

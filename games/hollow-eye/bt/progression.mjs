@@ -15,15 +15,34 @@ const sv = loadSave();
 for (const [k,v] of Object.entries(legacy)) assert.deepEqual(sv[k],v);
 assert.deepEqual(sv.activeOaths,[]);
 assert.equal(sv.bestHeat,0);
+assert.equal(sv.apexClears,0);
+saveGame({...sv,activeOaths:['apex'],grace:true,bestHeat:10,apexClears:3,bestHeatByWeapon:{sword:12,hammer:99,blades:-1}});
+const apex = loadSave();
+assert.deepEqual(apex.activeOaths,['apex']);
+assert.equal(apex.grace,false);
+assert.equal(apex.bestHeat,10);
+assert.deepEqual(apex.bestHeatByWeapon,{sword:12,hammer:12});
+assert.equal(apex.apexClears,3);
+for (const grace of [true,false]) {
+  const sv = {...apex,activeOaths:[],gauntlet:{completed:2},grace};
+  const r = new Gauntlet(sv);
+  r.round=3;
+  r.endRound(new Sim(()=>{}),true,sv);
+  assert.equal(sv.apexClears,3);
+}
+saveGame({...apex,gauntlet:{completed:0},grace:true,apexClears:1.5});
+assert.deepEqual(loadSave().activeOaths,[]);
+assert.equal(loadSave().grace,true);
+assert.equal(loadSave().apexClears,0);
 assert.deepEqual(sv.bestHeatByWeapon,{});
 saveGame({...sv,grace:true,activeOaths:['haste','haste','bad'],bestHeat:33,bestHeatByWeapon:{hammer:4}});
 const restored = loadSave();
 assert.deepEqual(restored.activeOaths,['haste']);
 assert.equal(restored.grace,false);
-assert.equal(restored.bestHeat,10);
+assert.equal(restored.bestHeat,12);
 assert.deepEqual(restored.bestHeatByWeapon,{hammer:4});
 saveGame(sv);
-for (let heat=0;heat<=10;heat++) {
+for (let heat=0;heat<=12;heat++) {
   assert.equal(multiplier(heat),1+.1*heat);
   for (const rounds of [0,3]) {
     const total = {rounds,stripped:rounds||.5,parries:0,perfects:0};

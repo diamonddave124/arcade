@@ -516,7 +516,8 @@ export function makeBlade(starMap, fx) {
       tell.scale.setScalar(1.6*(1-release/.16)); aura.scale.setScalar(tell.scale.x*1.3);
     }
     if(active){
-      const glint=Math.max(clamp(1-Math.abs(left-.23)*8),iai ? clamp(1-Math.abs(c.t-.34)*10) : 0);
+      const glint=Math.max(c.silk && left<.68 && left>.3 ? .7 : 0,
+        clamp(1-Math.abs(left-.23)*8),iai ? clamp(1-Math.abs(c.t-.34)*10) : 0);
       tell.material.color.set(bladeMoves[id].parry?0xfffee9:0xff3427);
       tell.scale.setScalar(.5+glint*2.8);
       aura.material.color.copy(tell.material.color);

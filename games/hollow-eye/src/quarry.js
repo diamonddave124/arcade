@@ -136,18 +136,18 @@ export function makeQuarry(W,scene) {
     shadow.scale.set(2.28,1.86,1);
     shadow.material.opacity=b.state==='dead' ? 0 : .77-b.y*.1;
     const acid=c?.id==='acid' && !c.done;
-    const z=c?.wave || (!c?.done && c?.zone) || (acid && b);
+    const z=c?.pulse || c?.wave || (!c?.done && c?.zone) || (acid && b);
     edge.visible=!!z;
     wash.visible=!!z && !c.wave;
     if (z) {
       const radius=acid ? 2+c.t/c.tell : Math.max(.15,z.r);
       edge.position.set(z.x,.072,z.z);
       edge.scale.setScalar(radius);
-      edge.material.color.set(c.wave || acid ? 0xffb813 : stingMoves[c.id].parry ? 0xfffbee : 0xff4523);
+      edge.material.color.set(c.pulse ? 0xff4523 : c.wave || acid ? 0xffb813 : stingMoves[c.id].parry ? 0xfffbee : 0xff4523);
       edge.material.color.multiplyScalar(1.8);
       wash.position.copy(edge.position);
       wash.scale.copy(edge.scale);
-      wash.material.opacity=.08+.22*c.t/c.tell;
+      wash.material.opacity=.08+.22*(c.pulse ? z.t/z.warn : c.t/c.tell);
     }
     line.visible=c?.id==='skitter' && !c.done && c.travel!=null;
     if (line.visible) {

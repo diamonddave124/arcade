@@ -92,6 +92,7 @@ export class Gauntlet {
   }
   enter(s) {
     s.oaths = this.mods;
+    s.apex = !!this.mods.apex && !this.grace && !s.practice;
     s.incoming *= this.mods.damage;
     s.b.hp = s.b.maxHp *= [.78,.88,1][this.round-1];
     if (this.round > 1) s.b.deflectUntil = s.b.readyUntil = 1.3;
@@ -117,6 +118,7 @@ export class Gauntlet {
     const record = sv.gauntlet ??= {};
     record.completed = (record.completed || 0) + 1;
     if (this.grace) return;
+    if (this.mods.apex) sv.apexClears = (sv.apexClears || 0) + 1;
     if (this.heat) {
       sv.bestHeat = Math.max(sv.bestHeat || 0,this.heat);
       const best = sv.bestHeatByWeapon ??= {};

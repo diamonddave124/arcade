@@ -394,9 +394,17 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 #oaths{white-space:normal;padding-inline:.45em;flex-shrink:0}
 .bounties button,.oaths button{min-width:0;overflow-wrap:anywhere}
 #oaths:disabled{color:#e1cdb7;background:#241c23;border-color:#806953;opacity:1}
-.oaths{grid-template-rows:auto 1fr auto}
-.oaths>div{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:1fr 1fr}
+.oaths{grid-template-rows:auto 1fr auto;gap:.45em}
+.oaths>div{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:1fr 1fr max(44px,calc(62*var(--u)));gap:.45em}
+.oaths div button{padding:.2em .4em}
+.oaths div b{line-height:1.2}
+.oaths button[data-oath=apex]{grid-column:1/-1;flex-direction:row;gap:.6em;padding-inline:1em;
+ background:linear-gradient(105deg,#522635,#211621 55%,#41212a);border-color:#ffce89}
+.oaths [data-oath=apex] b{font-size:1.85em;letter-spacing:.05em}
+.oaths [data-oath=apex] span{width:auto}
+.apexBadge{display:inline-block;vertical-align:middle;border:1px solid #ffce89;background:#682733;padding:.25em .55em}
 .oaths button[aria-pressed=true]{background:#682733;border-color:#ffcf79;box-shadow:inset 0 0 12px #ff883a55}
 .oaths header button{min-height:40px}
 .draft.pair{grid-template-columns:repeat(2,1fr)}
+.apex #hint{top:calc(var(--st) + 78*var(--u));font-size:calc(16*var(--u))}
 #runHud b{border-radius:1em;background:#49141ce6;color:#ffda90;padding:.1em .6em;font-size:.85em}
