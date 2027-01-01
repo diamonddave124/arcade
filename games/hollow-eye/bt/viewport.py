@@ -25,7 +25,7 @@ with sync_playwright() as pw:
     def check_frame(w, h):
         # Allow the emulated screen change and the game's deferred resize
         # to settle even on a busy software renderer.
-        bleed = page.evaluate("navigator.standalone && innerWidth>innerHeight ? 2+visualViewport.offsetTop : 0")
+        bleed = page.evaluate("navigator.standalone && innerWidth>innerHeight ? 2 : 0")
         h += bleed + (2 if bleed else 0)
         page.wait_for_function("""([w,h]) => {
           const box = document.querySelector('#stage').getBoundingClientRect();

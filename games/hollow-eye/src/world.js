@@ -4,15 +4,21 @@ const { Mesh, Group } = THREE;
 
 export function makeWorld(scene) {
   const W = {}; const R = 21;
-  // --- sky from the painting
-  const skyM = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { map: { value: TEX.sky }, storm: U.storm, uP: U.paper, uDim: { value: .34 }, t: U.time }, vertexShader: 'varying vec2 vU;varying float vY;void main(){vU=uv;vY=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 vU;varying float vY;uniform sampler2D map;uniform float uP,uDim,t,storm;${NOISE}
-    void main(){vec2 u=vec2(vU.x*5.,vU.y);u.x+=t*.0016;u+=vec2(vn(u*7.+t*.05),vn(u*7.-t*.05))*.006;vec3 c=texture2D(map,u).rgb;float ridge=dot(c,vec3(.45,.4,.15));
+  // Mirrored wrapping needs an even tile count. Sample distortion and
+  // cloud noise on a circle so their endpoints meet at the cylinder seam.
+  const skyM = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { map: { value: TEX.sky }, storm: U.storm, uP: U.paper, uDim: { value: .34 }, t: U.time }, vertexShader: 'varying vec2 vU;varying float vY;void main(){vU=uv;vY=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}', fragmentShader: `varying vec2 vU;varying float vY;uniform sampler2D map;uniform float uP,uDim,t,storm;${NOISE}
+    void main(){
+      float a=vU.x*6.2831853;
+      vec2 ring=vec2(cos(a),sin(a))*(5.+vU.y*7.);
+      vec2 u=vec2(vU.x*6.+t*.0016,vU.y);
+      u+=vec2(vn(ring+t*.05),vn(ring-t*.05))*.006;
+      vec3 c=texture2D(map,u).rgb;float ridge=dot(c,vec3(.45,.4,.15));
       c=mix(c*uDim*vec3(1.,.93,.88),c,uP);
       // The painted cloud edges carry the hot light through the paper reveal.
-      float fire=smoothstep(.055,.48,ridge+.04*sin(t*1.6+u.x*11.));
+      float fire=smoothstep(.055,.48,ridge+.04*sin(t*1.6+u.x*12.5663706));
       vec3 front=mix(vec3(.27,.003,.011),vec3(.96,.28,.033),fire);
       c=mix(c,c*vec3(.78,.38,.34)+front*(.24+.55*fire),storm);
-      float low=smoothstep(.16,.0,vU.y);c=mix(c,vec3(.62,.05,.07)*mix(.55,1.1,uP),low*.8);float te=smoothstep(.62,.98,vU.y+(fbm(vec2(vU.x*46.,vU.y*7.))-.5)*.34);c=mix(c,vec3(.006,.006,.008),smoothstep(.45,.52,te));gl_FragColor=vec4(c,1.);}` });
+      float low=smoothstep(.16,.0,vU.y);c=mix(c,vec3(.62,.05,.07)*mix(.55,1.1,uP),low*.8);float te=smoothstep(.62,.98,vU.y+(fbm(ring)-.5)*.34);c=mix(c,vec3(.006,.006,.008),smoothstep(.45,.52,te));gl_FragColor=vec4(c,1.);}` });
   const sky = W.sky = new Mesh(new THREE.CylinderGeometry(70, 70, 78, 40, 1, true), skyM); sky.position.y = 30; sky.renderOrder = -10; scene.add(sky); W.skyM = skyM;
   const cap = new Mesh(new THREE.CircleGeometry(70, 24), new THREE.MeshBasicMaterial({ color: 0x060507, side: THREE.DoubleSide, fog: false })); cap.rotation.x = Math.PI / 2; cap.position.y = 69; scene.add(cap); W.cap = cap;
 

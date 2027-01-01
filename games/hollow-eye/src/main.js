@@ -62,6 +62,9 @@ function layout() {
   const short = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height);
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
   const physical = standalone && short > 0 && short < 520;
+  // Anchor the installed page to the layout origin. WebKit may retain the
+  // portrait visual viewport offset for several frames after rotation.
+  if (!physical) root.style.height = root.style.width = '';
   let w = innerWidth, h = innerHeight;
   if (!physical) {
     w = Math.ceil(Math.max(w, root.clientWidth, document.body.offsetWidth, left + (vv?.width || 0)));
@@ -70,7 +73,9 @@ function layout() {
   const rotate = h > w * 1.05 && (physical || coarse || w < 700);
   if (physical) {
     w = rotate ? short : long;
-    h = rotate ? long : Math.ceil(Math.max(window.innerHeight, vv?.height || 0, short));
+    h = rotate ? long : Math.max(innerHeight, short);
+    root.style.width = w + 'px';
+    root.style.height = h + 'px';
   } else if (coarse && short < 520 && Math.abs(w - (rotate ? short : long)) <= 1) {
     h = Math.max(h, rotate ? long : short);
   }
@@ -80,11 +85,9 @@ function layout() {
   SH = rot ? w : h;
   stage.style.width = SW + 'px';
   const native = physical && !rot;
-  const offset = native ? Math.max(0, top) : 0;
-  bleed = native ? 2 + offset : 0;
+  bleed = native ? 2 : 0;
   stage.classList.toggle('native', native);
   stage.style.setProperty('--span', SH + 'px');
-  stage.style.setProperty('--offset', offset + 'px');
   stage.classList.toggle('rot', rot);
 
   // Only interactive content avoids cutouts and visible browser chrome.
@@ -122,7 +125,7 @@ function layout() {
   if (!edit) ui.placeAll({ width: width / unit, height: height / unit - 72,
     bossLeft: bossCenter - half, bossRight: bossCenter + half });
   // Keep the phone pass close to its original pixel budget, including with Safari chrome visible.
-  const renderHeight = SH + bleed + (native ? 2 : 0);
+  const renderHeight = SH + 2 * bleed;
   const phoneHeight = Math.min(360, Math.sqrt(285000 * renderHeight / SW));
   const H = Math.round((SH < 520 ? phoneHeight : 420) * quality), W = Math.round(H * SW / renderHeight);
   if (canvas.width !== W || canvas.height !== H) {
@@ -156,10 +159,19 @@ function startRun() {
   resetWorld();
   offer();
 }
+let guardUntil = 0;
+stage.addEventListener('pointerdown', e => {
+  if (performance.now() < guardUntil) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+}, true);
 function offer() {
   mode = 'draft';
   draft(ui,run,id => {
     audio.play('ui');
+    // Block new pointer starts on the destination, including combat buttons.
+    guardUntil = performance.now() + 350;
     run.choose(id);
     if (run.stage === 'fight') fight(true);
     else offer();
@@ -987,10 +999,10 @@ function fight(instant, showIntro = false, firstTitle = false) { vary = {}; audi
     C.yaw = sim.toBoss();
     PA.snapToRest(sim.p);
     go();
-    sim.b.gap = .7;
+    sim.b.gap = sim.b.readyUntil ? 0 : .7;
     if (run) {
       ui.bigText(`ROUND ${run.round} / 3`,'quick');
-      later(.7, () => ui.bigOff());
+      later(sim.b.readyUntil ? 1 : .7, () => ui.bigOff());
     }
     return;
   }
@@ -1001,6 +1013,16 @@ function death(id) {
   play(2.1, t => { S.desat = Math.min(1, t * 1.5); PA.size = 1 - ease((t - .2) / .9); const k = ease(t / 2.1); shot(lerp(a0.x, p.x + Math.sin(y) * -3 + Math.cos(y) * 1.8, k), lerp(a0.y, .8, k), lerp(a0.z, p.z - Math.cos(y) * 3 - Math.sin(y) * 1.8, k), lerp(sim.b.x, p.x + Math.sin(y), .35 + .4 * k), lerp(3.6, 1.8, k), lerp(sim.b.z, p.z + Math.cos(y), .35 + .4 * k), 58); once('x', .35, () => ui.bigText('YOU FELL', 'red quick')); }, () => { ui.bigOff(); finish(false, `${a.name}: ${a.tip}.`); });
 }
 function setSun(on) { if (on) { sun.scene.add(P.root); P.swap = []; P.root.traverse(o => { if (o.isMesh && o.material !== P.bladeM && !(o.parent && o.parent === P.tip)) { P.swap.push([o, o.material]); o.material = o.isInstancedMesh ? sun.vioW : sun.vio; if (o.isInstancedMesh) { o.userData.ic = o.instanceColor; o.instanceColor = null; } } }); } else if (P.swap) { for (const [o, m] of P.swap) { o.material = m; if (o.isInstancedMesh) o.instanceColor = o.userData.ic; } P.swap = null; scene.add(P.root); } sun.on = on; post.U.bloom.value = on ? .1 : .62; post.U.vig.value = on ? .35 : 1; }
+function collapseEye() {
+  BA.over = (H, h, L) => { H.set(-.3, 1.2, 3.2); h.set(1.6, .1, 1.2); L.set(1.15, 0, 0); return { kH: 4, kh: 4, hip: -1.25, spin: 0 }; };
+}
+function dissolveBoss(k) {
+  const b = sim.b;
+  for (const m of (sim.eye ? B : rival()).mats) m.userData.u.uDis.value = k * 1.02;
+  if (sim.eye && k > .4) B.eye.visible = false;
+  if (k < 1 && Math.random() < .9) for (let i = 0; i < 4; i++) fx.p(b.x + (Math.random() - .5) * 2.6, .4 + Math.random() * lerp(5, 1.5, k), b.z + (Math.random() - .5) * 2.6, (Math.random() - .5) * 2, 1.5 + Math.random() * 2.6, (Math.random() - .5) * 2, .1 + Math.random() * .24, i % 3 ? 0x141015 : [0xf0e2c0, 0xc81f2d][i % 2], 1.9, { g: -.6 });
+  if (k >= 1) { if (!sim.eye) rival().root.visible = false; else B.root.visible = B.sev.visible = false; }
+}
 function finisher() {
   if (run) {
     mode = 'finisher';
@@ -1010,7 +1032,20 @@ function finisher() {
     audio.play('final');
     flash(.42,0xffe8c0);
     fx.cut(headW.clone(),cam,.52,7,0xffffff,.4);
-    play(.55, () => {}, () => finish(true));
+    hudOn(false);
+    S.cue = null;
+    play(2.2, t => {
+      once('fall', .3, () => {
+        if (sim.eye) collapseEye();
+        else rival().react(1);
+        fx.burst(headW, 80, [0xffe8c0,0xc81f2d,0x141015], { speed: 9, size: .28, up: 3, g: 5 });
+        fx.shock(headW.clone(), 9, 0xffe0a0, .7, cam.quaternion);
+        audio.play('win');
+        ui.bigText(`ROUND ${run.round} CLEARED`, 'quick wardenTitle');
+      });
+      if (t >= .4) dissolveBoss(clamp((t - .4) / 1.55));
+      once('fade', 2, () => ui.bigOff());
+    }, () => finish(true));
     return;
   }
   mode = 'finisher'; const p = sim.p, b = sim.b; $('#fin').classList.remove('on'); $('#hud').classList.add('dim'); audio.muffle(false); audio.play('rift'); audio.play('od'); audio.duck(.5, .5); const y = sim.toBoss(), sx = Math.sin(y), sz = Math.cos(y); p.yaw = y; p.state = 'free'; p.t = 0; p.od = 0; P.bladeM.emissiveMap = P.crack; PA.over = 'charge'; PA.overK = 20; const px = p.x, pz = p.z; const rx = sz, rz = -sx; C.zoom = 0; const eyeP = V();
@@ -1020,8 +1055,8 @@ function finisher() {
     else if (t < 3.25) { once('s', .75, () => { setSun(true); p.x = 0; p.z = 0; p.yaw = 0; PA.over = 'raise'; PA.py = 0; audio.play('final'); S.flash = .9; }); const k = t - .75, d = outC(k / .5); P.root.position.y = 0; PA.py = lerp(3.4, -1.05, d) + Math.sin(k * 1.6) * .05; shot(0, .1, 6.6 - k * .12, 0, .1, 0, 40); once('w2', 3.12, () => flash(1, 0xffe2a0)); }
     else if (t < 4.2) { once('d', 3.25, () => { setSun(false); W.dive = true; W.force = sim.eye; W.dark = 1; W.shaftM.uniforms.c.value.setRGB(.95, .5, .14); W.hole.material.color.setRGB(3.2, 2.6, 1.5); PA.over = 'dive'; PA.overK = 60; p.yaw = y; audio.play('crescent'); }); const k = (t - 3.25) / .95, e = k * k; eyeP.copy(headW); p.x = lerp(b.x - sx * 3, eyeP.x, e); p.z = lerp(b.z - sz * 3, eyeP.z, e); PA.py = lerp(25, eyeP.y - .9, e); shot(b.x + rx * 5.5 - sx * 4.5, .7, b.z + rz * 5.5 - sz * 4.5, lerp(b.x, p.x, .8), lerp(PA.py * .72, eyeP.y + .8, e * e), lerp(b.z, p.z, .8), lerp(70, 58, e)); fx.embers(V(p.x, PA.py + 1, p.z), 5, 0xffc060, 1.2); }
     else if (t < 4.85) { once('i', 4.2, () => { S.inv = 1; audio.stop(.02); audio.play('final'); for (const a of [.6, -.7, .05]) fx.cut(headW.clone(), cam, a, 9, 0xffffff, .62); PA.over = 'dodgeF'; }); if (t > 4.52) S.inv = 0; }
-    else { once('b', 4.85, () => { audio.play('boom'); flash(1, 0xffe8c0); kick(0, 1, 0, 14); PA.py = 0; p.x = b.x + sx * 3.4; p.z = b.z + sz * 3.4; const r = Math.hypot(p.x, p.z); if (r > 14) { p.x *= 14 / r; p.z *= 14 / r; } p.yaw = y; PA.over = 'still2'; PA.over = 'guard'; BA.over = (H, h, L) => { H.set(-.3, 1.2, 3.2); h.set(1.6, .1, 1.2); L.set(1.15, 0, 0); return { kH: 4, kh: 4, hip: -1.25, spin: 0 }; }; fx.burst(headW, 140, [0xf0e2c0, 0x0d0b0f, 0xc81f2d, 0xffb347, 0x0d0b0f], { speed: 13, size: .34, up: 4, g: 5, life: 1.8 }); fx.shock(headW.clone(), 12, 0xffe0a0, .8, cam.quaternion); fx.shock(V(b.x, .08, b.z), 16, 0xffb050, .9); });
-      const k = clamp((t - 4.95) / 2.9); for (const m of (sim.eye ? B : rival()).mats) m.userData.u.uDis.value = k * 1.02; if (sim.eye && k > .4) B.eye.visible = false; if (k < 1 && Math.random() < .9) for (let i = 0; i < 4; i++) fx.p(b.x + (Math.random() - .5) * 2.6, .4 + Math.random() * lerp(5, 1.5, k), b.z + (Math.random() - .5) * 2.6, (Math.random() - .5) * 2, 1.5 + Math.random() * 2.6, (Math.random() - .5) * 2, .1 + Math.random() * .24, i % 3 ? 0x141015 : [0xf0e2c0, 0xc81f2d][i % 2], 1.9, { g: -.6 }); if (k >= 1) { if (!sim.eye) rival().root.visible = false; else B.root.visible = B.sev.visible = false; } if (t > 5.6) PA.over = 'raiseEnd'; if (PA.over === 'raiseEnd') PA.over = t > 6.6 && t < 8.6 ? 'reach' : 'still'; if (t > 6.2 && t < 8.4) for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28, r = 1 + Math.random() * 2.4, x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r, y0 = .3 + Math.random() * 3.6; fx.p(x, y0, z, (p.x - x) * 1.9, (1.3 - y0) * 1.7, (p.z - z) * 1.9, .1 + Math.random() * .14, [0x0d0b0f, 0xc81f2d, 0x2a2028][i], .62, { g: 0, drag: .15 }); } once('ab', 6.3, () => audio.play('absorb')); if (t > 6.6 && t < 8.6) S.plF = Math.max(S.plF, .25 + .2 * Math.sin(t * 30)); PA.size = 1; const q = ease((t - 4.85) / 4.5); shot(p.x + sx * lerp(4.4, 5.6, q) + rx * 1.3, lerp(.7, 1.0, q), p.z + sz * lerp(4.4, 5.6, q) + rz * 1.3, lerp(p.x, b.x, .3), lerp(1.7, 2.1, q), lerp(p.z, b.z, .3), 50); once('t', 5.9, () => { ui.bigText(sim.sting ? 'THE STING IS BROKEN' : sim.duel ? 'THE BLADE FALLS' : 'THE EYE HAS CLOSED'); audio.play('win'); }); }
+    else { once('b', 4.85, () => { audio.play('boom'); flash(1, 0xffe8c0); kick(0, 1, 0, 14); PA.py = 0; p.x = b.x + sx * 3.4; p.z = b.z + sz * 3.4; const r = Math.hypot(p.x, p.z); if (r > 14) { p.x *= 14 / r; p.z *= 14 / r; } p.yaw = y; PA.over = 'still2'; PA.over = 'guard'; collapseEye(); fx.burst(headW, 140, [0xf0e2c0, 0x0d0b0f, 0xc81f2d, 0xffb347, 0x0d0b0f], { speed: 13, size: .34, up: 4, g: 5, life: 1.8 }); fx.shock(headW.clone(), 12, 0xffe0a0, .8, cam.quaternion); fx.shock(V(b.x, .08, b.z), 16, 0xffb050, .9); });
+      const k = clamp((t - 4.95) / 2.9); dissolveBoss(k); if (t > 5.6) PA.over = 'raiseEnd'; if (PA.over === 'raiseEnd') PA.over = t > 6.6 && t < 8.6 ? 'reach' : 'still'; if (t > 6.2 && t < 8.4) for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28, r = 1 + Math.random() * 2.4, x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r, y0 = .3 + Math.random() * 3.6; fx.p(x, y0, z, (p.x - x) * 1.9, (1.3 - y0) * 1.7, (p.z - z) * 1.9, .1 + Math.random() * .14, [0x0d0b0f, 0xc81f2d, 0x2a2028][i], .62, { g: 0, drag: .15 }); } once('ab', 6.3, () => audio.play('absorb')); if (t > 6.6 && t < 8.6) S.plF = Math.max(S.plF, .25 + .2 * Math.sin(t * 30)); PA.size = 1; const q = ease((t - 4.85) / 4.5); shot(p.x + sx * lerp(4.4, 5.6, q) + rx * 1.3, lerp(.7, 1.0, q), p.z + sz * lerp(4.4, 5.6, q) + rz * 1.3, lerp(p.x, b.x, .3), lerp(1.7, 2.1, q), lerp(p.z, b.z, .3), 50); once('t', 5.9, () => { ui.bigText(sim.sting ? 'THE STING IS BROKEN' : sim.duel ? 'THE BLADE FALLS' : 'THE EYE HAS CLOSED'); audio.play('win'); }); }
   }, () => { ui.bigOff(); W.dive = false; finish(true, sim.sting ? 'The Sting is broken.' : sim.duel ? 'The Blade falls.' : 'The Eye has closed.'); });
 }
 // a combo landed: write it in the book. Entries are worth a little XP on the next results screen, a full page gives wings
@@ -1107,10 +1142,10 @@ function pause() { if (mode !== 'fight' || paused) return; paused = true; releas
     return;
   }
   const m = () => ui.pauseMenu(sv, {
-    run: run && `${run.boss.name} · ${clock(run.seconds+sim.time)} · ${icons(run)}`,
+    run: run && `${run.boss.name} · ${clock(run.seconds+sim.time)}`, owned: run?.owned,
     resume, restart: () => { paused = false; if (run) startRun(); else fight(false); }, drill, pick: () => ui.practice(sv, (id, speed, string) => { paused = false; drill = { id, speed, string }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
-$('#pause').addEventListener('pointerup', e => { e.stopPropagation(); pause(); });
+$('#pause').addEventListener('pointerup', e => { e.stopPropagation(); if (performance.now() >= guardUntil) pause(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     pause();
@@ -1313,6 +1348,7 @@ function tick(dt) {
     else wdt = dt * sim.bossRate;
   } else { inp.press = {}; sim.b.flinch = 0; }
   if (cine) { const c = cine; c.t += dt; c.f(Math.min(c.t, c.dur)); if (cine === c && c.t >= c.dur) { cine = null; c.end && c.end(); } }
+  if (run && mode === 'finisher' && cine.t < .3) dt = wdt = 0;
   const frz = mode === 'fight' && sim.hitstop > 0; visuals(frz ? dt * .1 : dt, wdt, realDt); ui.update(realDt, sim); audio.update();
 }
 function draw() { if (sun.on) { post.U.paper.value = 0; post.render(sun.scene, cam); } else post.render(scene, cam); }

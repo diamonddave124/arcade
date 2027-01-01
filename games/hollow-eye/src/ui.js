@@ -1,3 +1,4 @@
+import { boons } from './boons.js';
 import { reduction } from './gauntlet.js';
 import { STING } from './sting.js';
 import { controls, readControls, encode, fit, arrange, resize } from './controls.js';
@@ -410,8 +411,12 @@ export class UI {
     this.tap('#hb', () => this.how(back, keys));
   }
   pauseMenu(sv, on) {
-    this.screen(`${ARCADE}<div class="veil"><div class="paused panel">
+    this.screen(`${ARCADE}<div class="veil"><div class="paused panel${on.run ? ' runPause' : ''}">
       <h2>Paused</h2><p>${on.run || (encounter(sv.selectedBoss).name + ' · ' + (on.drill ? 'Practice' : TIERS[sv.tier].name))}</p>
+      ${on.owned ? `<dl class="owned">${on.owned.map(id => {
+        const {name,text} = boons[id];
+        return `<dt>${name}</dt><dd>${text}</dd>`;
+      }).join('')}</dl>` : ''}
       <div class="row"><button class="b s" id="so">Sound · ${sv.sound ? 'On' : 'Off'}</button>
         <button class="b s" id="rf">Shake &amp; flashes · ${sv.reduced ? 'Low' : 'Full'}</button>
         <button class="b s" id="hw">How to fight</button></div>

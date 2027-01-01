@@ -50,11 +50,46 @@ with sync_playwright() as pw:
             assert x>=last and r<=w-inset and y>=0 and b<=h and overflow<=1 and ok, result
             last=r
 
+    def full_screen():
+        w,h = js('[innerWidth,innerHeight]')
+        for sel in ['html','body','#stage','#c','#screen','.veil']:
+            box = page.locator(sel).bounding_box()
+            x,y = box['x'],box['y']
+            assert x<=0 and y<=0 and x+box['width']>=w and y+box['height']>=h,(sel,box)
+
+    def pause_build(w):
+        page.tap('#pause')
+        full_screen()
+        assert js("""[...document.querySelectorAll('.owned dt')].length===G.run.owned.length &&
+          [...document.querySelectorAll('.owned dt,.owned dd')].every(e=>e.textContent.trim() &&
+            e.scrollWidth<=e.clientWidth && e.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(e).lineHeight)))""")
+        if js('G.run.round')==3:
+            assert 'Aftershock' in page.inner_text('.owned') and 'CHARGE raises magma spikes' in page.inner_text('.owned')
+        box = page.locator('.runPause').bounding_box()
+        side,bottom = (59,21) if w==852 else (0,0)
+        assert side<=box['x'] and box['x']+box['width']<=w-side and box['y']>=0
+        assert box['y']+box['height']<=js('innerHeight')-bottom,box
+        bounds('.runPause footer button')
+        page.tap('#re')
+
     def pick(stage, selector='[data-pick]'):
         assert js('G.run.stage') == stage, errors
         assert page.locator('[data-pick]').count()==3
         bounds('[data-pick]')
-        page.locator(selector).first.tap()
+        full_screen()
+        card = page.locator(selector).first
+        box = card.bounding_box()
+        card.tap()
+        assert page.locator('.chosen').count()==1
+        if stage=='second':
+            x,y = box['x']+box['width']/2,box['y']+box['height']/2
+            page.touchscreen.tap(x,y)
+            page.wait_for_selector('[data-pick=vow]')
+            page.touchscreen.tap(x,y)
+            assert js("G.run.stage==='altar' && !document.querySelector('.chosen')")
+        else:
+            page.wait_for_function("G.mode==='fight'")
+        page.wait_for_timeout(370)
 
     def defeat_boss():
         js("""() => {
@@ -85,13 +120,24 @@ with sync_playwright() as pw:
     for i,w in enumerate([568,852,852]):
         page.set_viewport_size(dict(width=w,height=320 if w==568 else 393))
         js('shape('+str(w)+')')
+        if i==1:
+            page.set_viewport_size(dict(width=393,height=852))
+            js('G.layout()')
+            full_screen()
+            page.set_viewport_size(dict(width=852,height=393))
+            js("""Object.defineProperties(visualViewport,{
+              offsetTop:{value:15},height:{value:378}}); shape(852)""")
         pick('opening')
         for n,boss in enumerate(['hollow-eye','veiled-blade','marrow-sting'],1):
             assert js('s.boss')==boss and js("G.mode==='fight' && s.boons.owned.size>0"), errors
             assert page.inner_text('#big')==f'ROUND {n} / 3'
-            for sel in ['#stage','#c']:
-                box=page.locator(sel).bounding_box()
-                assert box==dict(x=0,y=-2,width=w,height=(324 if w==568 else 397)),box
+            pause_build(w)
+            if n>1:
+                assert js("""Array.from({length:74},()=>{
+                  step(1); return s.b.state==='idle' && !s.b.act && !s.b.move
+                }).every(Boolean)""")
+                js('step(6)')
+                assert js("s.time>=1.3 && !document.querySelector('#big.on')")
             js("s.p.surge=5; s.b.gap=10; s.p.z=1; s.tryAction('s1')")
             frames=[js(f'frame({k})') for k in [1,11,8,16]]
             js("s.set('free'); s.tryAction('heavy')")
@@ -99,6 +145,13 @@ with sync_playwright() as pw:
             print(i+1,boss,max(f[0] for f in frames),frames[-1][1:],flush=True)
             samples.extend(frames)
             defeat_boss()
+            assert js("G.mode==='finisher' && !s.running && s.b.hp===0")
+            hp = js('s.p.hp')
+            js("s.strike('sweep',999,s.b.x,s.b.z,false); frame(57)")
+            assert js("G.mode==='finisher' && !document.querySelector('.gauntlet') && s.p.hp")==hp
+            assert page.inner_text('#big.on')==f'ROUND {n} CLEARED'
+            js('frame(40)')
+            full_screen()
             if n==1:
                 assert page.locator('.draft em:not(:empty)').count()>=1
                 pick('second','.draft button:has(em:not(:empty))')
