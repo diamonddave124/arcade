@@ -10,63 +10,190 @@
   box-sizing: border-box; touch-action: none; -webkit-user-select: none; user-select: none;
   -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
+:root {
+  --cyan: #71faff; --pink: #ff7ec5; --gold: #ffcf70;
+  --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px);
+  --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px);
+}
 html, body { margin: 0; overflow: hidden; overscroll-behavior: none; background: #06051a }
-body { position: fixed; inset: 0; height: 100vh; height: 100dvh }
-canvas, #controls { position: absolute; inset: 0; width: 100%; height: 100% }
-canvas { image-rendering: pixelated }
-#controls {
-  pointer-events: none;
-  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-           env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+body {
+  position: fixed; inset: 0; width: 100vw; height: 100vh; width: 100dvw; height: 100dvh;
+  color: #edfdff; font: bold 14px ui-monospace, 'Courier New', monospace;
 }
-/* The canvas paints the instruments. Native hit targets share their safe-area layout. */
+canvas, main, #launch, .message { position: absolute; inset: 0; width: 100%; height: 100% }
+#cockpit { pointer-events: none }
+main { padding: var(--t) var(--r) var(--b) var(--l); pointer-events: none }
 button, a {
-  position: absolute; pointer-events: auto; padding: 0; border: 0; background: transparent;
-  cursor: pointer; -webkit-appearance: none; appearance: none;
+  pointer-events: auto; padding: 0; border: 0; background: transparent; color: inherit;
+  font: inherit; cursor: pointer; appearance: none; text-decoration: none;
 }
-button:focus-visible, a:focus-visible { outline: 2px dashed #fff79c }
-.sr-only {
-  position: absolute; width: 1px; height: 1px; overflow: hidden;
-  clip-path: inset(50%); white-space: nowrap; margin: 0; padding: 0;
+button:focus-visible, a:focus-visible { outline: 2px solid #fff79c; outline-offset: -2px }
+svg { display: block }
+#back, #system {
+  position: absolute; top: calc(var(--t) + 1vh); display: flex; align-items: center; gap: .6em;
+  min-height: 32px; font-size: clamp(10px, 2.5vh, 14px); letter-spacing: .15em;
+  color: #d5faff; text-shadow: 0 1px 4px #000;
 }
+#back { left: max(var(--l), 2vw); padding: 0 14px 0 8px }
+#system { right: max(var(--r), 2vw); padding: 0 8px 0 14px }
+#back, #system { background: #070a22e8; clip-path: polygon(0 0,100% 0,100% 70%,90% 100%,10% 100%,0 70%) }
+#system svg, #back svg { color: var(--cyan); width: 1.45em; height: 1.45em }
+#logo {
+  position: absolute; width: min(40vw, 81vh); left: 50%; top: 37%;
+  transform: translate(-50%, -50%); overflow: visible;
+  filter: drop-shadow(0 2px 0 #090a36) drop-shadow(0 4px 9px #05002a);
+}
+#ignite {
+  position: absolute; top: 63%; left: 50%; transform: translate(-50%,-50%);
+  width: min(33vw, 57vh); height: clamp(34px,10vh,64px);
+  display: flex; align-items: center; justify-content: space-evenly;
+  background: var(--cyan); color: #eaffff; font-size: clamp(12px,3.5vh,24px);
+  letter-spacing: .14em; text-shadow: 0 0 8px #23daff; white-space: nowrap;
+}
+#ignite, #ignite::before, nav button::before, nav button::after {
+  clip-path: polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px);
+}
+#ignite::before, nav button::before, nav button::after {
+  content: ''; position: absolute; inset: 1px; z-index: -1;
+  background: linear-gradient(#112953,#080c2d 58%,#103052);
+}
+#ignite b { color: var(--cyan); font-size: 1.25em; letter-spacing: -.2em; padding-right: .2em }
+#launch:active #ignite { color: var(--cyan) }
+nav { position: absolute; inset: 0; pointer-events: none }
+nav button {
+  position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: .23em; letter-spacing: .1em; color: var(--cyan); isolation: isolate;
+  text-shadow: 0 0 8px currentColor; min-height: 44px;
+}
+nav button:disabled { pointer-events: none; opacity: 1 }
+nav button::before { inset: 2px; background: currentColor; opacity: .7 }
+nav button::after { inset: 3px; z-index: -1; background: linear-gradient(#1c2548,#080d22 65%,#101834) }
+nav svg { width: 2em; height: 1.55em; fill: none; stroke: currentColor; stroke-width: 1.8 }
+nav button:active::after, nav button[aria-pressed=true]::after { background: #314167 }
+#warp { color: var(--pink) }
+#log { color: var(--gold) }
+#mute[aria-pressed=true] .sound, #mute[aria-pressed=false] .silent { display: none }
+#mute[aria-pressed=true], #hold[aria-pressed=true] { color: var(--gold) }
+dialog {
+  width: min(640px, 88vw, calc(100% - var(--l) - var(--r) - 20px));
+  max-height: calc(100% - var(--t) - var(--b) - 24px); padding: 0;
+  border: 1px solid #5feefe; background: #090e26; color: inherit; box-shadow: 0 0 45px #105efe36;
+}
+dialog::backdrop { background: #030419d9 }
+header, footer, li { display: flex; align-items: center; gap: 12px; padding: 8px 16px }
+header, footer { background: linear-gradient(108deg, #15254b, #10132d); justify-content: space-between }
+h2 { letter-spacing: .1em; font-size: 19px; margin: 0 }
+dialog button { color: var(--cyan); min-height: 38px; padding: 0 8px }
+#invert[aria-pressed=true] { color: var(--gold) }
+#records { max-height: calc(100dvh - var(--t) - var(--b) - 146px); overflow-y: auto; overscroll-behavior: contain }
+#records, #records * { touch-action: pan-y }
+ul { list-style: none; margin: 0; padding: 0 }
+li { border-top: 1px solid #243656; line-height: 1.5; padding-block: 12px }
+li strong { color: var(--tint) }
+li svg { flex: none; color: var(--tint); width: 36px; height: 36px }
+li small { display: block; color: #cae2fc; font: 14px/1.5 system-ui, sans-serif }
+#help { margin: 12px 16px; font: 14px/1.5 system-ui,sans-serif; color: #cee3fc }
+footer { font-size: clamp(11px,2.9vh,14px) }
+.message {
+  z-index: 2; display: grid; place-content: center; justify-items: center; background: radial-gradient(#122856,#050617 70%);
+  text-align: center; color: var(--cyan); letter-spacing: .14em; padding: 24px; line-height: 1.8;
+}
+.message a { margin-top: 24px; color: white }
+#rotate { display: none }
+#rotate svg { width: 90px; margin-bottom: 20px }
+@media (orientation:portrait) and (max-aspect-ratio: 9999/10000) {
+  #rotate { display: grid }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 [hidden] { display: none !important }
 </style>
 </head>
 <body>
-<canvas id="display" aria-label="Solar Drift. Hold left or right to steer. Hold both for Pulse Drive. Fly close to scan planets."></canvas>
+<canvas id="space" aria-label="Space flight. Drag on the left to steer. Hold on the right for Pulse Drive."></canvas>
+<canvas id="cockpit" aria-hidden="true"></canvas>
 <div id="status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-<nav id="controls" aria-label="Ship controls">
-  <button id="launch" aria-label="Solar Drift — Tap to launch"></button>
-  <a id="back" href="../../" aria-label="Back to Arcade"></a>
-  <button id="warp" aria-label="Warp to a new system" hidden></button>
-  <button id="log" aria-controls="journal" aria-haspopup="dialog" aria-label="Ship log" aria-expanded="false" hidden></button>
-  <button id="mute" aria-label="Mute sound" aria-pressed="false"></button>
-  <div id="journal" role="dialog" aria-modal="true" aria-labelledby="journalTitle" hidden>
-    <div class="sr-only">
-      <h2 id="journalTitle">Ship Log</h2>
-      <p id="emptyLog">No discoveries yet. Fly close to scan planets.</p>
-      <ul id="entries"></ul>
-    </div>
-    <button id="close" aria-label="Close ship log" hidden></button>
+<main id="panel">
+  <button id="launch" aria-label="Solar Drift — Tap to launch">
+    <svg id="logo" viewBox="0 0 304 122" aria-hidden="true" fill-rule="evenodd">
+      <defs>
+        <linearGradient id="silver" x2="0" y2="1">
+          <stop stop-color="white"/><stop offset=".46" stop-color="#edffff"/><stop offset=".49" stop-color="#88d7ff"/>
+          <stop offset=".7" stop-color="#a6efff"/><stop offset="1" stop-color="#fcffff"/>
+        </linearGradient>
+        <linearGradient id="sunset" x2="0" y2="1">
+          <stop stop-color="#ffed95"/><stop offset=".35" stop-color="#ff997d"/><stop offset=".57" stop-color="#ff547e"/>
+          <stop offset="1" stop-color="#fe299f"/>
+        </linearGradient>
+        <path id="solar" d="M52 0H9L0 9V26L7 32H36V39H0V52H44L52 44V26L45 20H16V13H52Z
+          M66 0H103L111 8V44L103 52H66L58 44V8ZM75 13V39H94V13Z
+          M118 0H135V39H162V52H118Z M165 52L183 0H208L226 52H208L206 44H185L182 52ZM189 32H202L196 12Z
+          M231 52V0H276L284 8V27L275 34L287 52H267L257 36H248V52ZM248 13V24H267V13Z"/>
+        <path id="drift" d="M0 0H48L59 11V45L48 56H0ZM19 14V42H37L40 39V17L37 14Z
+          M66 56V0H114L123 9V28L113 36L126 56H104L94 39H85V56ZM85 14V26H105V14Z
+          M132 0H151V56H132Z M159 0H213V14H178V23H209V37H178V56H159Z
+          M219 0H279V15H259V56H239V15H219Z"/>
+      </defs>
+      <g transform="translate(21 3) skewX(-12)">
+        <g stroke="#090831" stroke-width="6" fill="#43249c">
+          <use href="#solar" y="4"/><use href="#drift" x="6" y="63"/>
+        </g>
+        <use href="#solar" y="4" fill="#4172ca"/><use href="#solar" fill="url(#silver)" stroke="#f5ffff"/>
+        <g transform="translate(6 59)">
+          <use href="#drift" y="4" fill="#9c208b"/><use href="#drift" fill="url(#sunset)" stroke="#ffd4b2"/>
+          <path fill="url(#sunset)" d="M-6 1H-36L-6 11ZM-6 21H-56L-6 31ZM-6 41H-40L-6 51Z
+            M265 21H315L265 31ZM265 41H299L265 51Z"/>
+        </g>
+      </g>
+    </svg>
+    <span id="ignite"><b>››</b> TAP TO LAUNCH <b>‹‹</b></span>
+  </button>
+  <a id="back" href="../../" aria-label="Back to Arcade"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2L5 8L11 14" fill="none" stroke="currentColor" stroke-width="2"/></svg>ARCADE</a>
+  <div id="system"><svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><path d="M10 0L12 8L20 10L12 12L10 20L8 12L0 10L8 8Z"/></svg><span id="sector"></span></div>
+  <nav aria-label="Ship controls">
+    <button id="hold" aria-label="Hold position" aria-pressed="false">
+      <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M8 3V17M16 3V17" stroke-width="4"/></svg>HOLD
+    </button>
+    <button id="warp" aria-label="Warp to a new system">
+      <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 17L9 10L2 3M9 17L16 10L9 3M16 17L23 10L16 3"/></svg>WARP
+    </button>
+    <button id="log" aria-controls="journal" aria-haspopup="dialog" aria-label="Ship log" aria-expanded="false">
+      <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M4 2H20V18H4ZM8 2V18M11 7H17M11 11H16"/></svg>LOG
+    </button>
+    <button id="mute" aria-label="Mute sound" aria-pressed="false">
+      <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 7H6L12 2V18L6 13H2Z" fill="currentColor"/><path class="sound" d="M15 6Q19 10 15 14M18 3Q25 10 18 17"/><path class="silent" d="M16 7L22 13M22 7L16 13"/></svg>MUTE
+    </button>
+  </nav>
+</main>
+<dialog id="journal" role="dialog" aria-modal="true" aria-labelledby="journalTitle">
+  <header><h2 id="journalTitle">SHIP LOG</h2><button id="close" aria-label="Close ship log">CLOSE ×</button></header>
+  <div id="records" tabindex="0" role="region" aria-label="Flight guide and surveyed planets">
+    <p id="help">Drag on the left or use arrow keys to steer. Hold the right side or Space for Pulse Drive. Aim at a planet in orbit to survey it. HOLD stops the ship.</p>
+    <ul id="entries"></ul>
   </div>
-</nav>
+  <footer><span id="totals"></span><button id="invert" aria-pressed="false">INVERT Y · OFF</button></footer>
+</dialog>
+<div id="failure" class="message" role="alert" hidden><span id="reason"></span><a href="../../">‹ ARCADE</a></div>
+<div id="rotate" class="message">
+  <svg viewBox="0 0 90 76" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+    <rect x="9" y="29" width="72" height="39" rx="7"/><path d="M72 43V54M18 21Q45 -6 69 19H55M69 19V6"/>
+  </svg>ROTATE DEVICE TO LANDSCAPE
+</div>
 <script>
 'use strict';
 // === [SECTION 1: CONFIG & STATE] ===
 const $ = id => document.getElementById(id);
-const display = $('display'), screenCtx = display.getContext('2d', {alpha:false});
-function surface(w, h) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return c;
-}
-const scene = surface(180,320), ctx = scene.getContext('2d', {alpha:false});
-const TAU = Math.PI*2, clamp = (x,a,b) => Math.max(a,Math.min(b,x));
+const space = $('space'), cockpit = $('cockpit'), ctx = cockpit.getContext('2d');
+const gl = space.getContext('webgl2', {alpha:false, antialias:false, depth:false, stencil:false});
 const {sin,cos,round,floor,hypot,abs,sqrt,atan2} = Math;
-const wrap = (x,n) => ((x%n)+n)%n;
-const angle = a => wrap(a+Math.PI,TAU)-Math.PI;
+const TAU = 2*Math.PI, MAX_PITCH = Math.PI*.4, WARP_TIME = 1.4, FLOOR = 1.16;
+const clamp = (x,a=0,b=1) => Math.max(a,Math.min(b,x));
 const mix = (a,b,t) => a+(b-a)*t;
+const ease = t => (t=clamp(t), t*t*(3-2*t));
+const damp = (a,b,k,dt) => mix(a,b,1-Math.exp(-k*dt));
+const add = (a,b,s=1) => [a[0]+b[0]*s,a[1]+b[1]*s,a[2]+b[2]*s];
+const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const length3 = a => sqrt(dot(a,a));
+const unit = a => { const d=length3(a)||1; return [a[0]/d,a[1]/d,a[2]/d]; };
 function randomSource(seed) {
   return () => {
     seed = (Math.imul(1664525,seed)+1013904223) >>> 0;
@@ -75,1130 +202,1064 @@ function randomSource(seed) {
 }
 const choose = (rand,items) => items[floor(rand()*items.length)];
 const STORAGE = 'arcade_solar-drift_v1', FIRST = 7127;
-const CRUISE = 10, PULSE = 32, SCAN_TIME = 2.5, WARP_TIME = 1.4;
-const cyan = '#58faff', ice = '#e8ffff', gold = '#ffd572', pink = '#ff5dbc', green = '#62ffc4';
+const cyan = '#65faff', ice = '#efffff', gold = '#ffcc65', pink = '#ff64b6';
 const biomes = [
-  {name:'RINGED GIANT', colors:['#451456','#b82b61','#ff8147','#fff0a1']},
-  {name:'CYBER ICE', colors:['#191658','#2051b6','#1ad6e7','#c2fff6']},
-  {name:'MAGMA', colors:['#320f43','#9b164b','#ff4824','#ffdb50']},
-  {name:'ACID VAPOR', colors:['#321857','#527148','#b1de35','#fff584']},
-  {name:'SYNTH LUSH', colors:['#19215f','#185e91','#16c796','#d4ff83']},
-  {name:'CRYSTALLINE', colors:['#28125d','#6432c8','#e559f7','#ffd6ee']},
-  {name:'VOID ROCK', colors:['#11102c','#3b2958','#93699c','#ebb0be']}
+  {name:'Magma Rift', color:'#ff8157', icon:'M1 16L7 5L10 9L13 4L19 16ZM8 1L10 4L12 1', temp:680, air:'Sulfur dioxide', signal:['Basalt geysers','Moving fault line']},
+  {name:'Oceanic Archipelago', color:'#45ddff', icon:'M1 7Q5 3 10 7T19 7M1 11Q5 7 10 11T19 11M1 15Q5 11 10 15T19 15', temp:23, air:'Oxygen / argon', signal:['Abyssal beacon','Tidal resonance']},
+  {name:'Crystalline Ice', color:'#c1aaff', icon:'M10 1V19M2 5L18 15M2 15L18 5M7 3L10 6L13 3M7 17L10 14L13 17', temp:-128, air:'Thin nitrogen', signal:['Singing quartz','Subglacial heat']},
+  {name:'Ringed Gas Giant', color:'#ffbe80', icon:'M16 10A6 6 0 1 1 4 10A6 6 0 1 1 16 10M5 10Q-6 19 11 12T15 9', temp:-74, air:'Hydrogen / helium', signal:['Hexagonal vortex','Charged ring dust']},
+  {name:'Verdant Synth', color:'#64ffc2', icon:'M3 17L13 7M6 14Q0 4 17 3Q17 18 6 14Z', temp:32, air:'Oxygen rich', signal:['Bioluminescent grove','Neural root lattice']},
+  {name:'Acid Storm', color:'#dcff5e', icon:'M10 2H16L11 9H16L5 19L8 12H4Z', temp:152, air:'Chlorine vapor', signal:['Ion cyclone','Suspended lightning']}
 ];
+const icons = biomes.map(b=>new Path2D(b.icon));
 const roots = ['VEL','OR','ZEN','LUM','SOL','NYX','KA','RIG','TAL','ION','ARC','LYR','VEG','HEL','NEB','SIR','DEL','AUR','CAL','EX'];
 const endings = ['A','IS','OS','ON','IA','US','A','EN','AR','EA'];
-let W,H,cx,cy,focal,topY,bottomY,leftX,rightX,dashY,layout,sky,stars;
-let progress,system,ship,scanner,notice,particles = [];
-let destination, streakLayer, streakPixels;
-let launched = false, logOpen = false, warpTime = 0, clock = 0, lastTime, flightTime = 0;
-let logScroll = 0, drag = null, pingIn = 0, streakPhase = 0, dirty = true;
-const pointers = new Map(), keys = new Set();
+let W,H,cx,cy,focal,dpr,layout,system,ship,orbit,target,nearest;
+let launched=false, lost=false, portrait=false, warpTime=0, clock=0, lastTime, hint=0;
+let stick=null, pulseId=null, scale=.72, sampleTime=0, frames=0;
+const keys = new Set(), dust = [];
+const spring = {x:0,y:0,r:0,z:0};
+const velocity = {...spring};
+const paused = () => lost || portrait || document.hidden || $('journal').open;
 
 // === [SECTION 2: AUDIO & STORAGE] ===
 function readSave() {
-  const fresh = {version:3, discovered:0, systems:0, seed:FIRST, scanned:0, muted:false, entries:[]};
   function read(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
   }
-  const data = read(STORAGE);
-  const muted = data?.muted ?? read('solar-drift:v1')?.muted ?? read('arcade_solar_drift_v1')?.muted;
-  fresh.muted = muted === true;
-  const natural = n => Number.isSafeInteger(n) && n >= 0;
-  if (data?.version !== 3 || !natural(data.discovered) || !natural(data.systems) ||
-      !natural(data.seed) || data.seed > 0xffffffff || !natural(data.scanned) ||
-      data.scanned > 127 || !Array.isArray(data.entries)) return fresh;
-  const entries = data.entries.slice(0,60).filter(e => e && natural(e.type) && e.type < biomes.length &&
-    [e.name,e.system].every(s => typeof s === 'string' && /^[A-Z0-9-]{1,12}$/.test(s)));
-  return {...fresh, discovered:data.discovered, systems:data.systems, seed:data.seed, scanned:data.scanned, entries};
+  const data = read(STORAGE) || {};
+  const natural = (n,fallback=0) => Number.isSafeInteger(n) && n>=0 ? n : fallback;
+  const muted = data.muted ?? data.mute ?? read('solar-drift:v1')?.muted ?? read('arcade_solar_drift_v1')?.muted;
+  const legacy = ['Ringed Giant','Cyber Ice','Magma','Acid Vapor','Synth Lush','Crystalline','Void Rock'];
+  const entries = [];
+  const valid = s => typeof s==='string' && s.length>0 && s.length<=64;
+  for (const e of Array.isArray(data.entries) ? data.entries : []) {
+    if (!valid(e?.name) || !valid(e.system) || natural(e.type,9)>6) continue;
+    const type = data.version===3 ? [3,2,0,5,4,2,2][e.type] : e.type;
+    if (!biomes[type]) continue;
+    const biome = data.version===3 ? legacy[e.type] : valid(e.biome) ? e.biome : biomes[type].name;
+    const entry = {name:e.name,system:e.system,biome,type};
+    if (Number.isFinite(e.temp) && valid(e.air) && valid(e.signal)) {
+      Object.assign(entry,{temp:e.temp,air:e.air,signal:e.signal});
+    }
+    entries.push(entry);
+    if (entries.length===60) break;
+  }
+  return {version:4, discovered:Math.max(entries.length,natural(data.discovered)),
+    systems:natural(data.systems ?? data.systemsVisited), seed:natural(data.seed,FIRST)>>>0,
+    // Version 3 used a different map with up to seven worlds. Keep its surveys
+    // archived, never mark an unrelated new planet as already surveyed.
+    scanned:data.version===3 ? 0 : natural(data.scanned)&63, muted:muted===true, invertY:data.invertY===true, entries};
 }
+const progress = readSave();
 function save() {
   try { localStorage.setItem(STORAGE,JSON.stringify(progress)); } catch { /* Session-only flight. */ }
 }
-
-let audio,master,engine,drive,engineLevel,lockTone,lockLevel,wind;
+let audio,master,engine,drive,level;
 function unlock() {
   try {
     if (!audio) {
       audio = new (window.AudioContext || window.webkitAudioContext)();
       master = audio.createGain();
-      master.gain.value = progress.muted ? 0 : .38;
+      master.gain.value = progress.muted ? 0 : .3;
       master.connect(audio.destination);
-      function channel(level,output=master) {
-        const node = audio.createGain();
-        node.gain.value = level;
-        node.connect(output);
-        return node;
-      }
-      function continuous(type,frequency,output) {
-        const osc = audio.createOscillator();
-        osc.type = type;
-        osc.frequency.value = frequency;
-        osc.connect(output);
-        osc.start();
-        return osc;
-      }
-      const bus = channel(0), lock = channel(0);
-      engineLevel = bus.gain;
-      lockLevel = lock.gain;
-      engine = continuous('triangle',55,bus);
-      drive = continuous('sine',110,channel(.34,bus));
-      lockTone = continuous('sine',330,lock);
-      wind = audio.createBuffer(1,Math.ceil(audio.sampleRate*WARP_TIME),audio.sampleRate);
-      const wave = wind.getChannelData(0);
-      for (let i=0;i<wave.length;i++) wave[i] = Math.random()*2-1;
+      level = audio.createGain();
+      level.gain.value = 0;
+      level.connect(master);
+      engine = audio.createOscillator();
+      drive = audio.createOscillator();
+      drive.type = 'triangle';
+      for (const o of [engine,drive]) { o.connect(level); o.start(); }
     }
-    if (audio.state !== 'running') audio.resume().catch(()=>{});
-  } catch { audio = null; }
+    if (audio.state!=='running' && !document.hidden) audio.resume().catch(()=>{});
+  } catch { /* Audio is optional. */ }
 }
-function tone(from,to,duration,volume,type='sine',delay=0) {
-  if (!audio || progress.muted) return;
-  const t = audio.currentTime+delay, o = audio.createOscillator(), g = audio.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(from,t);
-  o.frequency.exponentialRampToValueAtTime(to,t+duration);
-  g.gain.setValueAtTime(0,t);
-  g.gain.linearRampToValueAtTime(volume,t+.012);
-  g.gain.exponentialRampToValueAtTime(.0001,t+duration);
-  o.connect(g).connect(master);
-  o.start(t);
-  o.stop(t+duration);
-}
-function whoosh() {
-  if (!audio || progress.muted) return;
-  const t = audio.currentTime, noise = audio.createBufferSource();
-  const filter = audio.createBiquadFilter(), g = audio.createGain();
-  noise.buffer = wind;
-  filter.type = 'bandpass';
-  filter.frequency.setValueAtTime(160,t);
-  filter.frequency.exponentialRampToValueAtTime(4600,t+.8);
-  filter.frequency.exponentialRampToValueAtTime(90,t+WARP_TIME);
-  g.gain.setValueAtTime(0,t);
-  g.gain.linearRampToValueAtTime(.62,t+.79);
-  g.gain.linearRampToValueAtTime(0,t+WARP_TIME);
-  noise.connect(filter).connect(g).connect(master);
-  noise.start();
-  tone(70,670,1,.24,'triangle');
+function sweep(start,end,duration) {
+  if (!master || progress.muted) return;
+  const osc=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime;
+  osc.frequency.setValueAtTime(start,t);
+  osc.frequency.exponentialRampToValueAtTime(end,t+duration);
+  gain.gain.setValueAtTime(0,t);
+  gain.gain.linearRampToValueAtTime(.18,t+.04);
+  gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
+  osc.connect(gain).connect(master);
+  osc.start(t);
+  osc.stop(t+duration);
 }
 function updateSound() {
-  if (!audio) return;
-  const flying = launched && !logOpen && !document.hidden;
-  const t = audio.currentTime, pitch = 54 + abs(ship.turn)*13 + ship.power*52 + 1.5*sin(clock*3);
-  engine.frequency.setTargetAtTime(pitch,t,.08);
-  drive.frequency.setTargetAtTime(2.01*pitch,t,.08);
-  engineLevel.setTargetAtTime(flying ? .15+.07*ship.power : 0,t,.08);
-  lockLevel.setTargetAtTime(flying && scanner ? .075 : 0,t,.035);
-  if (scanner) lockTone.frequency.setTargetAtTime(320+560*scanner.scan,t,.03);
+  if (!level) return;
+  const t=audio.currentTime, warp=sin(Math.PI*warpTime/WARP_TIME);
+  const hz=58-23*ship.air+ship.power*(70-42*ship.air)+warp*120+sin(clock*2);
+  engine.frequency.setTargetAtTime(hz,t,.08);
+  drive.frequency.setTargetAtTime(hz*2.014+ship.skim*5,t,.08);
+  level.gain.setTargetAtTime(paused() || !launched ? 0 : ship.hold ? .04 : .14+.09*ship.power,t,.06);
 }
 
 // === [SECTION 3: GAME LOOP & PHYSICS] ===
-function* generateSystem(seed,scanned) {
-  const rand = randomSource(seed), dust = randomSource(seed+193);
-  const name = () => choose(rand,roots)+choose(rand,endings);
-  const next = {
-    seed,name:name()+'-'+(1+floor(rand()*99)), tint:(floor(rand()*3)+2)%3, planets:[],
-    dust:Array.from({length:350},()=>({x:dust()*220-110,y:dust()*220-110,z:dust()*220-110}))
-  };
-  const types = biomes.map((_,i)=>i), count = 5+floor(rand()*3);
+function generateSystem(seed,scanned=0) {
+  const rand=randomSource(seed), first=seed===FIRST;
+  const name=()=>choose(rand,roots)+choose(rand,endings);
+  const star={pos:[-42+rand()*8,16+rand()*5,76], r:2.1+rand(), tint:rand()};
+  const planets=[], types=biomes.map((_,i)=>i);
+  const count=first ? 6 : 5+floor(rand()*2);
   for (let i=0;i<count;i++) {
-    const preferred = seed===FIRST ? [0,1,5][i] : undefined;
-    const type = types.splice(preferred===undefined ? floor(rand()*types.length) : types.indexOf(preferred),1)[0];
+    const preferred=first ? [2,1,3][i] : undefined;
+    const type=types.splice(preferred===undefined ? floor(rand()*types.length) : types.indexOf(preferred),1)[0];
+    const biome=biomes[type];
     let label;
-    do { label = name()+'-'+(1+floor(rand()*9)); } while (next.planets.some(p=>p.name===label));
-    // A welcoming approach lane, two distant worlds, and a wide arc around spawn.
-    const bearing = i===0 ? (seed===FIRST ? 0 : (rand()-.5)*.44) :
-      i<3 ? (i===1 ? -1 : 1)*(seed===FIRST ? .43 : .33+rand()*.39) :
-      1.15+(i-3)*(TAU-2.3)/(count-4)+(rand()-.5)*.36;
-    const distance = i===0 ? (seed===FIRST ? 167 : 145+rand()*65) :
-      i<3 ? 310+rand()*80 : 175+rand()*105;
-    const r = type===0 ? 32 : 16+rand()*11;
-    const found = !!(scanned & (1<<i));
-    const planet = {
-      i,name:label,type,r,x:sin(bearing)*distance,z:cos(bearing)*distance,
-      y:(rand()-.5)*r*1.15,range:3*r+30,found,scan:found ? 1 : 0,
-      ring:type===0 || rand()<.17,tilt:rand()*.96-.48,moon:rand()<.42,phase:rand()*TAU,
-      sprite:planetArt(type,floor(rand()*100000))
-    };
-    if (seed===FIRST && i===0) Object.assign(planet,{tilt:-.32,moon:true,y:7,phase:4.1});
-    next.planets.push(planet);
-    yield;
+    do { label=name()+'-'+(1+floor(rand()*9)); } while (planets.some(p=>p.name===label));
+    const bearing=1.33+(i-3)*(TAU-2.66)/(count-4)+(rand()-.5)*.45;
+    const distance=175+rand()*112;
+    const pos=[[0,8,235],[-134,-21,215],[108,20,178]][i] ||
+      [sin(bearing)*distance,(rand()-.5)*140,cos(bearing)*distance];
+    if (!first && i<3) {
+      pos[0]+=(rand()-.5)*(i===0 ? 16 : 48);
+      pos[1]+=(rand()-.5)*(i===0 ? 10 : 72);
+      pos[2]+=rand()*35;
+    }
+    const r=first && i<3 ? [13,26,29][i] : type===3 ? 31 : 16+rand()*10;
+    const found=!!(scanned & (1<<i));
+    planets.push({i,pos,r,type,name:label,found,scan:found ? 1 : 0,
+      phase:rand()*TAU, tilt:first && i===2 ? -.39 : (rand()-.5)*.92,
+      moon:first && i===1 || rand()<.48, clouds:type===1 || type===4 || type===5,
+      temp:biome.temp+floor(rand()*31)-15,air:biome.air,signal:choose(rand,biome.signal)});
   }
-  const background = yield* generateSky(next);
-  return {system:next,...background};
+  return {seed,star,planets,name:first ? 'VEGA-07' : name()+'-'+(1+floor(rand()*99))};
 }
-// The same generator can load synchronously on startup or in slices during warp.
-function finish(generator) {
-  let part;
-  do { part = generator.next(); } while (!part.done);
-  return part.value;
+function enterSystem() {
+  system=generateSystem(progress.seed,progress.scanned);
+  ship={pos:[0,0,0],motion:[0,0,1],yaw:0,pitch:0,roll:0,turn:0,lift:0,power:0,speed:0,air:0,skim:0,hold:false};
+  orbit=target=nearest=null;
+  $('sector').textContent=system.name;
+  $('hold').setAttribute('aria-pressed','false');
+  camera();
+  locate();
 }
-function enterSystem(data) {
-  ({system,sky,stars} = data);
-  ship = {x:0,z:0,yaw:0,turn:0,power:0,speed:CRUISE,shield:0,deflect:0};
-  scanner = notice = null;
-  particles = [];
-  pingIn = 2;
+function camera() {
+  const {yaw:y,pitch:p,roll:b}=ship;
+  ship.forward=[sin(y)*cos(p),sin(p),cos(y)*cos(p)];
+  const right=[cos(y),0,-sin(y)], up=[-sin(y)*sin(p),cos(p),-cos(y)*sin(p)];
+  ship.right=add(right.map(x=>x*cos(b)),up,-sin(b));
+  ship.up=add(up.map(x=>x*cos(b)),right,sin(b));
+}
+function locate() {
+  let range=Infinity, aim=Infinity;
+  nearest=target=null;
+  for (const p of system.planets) {
+    p.delta=add(p.pos,ship.pos,-1);
+    p.distance=length3(p.delta);
+    p.ratio=p.distance/p.r;
+    const z=dot(p.delta,ship.forward);
+    const disc=p.r*p.r-(dot(p.delta,p.delta)-z*z);
+    if (disc>=0 && z>0 && z-sqrt(disc)<aim) {
+      aim=z-sqrt(disc);
+      target=p;
+    }
+    if (!p.found && p.distance-p.r<range) {
+      range=p.distance-p.r;
+      nearest=p;
+    }
+  }
+}
+function survey(p) {
+  p.found=true;
+  progress.scanned|=1<<p.i;
+  progress.discovered++;
+  const {name,type,temp,air,signal}=p, biome=biomes[type].name;
+  progress.entries.unshift({name,type,temp,air,signal,biome,system:system.name});
+  progress.entries.length=Math.min(60,progress.entries.length);
+  save();
+  $('status').textContent='Surveyed '+name+', '+biome+'.';
+  sweep(480,1120,.48);
 }
 function warp() {
-  if (!launched || warpTime || logOpen) return;
-  pointers.clear();
-  keys.clear();
-  scanner = notice = null;
-  warpTime = WARP_TIME;
-  prepareWarp();
-  whoosh();
-  positionControls();
+  if (!launched || paused() || warpTime) return;
+  releaseAll();
+  warpTime=WARP_TIME;
+  hint=0;
+  sweep(65,1240,1.35);
 }
-function prepareWarp() {
-  destination = {generator:generateSystem((progress.seed+0x6d2b79f5)>>>0,0),data:null};
+function steer(dt) {
+  const x=Number(keys.has('ArrowRight')||keys.has('KeyD'))-Number(keys.has('ArrowLeft')||keys.has('KeyA'));
+  const y=Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'));
+  ship.turn=damp(ship.turn,stick ? stick.x : x,10,dt);
+  ship.lift=damp(ship.lift,(stick ? stick.y : y)*(progress.invertY ? -1 : 1),10,dt);
+  ship.yaw=(ship.yaw+ship.turn*1.35*dt)%TAU;
+  ship.pitch=clamp(ship.pitch+ship.lift*1.05*dt,-MAX_PITCH,MAX_PITCH);
+  ship.roll=damp(ship.roll,.28*ship.turn,5,dt);
+  ship.power=damp(ship.power,!ship.hold && (pulseId!==null || keys.has('Space')) ? 1 : 0,4,dt);
+  camera();
 }
-function discover(p) {
-  $('status').textContent = `Discovered ${p.name}, ${biomes[p.type].name} biome.`;
-  p.found = true;
-  progress.scanned |= 1<<p.i;
-  progress.discovered++;
-  progress.entries.unshift({name:p.name,type:p.type,system:system.name});
-  progress.entries.length = Math.min(progress.entries.length,60);
-  save();
-  notice = {p,time:3};
-  [392,494,587,784].forEach((f,i)=>tone(f,f*1.002,.64,.24,'sine',i*.095));
-  scanner = null;
-}
-function bounce(p,dx,dz,distance) {
-  const nx = dx/distance, nz = dz/distance;
-  ship.x = p.x+nx*(p.r*1.18+.2);
-  ship.z = p.z+nz*(p.r*1.18+.2);
-  if (ship.shield>0) return;
-  const dot = sin(ship.yaw)*nx + cos(ship.yaw)*nz;
-  const reflected = atan2(sin(ship.yaw)-2*dot*nx,cos(ship.yaw)-2*dot*nz);
-  ship.deflect = angle(reflected-ship.yaw);
-  ship.shield = 1;
-  for (let i=0;i<42;i++) {
-    const a = Math.random()*TAU, v = 30+Math.random()*128;
-    particles.push({x:cx,y:cy,vx:cos(a)*v,vy:sin(a)*v,life:.25+Math.random()*.48});
+// Blend the inward component onto the local tangent. The nose always belongs to the pilot.
+function advance(body,ratio,dt) {
+  let direction=ship.forward;
+  const normal=unit(add(ship.pos,body.pos,-1)), radial=dot(direction,normal);
+  const planet=body!==system.star;
+  const air=planet ? ease((2.6-ratio)/1.2) : 0;
+  const glide=ease((1.36-ratio)/.20);
+  ship.air=damp(ship.air,air,7,dt);
+  ship.skim=damp(ship.skim,glide*Number(!ship.hold && radial<.1 && planet),8,dt);
+  const cruise=mix(20,78,ship.power);
+  const speed=mix(cruise,body.r*(.12+.16*ship.power),air);
+  ship.speed=ship.hold ? 0 : damp(ship.speed,speed,7,dt);
+  if (radial<0 && glide>0) {
+    let tangent=add(direction,normal,-radial);
+    if (length3(tangent)<.0001) tangent=ship.right;
+    tangent=unit(tangent);
+    const angle=Math.asin(clamp(-radial))*(1-glide);
+    direction=add(tangent.map(v=>v*cos(angle)),normal,-sin(angle));
   }
-  tone(168,38,.52,.6,'triangle');
-  tone(830,180,.16,.16);
+  ship.motion=direction;
+  const next=add(ship.pos,direction,ship.speed*dt);
+  const offset=add(next,body.pos,-1);
+  ship.pos=length3(offset)<FLOOR*body.r ? add(body.pos,unit(offset),FLOOR*body.r) : next;
 }
 function fly(dt) {
-  const held = Array.from(pointers.values());
-  const left = held.includes(-1) || keys.has('ArrowLeft') || keys.has('KeyA');
-  const right = held.includes(1) || keys.has('ArrowRight') || keys.has('KeyD');
-  const boost = (left && right) || keys.has('Space');
-  ship.turn = mix(ship.turn,Number(right)-Number(left),1-Math.exp(-12*dt));
-  ship.power = mix(ship.power,Number(boost),1-Math.exp(-8*dt));
-  ship.speed = mix(CRUISE,PULSE,ship.power);
-  ship.yaw += ship.turn*1.28*dt;
-  if (ship.shield>0) {
-    // Ease the camera through the reflection while the shield pushes the hull clear.
-    const step = ship.deflect*Math.min(1,dt/ship.shield);
-    ship.yaw += step;
-    ship.deflect -= step;
-    ship.shield = Math.max(0,ship.shield-dt);
-    ship.speed *= 1-ship.shield*.74;
-  }
-  const course = ship.yaw+ship.deflect;
-  ship.x += sin(course)*ship.speed*dt;
-  ship.z += cos(course)*ship.speed*dt;
-  let nearest = null, best = Infinity;
+  steer(dt);
+  let closest=system.star, ratio=length3(add(ship.pos,closest.pos,-1))/closest.r;
   for (const p of system.planets) {
-    const dx = ship.x-p.x, dz = ship.z-p.z, d = hypot(dx,dz);
-    if (d<p.r*1.18) bounce(p,dx,dz,d);
-    else if (p.r>=23 && d<p.r*2.5 && !ship.shield) {
-      ship.yaw += sin(atan2(-dx,-dz)-ship.yaw)*.085*(2.5-d/p.r)*dt;
-    }
-    if (!p.found && d<=p.range && d<best) {
-      nearest = p;
-      best = d;
-    }
+    if (p.ratio<ratio) { closest=p; ratio=p.ratio; }
   }
-  if (nearest && nearest!==scanner) {
-    $('status').textContent = `In range. Scanning ${nearest.name}.`;
-    tone(540,940,.23,.18);
+  advance(closest,ratio,dt);
+  locate();
+  const zone=system.planets.find(p=>p.ratio<=2.6);
+  if (zone && zone!==orbit) {
+    $('status').textContent='Entered orbit of '+zone.name+'.';
+    sweep(220,390,.32);
   }
-  scanner = nearest;
-  if (scanner) {
-    scanner.scan = Math.min(1,scanner.scan+dt/SCAN_TIME);
-    if (scanner.scan>=1) discover(scanner);
+  orbit=zone;
+  if (orbit && target===orbit && !orbit.found) {
+    orbit.scan=Math.min(1,orbit.scan+dt/1.85);
+    if (orbit.scan===1) survey(orbit);
   }
-  if ((pingIn-=dt)<=0) {
-    if (!scanner && !notice) tone(1040,980,.32,.085);
-    pingIn = 4;
+}
+function springs(dt) {
+  const goal={x:-ship.turn*H*.018,y:ship.lift*H*.016,r:-ship.turn*.024,z:ship.power*.024+ship.skim*.012};
+  for (const k in goal) {
+    velocity[k]+=((goal[k]-spring[k])*160-19*velocity[k])*dt;
+    spring[k]+=velocity[k]*dt;
   }
-  for (const s of particles) {
-    s.x += s.vx*dt;
-    s.y += s.vy*dt;
-    s.life -= dt;
-  }
-  particles = particles.filter(s=>s.life>0);
 }
 function update(dt) {
-  clock += dt;
+  clock+=dt;
   if (!launched) return;
-  flightTime += dt;
-  streakPhase += dt*(.85+1.2*sin(Math.PI*warpTime/WARP_TIME));
-  if (notice && (notice.time-=dt)<=0) notice = null;
-  if (warpTime>0) {
-    const before = warpTime;
-    warpTime = Math.max(0,warpTime-dt);
-    if (before>WARP_TIME*.38) {
-      if (warpTime<=WARP_TIME*.38) {
-        enterSystem(destination.data || finish(destination.generator));
-        $('status').textContent = `Warped to the ${system.name} system.`;
-        destination = null;
-        progress.seed = system.seed;
-        progress.scanned = 0;
-        progress.systems++;
-        save();
-      } else if (!destination.data) {
-        // Each slice prepares a planet or a strip of the sky before the flash.
-        const end = performance.now()+5;
-        do {
-          const part = destination.generator.next();
-          if (part.done) {
-            destination.data = part.value;
-            break;
-          }
-        } while (performance.now()<end);
-      }
+  hint=Math.max(0,hint-dt);
+  if (warpTime) {
+    const before=warpTime;
+    warpTime=Math.max(0,warpTime-dt);
+    if (before>WARP_TIME/2 && warpTime<=WARP_TIME/2) {
+      progress.seed=(progress.seed+0x6d2b79f5)>>>0;
+      progress.scanned=0;
+      progress.systems++;
+      enterSystem();
+      save();
+      $('status').textContent='Warped to the '+system.name+' system.';
     }
-    if (!warpTime) positionControls();
   } else fly(dt);
+  springs(dt);
 }
 function frame(now) {
-  const rawDt = lastTime===undefined ? 0 : (now-lastTime)*.001;
-  const dt = Math.min(rawDt, 0.05);
-  lastTime = now;
-  if (!document.hidden && (!logOpen || dirty)) {
-    if (!logOpen) update(dt);
-    updateSound();
-    render();
-    dirty = false;
-  }
   requestAnimationFrame(frame);
+  const rawDt=lastTime===undefined ? 0 : (now-lastTime)*.001;
+  if (paused()) { lastTime=undefined; return; }
+  // Avoid rendering twice per frame on ProMotion screens. Idle at 30 Hz on the title.
+  if (lastTime!==undefined && rawDt<(launched ? .014 : .031)) return;
+  lastTime=now;
+  const dt=Math.min(rawDt,0.05);
+  if (launched && rawDt>0) {
+    sampleTime+=rawDt;
+    frames++;
+    if (sampleTime>=1.5) {
+      const fps=frames/sampleTime;
+      const next=fps<52 ? Math.max(.5,scale-.11) : fps>58 ? Math.min(.72,scale+.055) : scale;
+      if (next!==scale) { scale=next; sizeSpace(); }
+      frames=sampleTime=0;
+    }
+  }
+  update(dt);
+  updateSound();
+  focal=Math.max(H*.99,W*.49)/(1+.085*ship.power);
+  drawSpace();
+  drawCockpit(dt);
 }
 
 // === [SECTION 4: CANVAS RENDERER] ===
-function box(x,y,w,h,color) {
-  ctx.fillStyle = color;
-  ctx.fillRect(round(x),round(y),round(w),round(h));
+const vertexSource=`#version 300 es
+void main() {
+  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(p*2.-1.,0.,1.);
+}`;
+const fragmentSource=`#version 300 es
+precision highp float;
+precision highp sampler3D;
+out vec4 pixel;
+uniform sampler3D field;
+uniform vec2 size;
+uniform mat3 camera;
+uniform float lens,time,seed,jump;
+uniform vec3 eye;
+uniform vec4 sun,body[6],detail[6],moon[6];
+uniform int count;
+const vec3 cold=vec3(.19,.73,1.);
+const vec3 hot=vec3(1.,.29,.54);
+float noise3(vec3 p) { return textureLod(field,p/64.,0.).r; }
+float fbm(vec3 p) {
+  float f=.5*noise3(p);
+  p=p.yzx*2.07+11.3; f+=.26*noise3(p);
+  p=p.yzx*2.07+21.3; f+=.14*noise3(p);
+  p=p.yzx*2.07+9.2; f+=.07*noise3(p);
+  return f+.03*noise3(p*2.1);
 }
-function line(x,y,u,v,color,width=1) {
-  const n = Math.max(1,Math.ceil(Math.max(abs(u-x),abs(v-y))));
-  ctx.fillStyle = color;
-  for (let i=0;i<=n;i++) ctx.fillRect(round(mix(x,u,i/n)),round(mix(y,v,i/n)),width,width);
+vec3 hash(vec3 p) {
+  p=fract(p*vec3(.1031,.1030,.0973));
+  p+=dot(p,p.yxz+33.33);
+  return fract((p.xxy+p.yxx)*p.zyx);
 }
-function glow(x,y,r,color,strength=1) {
-  const g = ctx.createRadialGradient(x,y,0,x,y,r);
-  g.addColorStop(0,color);
-  g.addColorStop(1,color+'00');
-  const alpha = ctx.globalAlpha;
-  ctx.globalAlpha *= strength;
-  box(x-r,y-r,r*2,r*2,g);
-  ctx.globalAlpha = alpha;
+// Three depths of stars. Use the dominant cube face to avoid pole stretching.
+vec3 stars(vec3 ray,float cells,float depth) {
+  vec3 d=normalize(ray+sin(eye/depth)*.12);
+  vec3 a=abs(d);
+  if(a.x>max(a.y,a.z)) d=d.zyx;
+  else if(a.y>a.z) d=d.xzy;
+  vec2 uv=d.xy/abs(d.z)*cells;
+  vec3 h=hash(vec3(floor(uv),cells*sign(d.z)));
+  vec2 q=fract(uv)-.2-.6*h.xy;
+  float r=length(q)*size.y/cells;
+  float light=exp(-r*r*3.8)*step(.958,h.z);
+  if(h.z>.998) {
+    light+=.66*exp(-r*.67)+.91*exp(-min(abs(q.x),abs(q.y))*78.-r*.46);
+  }
+  return mix(vec3(.44,.7,1.),vec3(1.,.8,.91),h.x)*light;
 }
-function arc(x,y,r,color,amount=1) {
-  const n = Math.ceil(TAU*r);
-  for (let i=0;i<n*amount;i++) box(x+r*sin(i*TAU/n),y-r*cos(i*TAU/n),1,1,color);
+vec3 galaxy(vec3 d) {
+  vec3 p=d*3.4+seed*19.;
+  float lane=d.y-.37*d.x+.13+.12*sin(d.x*5.+seed*4.);
+  float billow=fbm(p);
+  float veil=fbm(p*2.3+billow*3.7);
+  float w=lane+.59*(billow-.5)+.46*(veil-.5);
+  float mist=exp(-abs(w)*4.3);
+  float clouds=smoothstep(.21,.83,billow*.54+veil*.46+.17*mist);
+  float dust=fbm(p*5.7+veil*4.);
+  vec3 neb=mix(vec3(.055,.14,.55),vec3(.49,.054,.66),smoothstep(-.4,.46,d.x+veil-.5));
+  neb=mix(neb,vec3(.06,.56,.89),smoothstep(.49,.75,billow)*.82);
+  vec3 col=vec3(.012,.013,.073)+neb*(.09+mist*1.19)*clouds*clouds;
+  float strand=exp(-abs(w+.065*(dust-.5))*18.);
+  col+=mix(vec3(.24,.37,1.),vec3(1.,.16,.55),veil)*strand*clouds*(.19+dust*.77);
+  col*=.55+.74*smoothstep(.29,.66,dust);
+  col+=stars(d,129.,2700.)*.59+stars(d,66.,960.)+stars(d,28.,320.)*1.52;
+  return col;
 }
-function glint(x,y,r,color) {
-  glow(x,y,r*2.8,color,.44);
-  box(x-r,y,2*r+1,1,color);
-  box(x,y-r-1,1,2*r+3,color);
-  if (r>=3) box(x-1,y-1,3,3,color);
-  box(x,y,1,1,'#ffffff');
+mat2 turn(float a) { return mat2(cos(a),sin(a),-sin(a),cos(a)); }
+// All sphere centers are eye relative. Work with the perpendicular distance
+// instead of subtracting squared system-scale distances at the silhouette.
+float hit(vec3 d,vec4 s) {
+  float z=dot(d,s.xyz);
+  vec3 q=s.xyz-z*d;
+  float h=s.w*s.w-dot(q,q);
+  return h<0. || z<0. ? 1e6 : z-sqrt(h);
 }
-const alphabet = {
-  A:'25575',B:'65656',C:'34443',D:'65556',E:'74647',F:'74644',G:'34553',H:'55755',
-  I:'72227',J:'11152',K:'55655',L:'44447',M:[17,27,21,17,17],N:[17,25,21,19,17],O:'25552',P:'65644',
-  Q:'25573',R:'65655',S:'34216',T:'72222',U:'55557',V:'55552',W:[17,17,21,21,10],X:'55255',
-  Y:'55222',Z:'71247','0':'75557','1':'26227','2':'71247','3':'71217','4':'55711',
-  '5':'74617','6':'64757','7':'71122','8':'75757','9':'75713','-':'00700','/':'11244',
-  '%':'51245','.':'00002',':':'02020','<':'12421','>':'42124','+':'02720'
-};
-function label(str,x,y,color=ice,scale=1,gap=1,align='center') {
-  str = String(str);
-  let width = -gap;
-  for (const ch of str) width += (Array.isArray(alphabet[ch]) ? 5 : 3)*scale+gap;
-  x = round(x-(align==='center' ? width/2 : align==='right' ? width : 0));
-  for (const ch of str) {
-    const rows = alphabet[ch], cols = Array.isArray(rows) ? 5 : 3;
-    if (rows) for (let j=0;j<5;j++) for (let i=0;i<cols;i++) {
-      if (rows[j] & (1<<(cols-i-1))) box(x+i*scale,y+j*scale,scale,scale,color);
+vec3 tint(int k) {
+  if(k==0) return vec3(1.,.19,.05);
+  if(k==1) return vec3(.05,.66,1.);
+  if(k==2) return vec3(.51,.45,1.);
+  if(k==3) return vec3(1.,.47,.28);
+  return k==4 ? vec3(.09,1.,.68) : vec3(.69,1.,.17);
+}
+vec3 ringAxis(float tilt) { return normalize(vec3(sin(tilt),cos(tilt),-.26)); }
+float bands(float u) {
+  float f=noise3(vec3(u*65.,1.,7.));
+  float fine=sin(145.*u)*.07+sin(76.*u)*.08;
+  return (.55+f*.39+fine)*smoothstep(1.23,1.33,u)*(1.-smoothstep(2.02,2.07,u))*
+    (1.-.89*smoothstep(1.74,1.76,u)*(1.-smoothstep(1.81,1.82,u)))*
+    (1.-.7*smoothstep(1.93,1.94,u)*(1.-smoothstep(1.96,1.97,u)));
+}
+vec3 surface(vec3 n,vec3 d,vec3 l,vec4 data,bool satellite) {
+  int k=int(data.x);
+  vec3 v=n;
+  v.xy=turn(data.z)*v.xy;
+  v.xz=turn(time*.026+data.y)*v.xz;
+  float f=fbm(v*5.3+data.y);
+  float g=fbm(v*19.+f*2.5);
+  float h=f+.26*(g-.5);
+  vec3 land,emission=vec3(0.);
+  vec3 atmosphere=tint(k);
+  float light=dot(n,l);
+  float rim=clamp(1.+dot(n,d),0.,1.);
+  float clouds=0.;
+  if(satellite) {
+    land=mix(vec3(.2,.14,.33),vec3(.92,.78,.87),smoothstep(.3,.68,h));
+    atmosphere=vec3(.32,.24,.51);
+  } else if(k==0) {
+    float lava=exp(-abs(h-.49)*55.);
+    land=mix(vec3(.17,.038,.13),vec3(.56,.15,.12),g);
+    emission=vec3(1.,.18,.016)*lava*1.8+vec3(1.,.7,.2)*pow(lava,5.);
+  } else if(k==1) {
+    land=mix(vec3(.018,.05,.43),vec3(.01,.81,.98),smoothstep(.3,.57,h));
+    land=mix(land,vec3(.21,.91,.62),smoothstep(.56,.58,h));
+    land=mix(land,vec3(.013,.38,.36),smoothstep(.58,.66,h));
+    land+=vec3(.65,.84,1.)*pow(max(0.,dot(reflect(d,n),l)),32.);
+  } else if(k==2) {
+    float facet=floor(9.*h)/9.;
+    land=mix(vec3(.15,.07,.54),vec3(.41,.78,1.),smoothstep(.2,.56,facet));
+    land=mix(land,vec3(.96,1.,1.),smoothstep(.43,.65,h+abs(v.y)*.12));
+    emission=vec3(.11,.42,.78)*exp(-abs(h-.45)*95.);
+  } else if(k==3) {
+    float lat=dot(n,ringAxis(data.z))+.065*(f-.5)+.028*(g-.5);
+    float stream=fbm(vec3(lat*17.,v.x*.6+data.y,v.z*.8));
+    float band=stream+.1*sin(lat*35.+3.*f)+.04*sin(lat*112.+g*5.);
+    land=mix(vec3(.36,.09,.35),vec3(1.,.39,.24),smoothstep(.21,.53,band));
+    land=mix(land,vec3(1.,.86,.58),smoothstep(.48,.72,band));
+    vec3 axis=ringAxis(data.z);
+    float t=-dot(n,axis)/dot(l,axis);
+    if(t>0.) land*=1.-.53*bands(length(n+t*l));
+  } else if(k==4) {
+    land=mix(vec3(.04,.066,.29),vec3(.024,.67,.43),smoothstep(.38,.49,h));
+    land=mix(land,vec3(.78,1.,.26),smoothstep(.49,.69,h));
+    emission=vec3(.08,.93,.62)*pow(g,5.)*.82;
+  } else {
+    float storm=fbm(v*5.+vec3(f,g,h)*3.);
+    land=mix(vec3(.21,.06,.32),vec3(.79,1.,.06),smoothstep(.32,.61,storm));
+    emission=vec3(.48,.77,.08)*smoothstep(.53,.69,storm);
+  }
+  if(data.w>.5 && !satellite) {
+    v.xz=turn(time*.019)*v.xz;
+    clouds=smoothstep(.51,.67,fbm(v*vec3(7.,13.,7.)+g*.94));
+    land=mix(land,vec3(.95,.97,1.),clouds*.93);
+  }
+  float day=smoothstep(-.14,.23,light);
+  float diffuse=day*(.25+.86*max(0.,light));
+  vec3 col=land*(vec3(.064,.048,.16)+diffuse*vec3(1.08,1.,.97))+emission;
+  col+=vec3(.035,.018,.094)*(1.-day);
+  col+=atmosphere*(.19+.81*day)*(.5*pow(rim,2.8)+.79*pow(rim,9.));
+  return col;
+}
+void main() {
+  vec2 uv=(gl_FragCoord.xy-.5*size)/size.y;
+  vec3 d=camera*normalize(vec3(uv,lens));
+  float closest=hit(d,sun);
+  int index=-1;
+  bool satellite=false;
+  float ringT=1e6;
+  int ring=-1;
+  vec3 glow=vec3(0.);
+  for(int i=0;i<6;i++) {
+    if(i>=count) break;
+    vec4 s=body[i];
+    float t=hit(d,s);
+    if(t<closest) { closest=t; index=i; satellite=false; }
+    if(moon[i].w>0.) {
+      t=hit(d,moon[i]);
+      if(t<closest && t>0.) { closest=t; index=i; satellite=true; }
     }
-    x += cols*scale+gap;
-  }
-}
-
-// Smooth value noise with a small, repeatable lattice for clouds and terrain.
-const noiseSeed = randomSource(917);
-const lattice = Float32Array.from({length:65536},noiseSeed);
-function noise(x,y) {
-  const i = floor(x), j = floor(y), a = i&255, b = (i+1)&255;
-  const c = (j&255)<<8, d = ((j+1)&255)<<8;
-  x -= i; y -= j;
-  x *= x*(3-2*x); y *= y*(3-2*y);
-  return mix(mix(lattice[a+c],lattice[b+c],x),mix(lattice[a+d],lattice[b+d],x),y);
-}
-const rgb = hex => [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
-function ramp(stops,n=256) {
-  const colors = stops.map(rgb);
-  return Array.from({length:n},(_,i)=>{
-    const k = (colors.length-1)*i/(n-1), a = floor(k);
-    return colors[a].map((v,j)=>round(mix(v,colors[Math.ceil(k)][j],k-a)));
-  });
-}
-function* generateSky(next) {
-  // Cache one seamless revolution. Flight only scrolls the bitmap and projects nearby stars.
-  const rand = randomSource(next.seed+51);
-  const w = Math.max(W+1,round(TAU*focal)), h = H;
-  const sky = surface(w,h);
-  const g = sky.getContext('2d'), image = g.createImageData(w,h);
-  const palettes = [
-    ['#04061c','#0d0e37','#241051','#501783','#ab2daf','#ff80cc'],
-    ['#04061c','#080f36','#151d61','#2835a0','#3667db','#50d5ff'],
-    ['#04061c','#081032','#092653','#084883','#027ba0','#63efdd']
-  ];
-  const a = ramp(palettes[next.tint]), b = ramp(palettes[(next.tint+1)%3]);
-  const seed = rand()*120, size = Math.min(H, W*1.65);
-  for (let x=0;x<w;x++) {
-    const t = (x-w/2)*TAU/w;
-    const u = sin(t)*focal/size, z = cos(t);
-    const base = cy+size*(.075-.21*sin(2*t)+.045*sin(t*5));
-    const X = seed+u*6+z*3, Y = seed+z*5;
-    for (let y=0;y<h;y++) {
-      const v = (y-base)/size, ny = Y+v*6;
-      const bend = noise(X*1.8,ny*1.8)-.5;
-      const l = noise(X*4+bend,ny*4+bend);
-      const fine = noise(X*12,ny*12)*.22+noise(X*33,ny*33)*.13;
-      const cloud = bend*.52 + l*.48 + fine;
-      const dist = abs(v+.17*bend+.07*(l-.5));
-      const density = clamp(1-dist*2.9,0,1);
-      const color = clamp(.5 + sin(t*3)*.72 + bend*1.1,0,1);
-      const light = .045+.12*noise(X,ny)+density*density*(cloud*1.77-.23)+
-        .24*Math.max(0,.21-abs(cloud-.58))*density+(rand()-.5)*.048;
-      const k = clamp(floor(light*255),0,255), index = (y*w+x)*4;
-      for (let i=0;i<3;i++) image.data[index+i] = mix(a[k][i],b[k][i],color);
-      image.data[index+3] = 255;
+    if(dot(d,s.xyz)>0.) {
+      vec3 perp=d*dot(d,s.xyz)-s.xyz;
+      float alt=length(perp)/s.w-1.;
+      if(alt>0. && alt<.48) {
+        float lit=max(0.,dot(normalize(perp),normalize(sun.xyz-s.xyz)));
+        glow+=tint(int(detail[i].x))*(.18+.69*lit)*(.66*exp(-alt*34.)+.12*exp(-alt*6.));
+      }
     }
-    if (x%32===31) yield;
-  }
-  g.putImageData(image,0,0);
-  const stars = [];
-  const colors = ['#7388dc','#9b87df','#65b5ff','#ffc6ed','#9cefff','#ffffff'];
-  for (let n=0;n<w*h/64;n++) {
-    const x = floor(rand()*w), y = floor(rand()*h), color = choose(rand,colors);
-    if (rand()<.046) stars.push({x,y,color,phase:rand()*TAU,r:rand()<.16 ? 2 : 1});
-    else {
-      g.fillStyle = color;
-      g.globalAlpha = .3+rand()*.7;
-      g.fillRect(x,y,1,1);
-    }
-  }
-  return {sky,stars};
-}
-function backdrop() {
-  const offset = round(wrap(sky.width/2-cx+ship.yaw*sky.width/TAU,sky.width));
-  ctx.drawImage(sky,-offset,0);
-  if (offset+W>=sky.width) ctx.drawImage(sky,sky.width-offset,0);
-  for (const s of stars) {
-    const x = wrap(s.x-offset,sky.width);
-    if (x>W+3) continue;
-    const pulse = sin(s.phase+clock*1.7);
-    ctx.globalAlpha = .7+.29*pulse;
-    if (pulse>-.25) glint(x,s.y,s.r,s.color);
-    else box(x,s.y,1,1,s.color);
-  }
-  ctx.globalAlpha = 1;
-}
-function planetArt(type,seed) {
-  const n = 144, canvas = surface(n,n), g = canvas.getContext('2d');
-  const image = g.createImageData(n,n), shades = ramp(biomes[type].colors,13);
-  const offset = seed%255;
-  for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
-    const u = (x+.5)*2/n-1, v = (y+.5)*2/n-1, radius = u*u+v*v;
-    if (radius>1) continue;
-    const z = sqrt(1-radius);
-    const X = offset+atan2(u,z)*2.6, Y = offset+Math.asin(v)*3;
-    const lat = v+u*.23+.14*z;
-    const terrain = noise(X*1.6,Y*1.6)*.55+noise(X*4,Y*4)*.28+noise(X*12,Y*12)*.17;
-    const flow = lat+(terrain-.5)*.135+noise(X*.6,Y)*.06;
-    const cloud = noise(offset+flow*12,X*.25)*.68+noise(flow*40,X)*.32;
-    let texture = (terrain-.5)*.68;
-    if (type===0 || type===3) texture = (cloud-.5)*.72+.042*sin(flow*54);
-    if (type===2) texture = abs(terrain-.48)<.05 ? .42 : -.22;
-    if (type===4 || type===1) texture += terrain>.53 ? .14 : -.1;
-    if (type===5) texture = .18*sin(floor(X*3)+floor(Y*4))+.12*terrain;
-    const light = -.66*u-.62*v+.38*z;
-    const dither = ((x+y)%2 ? .038 : -.038)+.035*(noise(x*2,y*2)-.5);
-    let brightness = .36+light*.57+texture*(.8+light*.28)+dither;
-    if (z<.23) brightness += (.23-z)*2.5;
-    const c = shades[clamp(round(brightness*12),0,12)], k = (x+y*n)*4;
-    image.data[k] = c[0]; image.data[k+1] = c[1]; image.data[k+2] = c[2]; image.data[k+3] = 255;
-  }
-  g.putImageData(image,0,0);
-  return canvas;
-}
-const smallMoon = planetArt(6,95);
-function rings(x,y,r,tilt,front,type) {
-  const c = cos(tilt), s = sin(tilt);
-  const colors = type===0 ? ['#a23867','#eb635d','#ffae58','#fff2b0'] : biomes[type].colors;
-  const bound = Math.ceil(r*2.06), height = Math.ceil(r*(abs(s)*2.06+.45));
-  const right = Math.min(bound,W-x-1), bottom = Math.min(height,H-y-1);
-  for (let j=Math.max(-height,-y);j<=bottom;j++) for (let i=Math.max(-bound,-x);i<=right;i++) {
-    const v = (j*c-i*s)/r;
-    if ((v>=0)!==front || abs(v)>.44) continue;
-    const u = (i*c+j*s)/r, d = u*u+v*v*22;
-    if (d<1.72 || d>4.2 || (d>3.18 && d<3.45) || (d>3.68 && d<4.08)) continue;
-    let k = d<1.96 ? 0 : d<2.42 ? 2 : d<2.67 ? 1 : d<3.18 ? 3 : 2;
-    if ((!front && u>0) || (i+j)%4===0) k--;
-    box(x+i,y+j,1,1,colors[Math.max(0,k)]);
-  }
-}
-function world(p,x,y,size,moon=p.moon) {
-  const r = Math.max(2,round(size)), color = biomes[p.type].colors[2];
-  x = round(x); y = round(y);
-  glow(x,y,2*r,color,.32);
-  const a = p.phase+clock*.23, m = Math.max(2,round(r*.19));
-  const satellite = () => ctx.drawImage(smallMoon,x+round(1.79*r*cos(a))-m,y+round(.85*r*sin(a))-m,2*m,2*m);
-  if (moon && sin(a)<0) satellite();
-  if (p.ring) rings(x,y,r,p.tilt,false,p.type);
-  ctx.drawImage(p.sprite,x-r,y-r,2*r,2*r);
-  if (p.ring) rings(x,y,r,p.tilt,true,p.type);
-  if (moon && sin(a)>=0) satellite();
-}
-
-// Each row is a nine-bit mask. Paint the two wordmarks with stepped bevels and a forward slant.
-const letters = {
-  S:[254,511,448,448,510,255,7,7,511,254],
-  O:[254,511,455,455,455,455,455,455,511,254],
-  L:[448,448,448,448,448,448,448,448,511,511],
-  A:[254,511,455,455,455,511,511,455,455,455],
-  R:[510,511,455,455,511,510,476,462,455,455],
-  D:[508,510,455,455,455,455,455,455,510,508],
-  I:[511,511,56,56,56,56,56,56,511,511],
-  F:[511,511,448,448,510,510,448,448,448,448],
-  T:[511,511,56,56,56,56,56,56,56,56]
-};
-function word(text,x,y,w,h,colors) {
-  for (let depth=5;depth>=0;depth--) {
-    for (let j=0;j<h;j++) {
-      const row = floor(j*10/h), slant = floor((h-j)*.22);
-      for (let k=0;k<text.length;k++) {
-        const bits = letters[text[k]][row];
-        const start = x+slant+round(k*w/50*10);
-        for (let i=0;i<9;i++) {
-          if (!(bits & (256>>i))) continue;
-          const u = round(i*w/50), len = round((i+1)*w/50)-u;
-          const edge = j===0 || (j%2===0 && row>0 && !(letters[text[k]][row-1] & (256>>i)));
-          const color = depth===5 ? '#06051b' : depth===4 ? '#38155e' :
-            depth>1 ? colors[5] : depth===1 ? colors[4] : edge ? '#ffffff' :
-            colors[j<h*.36 ? 0 : j<h*.54 ? 1 : j<h*.75 ? 2 : 3];
-          if (depth===5) box(start+u-1,y+j+depth-2,len+2,4,'#0b082c');
-          box(start+u,y+j+depth,len,1,color);
-        }
+    if(detail[i].x==3.) {
+      vec3 axis=ringAxis(detail[i].z);
+      float denom=dot(d,axis);
+      if(abs(denom)>.0001) {
+        ringT=dot(s.xyz,axis)/denom;
+        ring=i;
       }
     }
   }
-}
-function plate(x,y,w,h,cut,color) {
-  x = round(x); y = round(y);
-  for (let j=0;j<h;j++) {
-    const trim = Math.max(0,cut-Math.min(j,h-j-1));
-    box(x+trim,y+j,w-2*trim,1,color);
+  vec3 col;
+  if(index>=0) {
+    vec4 sphere=satellite ? moon[index] : body[index];
+    vec3 n=normalize(d*closest-sphere.xyz);
+    col=surface(n,d,normalize(sun.xyz-d*closest),detail[index],satellite);
+    // Fractional coverage in a one-pixel band just inside the analytic limb.
+    float cosine=dot(n,d);
+    float edge=.5*cosine*cosine*sphere.w*lens*size.y/max(.001,closest);
+    if(edge<.72) {
+      vec3 haze=tint(int(detail[index].x))*(satellite ? .03 : .19);
+      col=mix(galaxy(d)+haze,col,smoothstep(-.38,.72,edge));
+    }
+  } else if(closest<1e6) {
+    vec3 n=normalize(d*closest-sun.xyz);
+    col=vec3(1.7,1.39,.63+fbm(n*6.+time*.32));
+  } else {
+    col=galaxy(d);
   }
-}
-function title() {
-  const room = dashY-topY, y = topY+round(room*.117);
-  const w = Math.min(round(W*.81),round(room*.75)), h = round(Math.min(w*.204,room*.124));
-  const x = cx-round(w/2)-round(h*.07);
-  const lower = y+h+6;
-  glow(cx,y+h,w*.56,'#18106a',.32);
-  for (let j=0;j<3;j++) {
-    const n = round(w*(.105-.025*j));
-    for (const side of [-1,1]) {
-      const u = cx+side*(w*.43+3);
-      box(side<0 ? u-n : u,lower+4+4*j,n,2,['#ffb199','#ff4ca1','#b727b6'][j]);
+  col+=glow;
+  if(ring>=0 && ringT>0. && ringT<closest) {
+    vec4 s=body[ring];
+    vec3 offset=d*ringT-s.xyz;
+    float u=length(offset)/s.w;
+    if(u>1.23 && u<2.07) {
+      vec3 l=normalize(sun.xyz-d*ringT);
+      float shadow=dot(offset,l)<0. ? smoothstep(.94,1.03,length(cross(offset,l))/s.w) : 1.;
+      float a=bands(u);
+      vec3 rock=mix(vec3(.63,.26,.35),vec3(1.24,.9,.59),a);
+      rock=mix(vec3(.28,.14,.38),rock,shadow);
+      col=mix(col,rock,clamp(a,0.,1.));
     }
   }
-  word('SOLAR',x,y,w,h,['#f6ffff','#aafaff','#50e4ff','#19b7f5','#3375e8','#233cac']);
-  word('DRIFT',x+round(w*.045),lower,w*.91,h,['#fff0ce','#ffad9e','#ff63a5','#fb268f','#ca1676','#831176']);
-  glint(x+round(w*.18),y,3,ice);
-  glint(x+round(w*.83),lower+1,2,'#fff3e3');
-  const by = topY+round(room*.855);
-  const bw = 128;
-  glow(cx,by,74,'#243de8',.28);
-  plate(cx-bw/2-2,by-13,bw+4,28,6,'#08102c');
-  plate(cx-bw/2,by-12,bw,24,5,'#167394');
-  plate(cx-bw/2,by-13,bw,24,5,cyan);
-  plate(cx-bw/2+1,by-12,bw-2,22,5,'#063666');
-  plate(cx-bw/2+2,by-11,bw-4,20,5,'#080e32');
-  box(cx-37,by-13,74,1,ice);
-  for (let j=0;j<5;j++) box(cx-57+j,by-5+j,1,9-2*j,cyan);
-  label('TAP TO LAUNCH',cx+5,by-6,ice,2,2);
-  for (const side of [-1,1]) {
-    for (let i=0;i<2;i++) {
-      ctx.globalAlpha = .63+.33*sin(clock*3+i*1.8);
-      const u = cx+side*(71+5*i);
-      line(u,by-4,u-side*3,by-1,cyan);
-      line(u-side*3,by-1,u,by+2,cyan);
-    }
+  vec3 sd=normalize(sun.xyz);
+  if(dot(d,sd)>0. && closest>=length(sun.xyz)-sun.w) {
+    vec3 delta=d-sd;
+    float r=length(delta)*length(sun.xyz)/sun.w;
+    vec2 q=vec2(dot(delta,camera[0]),dot(delta,camera[1]));
+    float flare=exp(-abs(q.y)*540.-abs(q.x)*6.);
+    vec3 fire=mix(vec3(1.,.39,.16),vec3(1.,.65,.37),seed);
+    col+=fire*(.43*exp(-r*.19)+1.9*exp(-r*.86)+flare*.9);
+    col+=vec3(1.,.91,.57)*exp(-abs(r-1.)*4.);
   }
-  ctx.globalAlpha = 1;
-  plate(leftX+1,topY+4,42,13,3,'#070c29ee');
-  label('< ARCADE',leftX+6,topY+8,'#b7e6ff',1,1,'left');
+  if(jump>0.) {
+    float r=length(uv);
+    float angle=atan(uv.y,uv.x);
+    float ray=hash(vec3(floor(angle*90.),0.,1.)).x;
+    float dash=smoothstep(.68,1.,fract(ray*4.-time*2.7+r*.86));
+    vec3 tunnel=mix(cold,hot,ray)*(.36+dash*2.)*smoothstep(.015,.48,r);
+    col=mix(col,tunnel,smoothstep(0.,.79,jump));
+    col+=vec3(.76,.9,1.)*pow(jump,18.)/(.4+r);
+  }
+  float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+  col=pow(max(col,vec3(0.)),vec3(.91));
+  pixel=vec4(floor(col*97.+grain)/97.,1.);
+}`;
+let program,uniforms;
+const bodies=new Float32Array(24), details=new Float32Array(24), moons=new Float32Array(24);
+function initGL() {
+  program=gl.createProgram();
+  for (const [type,source] of [[gl.VERTEX_SHADER,vertexSource],[gl.FRAGMENT_SHADER,fragmentSource]]) {
+    const shader=gl.createShader(type);
+    gl.shaderSource(shader,source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program,shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  uniforms={};
+  for (const name of ['camera','size','lens','time','eye','seed','jump','sun','count','body','detail','moon']) {
+    uniforms[name]=gl.getUniformLocation(program,name);
+  }
+  // One tileable scalar volume shared by atmosphere, nebula, clouds and terrain.
+  const rand=randomSource(2732);
+  const volume=Uint8Array.from({length:64**3},()=>floor(rand()*256));
+  const tex=gl.TEXTURE_3D;
+  gl.bindTexture(tex,gl.createTexture());
+  gl.texParameteri(tex,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(tex,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texImage3D(tex,0,gl.R8,64,64,64,0,gl.RED,gl.UNSIGNED_BYTE,volume);
+  sizeSpace();
 }
-const showcase = [0,1,5].map((type,i)=>({type,sprite:planetArt(type,127+8*i),ring:i===0,tilt:-.34,moon:false}));
-function titleSpace() {
-  const room = dashY-topY, r = round(Math.min(W*.217,room*.143));
-  const y = topY+round(room*.603);
-  const drift = sin(clock*.45)*1.5;
-  world(showcase[1],cx-W*.367,y-room*.095-drift,r*.31);
-  world(showcase[2],cx+W*.35,y+room*.116+drift,r*.21);
-  world(showcase[0],cx+2,y+drift,r);
-  glint(cx-round(r*.71)+2,y-round(r*.7)+drift,3,'#fff7bc');
+function sizeSpace() {
+  space.width=round(W*scale);
+  space.height=round(H*scale);
+  gl.viewport(0,0,space.width,space.height);
 }
-// Rasterize long streaks in one transparent layer instead of thousands of canvas calls.
-const streakColors = [cyan,'#6b72ff',ice,'#d897ff'].map(rgb);
-function streak(x,y,dx,dy,color,alpha) {
-  const n = Math.max(1,Math.ceil(Math.max(abs(dx),abs(dy))));
-  const out = streakPixels.data;
-  for (let i=0;i<=n;i++) {
-    const u = round(x+i*dx/n), v = round(y+i*dy/n);
-    if (u<0 || u>=W || v<0 || v>=H) break;
-    const k = (v*W+u)*4;
-    out[k] = color[0]; out[k+1] = color[1]; out[k+2] = color[2]; out[k+3] = alpha;
-  }
-}
-function starlight() {
-  const c = cos(ship.yaw), s = sin(ship.yaw);
-  const warp = sin(Math.PI*warpTime/WARP_TIME), power = Math.max(warp*2,ship.power);
-  if (power>=.04) streakPixels.data.fill(0);
-  for (const star of system.dust) {
-    const dx = wrap(star.x-ship.x+110,220)-110;
-    const dz = wrap(star.z-ship.z+110,220)-110;
-    const z = dx*s+dz*c;
-    if (z<1 || z>110) continue;
-    const x = (dx*c-dz*s)*focal/z, y = star.y*focal/z;
-    if (abs(x)>cx || abs(y)>H) continue;
-    const color = z<35 ? ice : z<70 ? '#92dbff' : '#737ae5';
-    if (power<.08) box(cx+x,cy+y,1,1,color);
-    else streak(cx+x,cy+y,x*power*.31,y*power*.31,streakColors[z<45 ? 2 : 1],255);
-  }
-  if (power<.04) return;
-  for (let i=0;i<70+warp*120;i++) {
-    const a = i*2.39996, t = (streakPhase+i*.371)%1;
-    const r = (t*t+.08)*Math.max(cx,H*.55), len = power*(r*.47+3);
-    const x = cx+r*cos(a), y = cy+r*sin(a);
-    streak(x,y,len*cos(a),len*sin(a),streakColors[i%4],power*t*382);
-  }
-  streakLayer.putImageData(streakPixels,0,0);
-  ctx.drawImage(streakLayer.canvas,0,0);
-}
-function project(p) {
-  const dx = p.x-ship.x, dz = p.z-ship.z;
-  const depth = dx*sin(ship.yaw)+dz*cos(ship.yaw);
-  const side = dx*cos(ship.yaw)-dz*sin(ship.yaw);
-  // Keep spherical billboards finite when the ship passes alongside them.
-  const d = hypot(dx,dz), scale = focal/d;
-  return {p,depth,side,d,x:cx+side*focal/Math.max(depth,1),y:cy-p.y*scale,r:p.r*scale};
-}
-function navigation(view) {
-  const near = view.filter(v=>!v.p.found).sort((a,b)=>a.d-b.d)[0];
-  const edge = v => v.depth<=0 || v.x<leftX+7 || v.x>rightX-7;
-  if (near && edge(near)) {
-    const side = near.side<0 ? -1 : 1, x = side<0 ? leftX+8 : rightX-10;
-    glow(x,cy,12,cyan,.34);
-    line(x-side*4,cy-5,x,cy,cyan,2);
-    line(x,cy,x-side*4,cy+5,cyan,2);
-  }
-  if (!scanner) {
-    for (const s of [-1,1]) {
-      box(cx+s*7-1,cy,3,1,cyan);
-      box(cx,cy+s*6-1,1,3,cyan);
-    }
-    box(cx,cy,1,1,ice);
-    return;
-  }
-  const v = view.find(o=>o.p===scanner);
-  const r = round(clamp(v.r+5,14,Math.min(W*.24,(dashY-topY)*.23)));
-  const x = round(clamp(v.depth>0 ? v.x : v.side<0 ? 0 : W,leftX+r+12,rightX-r-12));
-  const y = round(clamp(v.depth>0 ? v.y : cy,topY+24+r,dashY-r-24));
-  arc(x,y,r,'#204569');
-  arc(x,y,r,cyan,scanner.scan);
-  for (const side of [-1,1]) for (const dir of [-1,1]) {
-    const u = x+side*(r-3), z = y+dir*(r-3);
-    line(u,z,u-side*6,z,ice);
-    line(u,z,u,z-dir*6,ice);
-  }
-  const sweep = sin(clock*5)*r*.72;
-  box(x-r*.6,y+sweep,r*1.2,1,'#8bffff88');
-  plate(x-25,y+r+3,51,11,2,'#070e2a');
-  label('SCAN '+floor(scanner.scan*100)+'%',x,y+r+6,cyan);
-}
-function flightView() {
-  const view = system.planets.map(project).sort((a,b)=>b.depth-a.depth);
-  for (const v of view) {
-    if (v.depth>0 && v.x+v.r*2.1>0 && v.x-v.r*2.1<W) world(v.p,v.x,v.y,v.r);
-  }
-  starlight();
-  if (!warpTime) navigation(view);
-  for (const s of particles) line(s.x,s.y,s.x-s.vx*.05,s.y-s.vy*.05,s.life>.35 ? ice : cyan);
-  if (ship.shield>.5) box(0,0,W,H,'#4cedff26');
-  if (warpTime) {
-    const flash = Math.max(0,1-abs(warpTime/WARP_TIME-.38)*5);
-    glow(cx,cy,W*.7,cyan,flash);
-    ctx.globalAlpha = flash;
-    box(0,0,W,H,ice);
-    ctx.globalAlpha = 1;
-  }
-}
-
-const hull = '#090a21', steel = '#272750', rim = '#4c4e88', black = '#030518';
-function canopy() {
-  const bank = round(ship.turn*4), shake = ship.shield*.9+ship.power*.32;
-  const jitter = round((Math.random()*2-1)*shake*3);
-  for (const side of [-1,1]) {
-    const thrust = Math.max(ship.power,side*ship.turn);
-    const accent = thrust>.18 ? '#ff9955' : cyan;
-    const roll = side*bank+jitter;
-    const wing = (x,y,w,h,color) => box(side<0 ? x : W-x-w,y,w,h,color);
-    // Overhead bows, layered window gaskets and illuminated side rails.
-    for (let j=0;j<66;j++) {
-      const span = round(4+Math.max(0,40-j)*.81+Math.max(0,12-j));
-      const y = j+roll-6;
-      wing(0,y,span+2,1,black);
-      wing(0,y,span,1,steel);
-      if (span>7) wing(0,y,span-4,1,hull);
-      if (j>14 && j<34) wing(span-2,y,2,1,'#5785e7');
-    }
-    const sy = dashY-58+roll;
-    wing(0,55+roll,1,sy-55-roll,hull);
-    for (let i=0;i<3;i++) wing(0,55+roll+i*5,4-i,5,hull);
-    const reach = Math.min(cx-24,110);
-    for (let y=sy;y<dashY+31;y++) {
-      const j = y-sy;
-      const span = Math.min(reach,round(3+Math.max(0,j)*.32+Math.max(0,j-36)*.83+Math.max(0,j-54)*1.18));
-      wing(0,y,span+3,1,black);
-      wing(0,y,span+1,1,rim);
-      wing(0,y,span-1,1,steel);
-      wing(0,y,Math.max(0,span-4),1,hull);
-      if (j>7 && j<34) {
-        wing(span-3,y,3,1,thrust>.18 ? '#f74967' : '#0988ae');
-        wing(span-2,y,1,1,accent);
-      }
-      if (j>41 && j<56) wing(span-2,y,2,1,pink);
-      if (j>45 && j<58) wing(span-11,y,4,1,steel);
-    }
-    for (let j=0;j<4;j++) wing(1,sy+32+j*3,5+j,1,j===1 ? gold : rim);
-    const x = side<0 ? 8 : W-9;
-    glow(x,sy+22,19,accent,.22+thrust*.65);
-    glow(x,sy+52,30,thrust>.1 ? '#ff6541' : pink,.19+thrust*.44);
-    if (thrust>.03) glow(x,cy+40,74,'#ff7344',thrust*.3);
-  }
-  box(0,0,W,3,black);
-  box(0,3,W,1,steel);
-  for (let i=-3;i<=3;i++) box(cx+i*5-1,3,3,1,i===0 ? pink : rim);
-}
-function radar(x,y) {
-  plate(x-31,y-30,63,62,13,black);
-  plate(x-29,y-28,59,58,12,rim);
-  plate(x-28,y-27,57,57,12,steel);
-  plate(x-26,y-25,53,53,11,hull);
-  for (let i=-22;i<=22;i++) {
-    const half = floor(sqrt(22*22-i*i));
-    box(x-half,y+i,half*2+1,1,i%2 ? '#071c36' : '#081730');
-  }
-  arc(x,y,23,'#266690');
-  arc(x,y,22,'#49c5e0');
-  arc(x,y,14,'#154361');
-  box(x-21,y,43,1,'#194e69');
-  box(x,y-21,1,43,'#194e69');
-  const a = clock*TAU/4;
-  for (let i=0;i<12;i++) {
-    ctx.globalAlpha = .48*(1-i/12);
-    line(x,y,x+sin(a-i*.047)*21,y-cos(a-i*.047)*21,'#27c7c0');
-  }
-  ctx.globalAlpha = 1;
+function drawSpace() {
+  const u=uniforms, star=system.star;
+  gl.uniform2f(u.size,space.width,space.height);
+  gl.uniform1f(u.lens,focal/H);
+  gl.uniform1f(u.time,clock);
+  gl.uniform1f(u.seed,star.tint);
+  gl.uniform1f(u.jump,sin(Math.PI*warpTime/WARP_TIME));
+  gl.uniform3fv(u.eye,ship.pos);
+  gl.uniform4f(u.sun,...add(star.pos,ship.pos,-1),star.r);
+  gl.uniformMatrix3fv(u.camera,false,[...ship.right,...ship.up,...ship.forward]);
+  gl.uniform1i(u.count,system.planets.length);
   for (const p of system.planets) {
-    const bearing = atan2(p.x-ship.x,p.z-ship.z)-ship.yaw;
-    const d = hypot(p.x-ship.x,p.z-ship.z);
-    const r = 4+16*d/(d+155);
-    const u = x+round(sin(bearing)*r), v = y-round(cos(bearing)*r);
-    if (p.found) box(u-1,v-1,3,3,green);
-    else {
-      box(u-1,v-1,3,3,p===scanner ? gold : cyan);
-      box(u,v,1,1,black);
-    }
+    const i=p.i*4, a=clock*.096+p.phase, r=p.r;
+    bodies.set([...p.delta,r],i);
+    details.set([p.type,p.phase,p.tilt,Number(p.clouds)],i);
+    moons.set([p.delta[0]+r*2.55*cos(a),p.delta[1]+r*1.22*sin(a+.6),
+      p.delta[2]+r*2.25*sin(a),p.moon ? r*.17 : 0],i);
   }
-  box(x,y-2,1,2,ice);
-  box(x-1,y,3,1,ice);
-  box(x-2,y+1,5,1,ice);
-  for (const dir of [-1,1]) box(x+dir*25-1,y-1,3,3,pink);
-  box(x-11,y-29,23,1,cyan);
+  gl.uniform4fv(u.body,bodies);
+  gl.uniform4fv(u.detail,details);
+  gl.uniform4fv(u.moon,moons);
+  gl.drawArrays(gl.TRIANGLES,0,3);
 }
-function dashButton(x,y,name,color) {
-  const on = name==='LOG' && logOpen;
-  const w = layout.bw;
-  plate(x-w/2-2,y-13,w+4,28,5,black);
-  plate(x-w/2,y-11,w,24,4,name==='LOG' ? '#8e2567' : '#0c617e');
-  plate(x-w/2,y-12,w,23,4,color);
-  plate(x-w/2+1,y-11,w-2,21,4,on ? color : name==='LOG' ? '#351133' : '#082641');
-  const ink = on ? hull : color;
-  if (name==='LOG') {
-    for (let i=-1;i<=1;i++) {
-      box(x-18,y+i*3,1,1,ink);
-      box(x-16,y+i*3,5,1,ink);
-    }
-  } else {
-    for (let i=0;i<2;i++) {
-      line(x-21+4*i,y-4,x-18+4*i,y-1,ink,2);
-      line(x-18+4*i,y-1,x-21+4*i,y+2,ink,2);
-    }
-  }
-  label(name,x+6,y-5,on ? hull : ice,2,1);
-}
-function speaker() {
-  const {mx:x,my:y} = layout;
-  const color = progress.muted ? pink : ice;
-  if (!launched) plate(x-9,y-7,19,15,3,'#070c29ee');
-  if (launched) {
-    plate(x-10,y-8,21,17,3,rim);
-    plate(x-9,y-7,19,15,3,hull);
-  }
-  box(x-5,y-1,3,3,color);
-  for (let i=0;i<3;i++) box(x-3+i,y-1-i,1,3+2*i,color);
-  if (progress.muted) {
-    line(x+1,y-2,x+5,y+2,color);
-    line(x+1,y+2,x+5,y-2,color);
-  } else {
-    box(x+1,y-1,1,3,color);
-    box(x+3,y-2,1,5,color);
-    box(x+2,y-3,1,1,color);
-    box(x+2,y+3,1,1,color);
-  }
-}
-function wingInstruments(dir,span) {
-  const y = dashY+14;
-  const panel = (offset,width) => dir<0 ? offset : W-offset-width;
-  // Wide viewports expose the recessed vents and additional gauges along each wing.
-  for (let offset=3;offset<span-12;offset+=72) {
-    const width = Math.min(68,span-offset-5), x = panel(offset,width);
-    plate(x,y,width,38,3,steel);
-    plate(x+1,y+1,width-2,36,3,hull);
-    if (width<43) {
-      for (let i=0;i<5;i++) box(x+3,y+6+i*6,width-6,2,i===1 ? pink : rim);
-      continue;
-    }
-    const gauge = panel(offset+4,26);
-    plate(gauge,y+4,26,30,3,black);
-    for (let j=0;j<3;j++) {
-      const u = gauge+4+j*7;
-      const height = 4+round(2*sin(clock*1.8+offset+j*dir)+2*ship.power);
-      for (let k=0;k<8;k++) {
-        box(u,y+28-k*3,4,2,k<height ? (k<4 ? '#398ac2' : k<6 ? cyan : pink) : steel);
-      }
-    }
-    const vent = panel(offset+34,width-39);
-    for (let i=0;i<4;i++) {
-      box(vent,y+6+i*5,width-39,4,steel);
-      box(vent,y+6+i*5,width-39,2,black);
-    }
-    for (let i=0;i<width-42;i+=5) box(vent+i,y+29,3,2,i===0 ? gold : rim);
-  }
-}
-function dashboard() {
-  const {lx,rx,by,bw} = layout;
-  box(0,dashY+6,W,H-dashY,black);
-  box(0,dashY+8,W,H-dashY,steel);
-  box(0,dashY+10,W,H-dashY,hull);
-  box(0,dashY+13,W,H-dashY,black);
-  for (const dir of [-1,1]) {
-    const x = dir<0 ? lx : rx;
-    const edge = dir<0 ? x-bw/2 : x+bw/2;
-    const span = dir<0 ? edge : W-edge;
-    wingInstruments(dir,span);
-    plate(x-bw/2-4,dashY+4,bw+8,51,6,rim);
-    plate(x-bw/2-4,dashY+5,bw+8,50,6,steel);
-    plate(x-bw/2-3,dashY+7,bw+6,46,5,hull);
-    plate(x-bw/2,dashY+10,bw,12,2,black);
-    for (let j=0;j<8;j++) {
-      const light = j<3 ? cyan : j<5 ? '#618aff' : j<7 ? pink : gold;
-      box(x-18+j*5,dashY+4,3,1,j<7+sin(clock*5) ? light : hull);
-    }
-    if (launched) {
-      const speed = warpTime ? 'JUMP' : round(ship.speed)+' KM/S';
-      label(dir<0 ? system.name : speed,x,dashY+13,dir<0 ? cyan : gold);
-      dashButton(x,by,dir<0 ? 'WARP' : 'LOG',dir<0 ? cyan : pink);
-    } else {
-      for (let j=0;j<17;j++) {
-        const h = Math.max(1,round(4+3*sin(clock*2+j*.55+dir)));
-        box(x-16+j*2,dashY+19-h,1,h,j>12 ? pink : cyan);
-      }
-      plate(x-bw/2,by-11,bw,23,3,black);
-      for (let j=0;j<5;j++) {
-        const u = x-20+j*5;
-        box(u,by-7,4,14,rim);
-        box(u,by-5,4,12,steel);
-        box(u,by-5,4,2,j===0 ? gold : j%2 ? pink : '#5c7cfd');
-      }
-      for (let j=0;j<4;j++) box(x+8,by-6+j*4,11,2,j===1 ? cyan : rim);
-    }
-  }
-  radar(cx,dashY+26);
-  for (const side of [-1,1]) {
-    const x = cx+side*40;
-    for (let i=0;i<4;i++) box(x+side*i*4,bottomY-4,2,2,i<3 ? '#d06d47' : gold);
-  }
-  speaker();
-}
-function alerts() {
-  if (warpTime || logOpen) return;
-  const y = topY+18;
-  if (notice) {
-    const p = notice.p;
-    glow(cx,y+12,70,'#047a83',.35);
-    plate(cx-68,y-4,136,34,6,green);
-    plate(cx-67,y-3,134,32,6,'#051731');
-    label('DISCOVERED',cx,y+1,gold,2,2);
-    label(p.name+' / '+biomes[p.type].name,cx,y+17,ice);
-  } else if (ship.power>.55 || flightTime<5) {
-    const pulse = ship.power>.55;
-    plate(cx-64,y-3,128,pulse ? 12 : 23,3,'#070d2acc');
-    label(pulse ? '>> PULSE DRIVE <<' : 'HOLD LEFT / RIGHT TO STEER',cx,y,pulse ? gold : cyan);
-    if (!pulse) label('HOLD BOTH TO BOOST',cx,y+11,ice);
-  }
-}
-function scrollToRow(offset) {
-  logScroll = clamp(offset,0,scrollMax());
-  dirty = true;
-}
-function scrollMax() {
-  return Math.max(0,progress.entries.length*26-layout.rowsH);
-}
-function shipLog() {
-  const {logY:y,logW:w,rowsH} = layout, x = cx-w/2;
-  const h = rowsH+48;
-  box(0,0,W,dashY-4,'#020318ad');
-  plate(x-2,y-2,w+4,h+4,7,black);
-  plate(x,y,w,h,6,cyan);
-  plate(x+1,y+1,w-2,h-2,6,'#070b24');
-  label('SHIP LOG',x+10,y+8,ice,2,2,'left');
-  line(x+w-17,y+9,x+w-11,y+15,pink,2);
-  line(x+w-11,y+9,x+w-17,y+15,pink,2);
-  label(progress.discovered+(progress.discovered===1 ? ' PLANET' : ' PLANETS'),x+10,y+26,green,1,1,'left');
-  label(progress.systems+(progress.systems===1 ? ' SYSTEM' : ' SYSTEMS'),x+w-10,y+26,gold,1,1,'right');
-  box(x+7,y+36,w-14,1,rim);
-  if (!progress.entries.length) {
-    label('NO DISCOVERIES YET',cx,y+rowsH/2+31,cyan);
-    label('FLY CLOSE TO SCAN',cx,y+rowsH/2+44,ice);
-    return;
-  }
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x+4,y+40,w-8,rowsH);
-  ctx.clip();
-  progress.entries.forEach((e,i)=>{
-    const row = y+40+i*26-round(logScroll);
-    if (row+26<y+40 || row>y+40+rowsH) return;
-    const b = biomes[e.type];
-    if (i%2===0) box(x+6,row,w-12,25,'#101537');
-    const icon = x+20;
-    for (let v=-7;v<=7;v++) for (let u=-7;u<=7;u++) {
-      if (u*u+v*v<=53) box(icon+u,row+12+v,1,1,b.colors[clamp(2-round((u+v)/4),0,3)]);
-    }
-    if (e.type===0) line(icon-10,row+15,icon+10,row+10,gold);
-    label(e.name,x+35,row+5,ice,1,1,'left');
-    label(e.system,x+w-11,row+5,'#9aaaff',1,1,'right');
-    label(b.name,x+35,row+15,b.colors[2],1,1,'left');
+
+
+// Instruments and touch targets use CSS pixels. Only the transparent overlay uses device DPR.
+function resize() {
+  W=document.body.clientWidth;
+  H=document.body.clientHeight;
+  cx=W*.5; cy=H*.5;
+  portrait=H>W;
+  if (portrait && $('journal').open) closeLog();
+  releaseAll();
+  dpr=Math.min(devicePixelRatio||1,2);
+  cockpit.width=round(W*dpr);
+  cockpit.height=round(H*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const css=getComputedStyle($('panel'));
+  const left=parseFloat(css.paddingLeft), right=parseFloat(css.paddingRight);
+  const top=parseFloat(css.paddingTop), bottom=parseFloat(css.paddingBottom);
+  const span=W-2*Math.max(left,right);
+  const bh=clamp(H*.128,44,76), bw=clamp(span*.082,44,116);
+  const by=H-bottom-bh-Math.max(4,.022*H);
+  const edge=Math.max(left,right)+span*.054;
+  const mid=by+bh*.5, inner=edge+2*bw+4;
+  const radar=Math.min(H*.195,(cx-inner)*.44);
+  layout={left,right,top,bottom,span,bh,bw,by,edge,mid,inner,radar};
+  ['hold','warp','log','mute'].forEach((id,i)=>{
+    const x=[edge,edge+bw+4,W-inner,W-edge-bw][i];
+    Object.assign($(id).style,{left:x+'px',top:by+'px',width:bw+'px',height:bh+'px',
+      fontSize:clamp(Math.min(bh*.225,bw*.215),10,16)+'px'});
   });
+  if (gl && !lost) sizeSpace();
+  updateSound();
+}
+function line(color,width,...xy) {
+  ctx.strokeStyle=color;
+  ctx.lineWidth=width;
+  ctx.beginPath();
+  ctx.moveTo(xy[0],xy[1]);
+  for (let i=2;i<xy.length;i+=2) ctx.lineTo(xy[i],xy[i+1]);
+  ctx.stroke();
+}
+function polygon(color,...xy) {
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.moveTo(xy[0],xy[1]);
+  for (let i=2;i<xy.length;i+=2) ctx.lineTo(xy[i],xy[i+1]);
+  ctx.closePath();
+  ctx.fill();
+}
+function ellipse(x,y,w,h,color,fill=false,width=1) {
+  ctx.beginPath();
+  ctx.ellipse(x,y,w,h,0,0,TAU);
+  if (fill) { ctx.fillStyle=color; ctx.fill(); }
+  else { ctx.lineWidth=width; ctx.strokeStyle=color; ctx.stroke(); }
+}
+function label(str,x,y,size,color=ice,align='center') {
+  ctx.font='bold '+round(size)+'px ui-monospace, "Courier New", monospace';
+  ctx.fillStyle=color;
+  ctx.textAlign=align;
+  ctx.textBaseline='middle';
+  ctx.fillText(str,round(x),round(y));
+}
+function project(delta) {
+  const z=dot(delta,ship.forward), k=focal/Math.max(.01,z);
+  return {x:cx+dot(delta,ship.right)*k,y:cy-dot(delta,ship.up)*k,z};
+}
+function motes(dt) {
+  const rush=sin(Math.PI*warpTime/WARP_TIME), power=ship.power+2*rush;
+  if (!launched || ship.hold && !rush) return;
+  const count=120+floor(rush*200), speed=ship.speed*.27+rush*36;
+  // Keep the particles fixed in space between frames, including during turns.
+  for (let i=0;i<count;i++) {
+    const m=dust[i] ||= {};
+    if (!m.pos || m.z<.5 || m.z>18 || m.x<0 || m.x>W || m.y<0 || m.y>H) {
+      const z=3+Math.random()*14;
+      const x=(Math.random()-.5)*W*z/focal, y=(Math.random()-.5)*H*z/focal;
+      m.pos=add(add(ship.right.map(v=>v*x),ship.up,y),ship.forward,z);
+    }
+    m.pos=add(m.pos,rush ? ship.forward : ship.motion,-speed*dt);
+    const {x,y,z}=project(m.pos);
+    m.x=x; m.y=y; m.z=z;
+    if (z<.5) continue;
+    const streak=Math.min(.6,(.023+power*1.18)/z);
+    ctx.globalAlpha=clamp((.65+.37*power)*(1-z/18));
+    const ember=ship.skim>.12 && i%3===0;
+    line(ember ? '#ffb47b' : i%4 ? '#c5eaff' : cyan,ember ? 1.45 : 1,
+      x,y,x+(cx-x)*streak,y+(cy-y)*streak+.7);
+  }
+  ctx.globalAlpha=1;
+}
+function canopy(tint) {
+  const {by,bh}=layout;
+  const u=H/390;
+  const shade=ctx.createRadialGradient(cx,cy,H*.27,cx,cy,Math.max(cx,H*.8));
+  shade.addColorStop(0,'#07143200');
+  shade.addColorStop(.78,'#14104c14');
+  shade.addColorStop(1,tint+'43');
+  ctx.fillStyle=shade;
+  ctx.fillRect(-W*.1,-H*.1,W*1.2,H*1.2);
+  for (let side=0;side<2;side++) {
+    ctx.save();
+    if (side) { ctx.translate(W,0); ctx.scale(-1,1); }
+    // Laminated glare and segmented pressure frame.
+    polygon('#b5bcff08',W*.103,0,W*.152,0,0,H*.84,0,H*.59);
+    polygon('#c1e1ff09',W*.16,0,W*.17,0,0,H*.91,0,H*.86);
+    const x=W*.106, y=H*.6;
+    line(tint+'60',u*4,x+4*u,0,0,y+16*u);
+    polygon('#03051a',-W*.08,y+H*.24,x-22*u,-12,x+5*u,-12,0,y+19*u,-W*.08,y+H*.29);
+    line('#424775',5*u,x-8*u,0,0,y-2*u);
+    line('#1c244e',6*u,x-15*u,0,0,y-28*u);
+    line('#9ebaff',1.2*u,x+2*u,0,0,y+9*u);
+    line(tint,1.5*u,x*.75+2*u,y*.25,x*.55+2*u,y*.45);
+    line('#0b102c',8*u,x*.56-6*u,y*.44,x*.48-6*u,y*.52);
+    polygon('#07091e',-W*.10,-H*.1,cx+1,-H*.1,cx+1,H*.019,W*.23,H*.019,W*.18,H*.042,x,H*.042,0,H*.11,-W*.10,H*.11);
+    line('#414780',3*u,0,H*.101,x,H*.034,W*.18,H*.034,W*.23,H*.012,cx+1,H*.012);
+    line('#8776cb',u,0,H*.112,x,H*.044,W*.18,H*.044,W*.23,H*.021,cx+1,H*.021);
+    line(tint,1.4*u,x,H*.044,W*.165,H*.044);
+    for (let j=0;j<5;j++) line('#485386',2*u,x+u*(8+j*5),0,x+u*(5+j*5),8*u);
+    // Layered dashboard sill, beveled rails, luminous edge strips and recessed vents.
+    const a=by-.26*bh,b=by-.09*bh,c=by+.06*bh;
+    const path=[-W*.1,a-40*u,W*.055,a,W*.218,a,W*.26,b,W*.37,b,W*.403,c,cx+2,c];
+    polygon('#04071a',...path,cx+2,H*1.16,-W*.1,H*1.16);
+    line('#080719',10*u,...path);
+    line('#6672aa',5*u,...path);
+    line('#313668',3*u,...path);
+    line(tint,1.3*u,W*.055,a-2*u,W*.217,a-2*u,W*.26,b-2*u);
+    line('#75deff',1.2*u,W*.26,b-2*u,W*.367,b-2*u);
+    polygon('#181d41',-12,a-24*u,W*.05,a+5*u,W*.21,a+5*u,W*.26,b+6*u,W*.238,H+40,-30,H+40);
+    polygon('#090b23',-12,by,W*.04,by+9*u,W*.066,H+20,-20,H+20);
+    line('#394168',2*u,W*.044,by,W*.067,H+4);
+    for (let j=0;j<6;j++) {
+      const v=by+u*(11+6*j);
+      line(j<2 ? pink : '#494d7c',2.2*u,0,v,W*.03+j*u,v);
+    }
+    line('#373863',2*u,W*.07,H-3*u,W*.217,H-3*u,W*.245,H-13*u,W*.357,H-13*u);
+    for (let j=0;j<10;j++) {
+      const px=W*.095+j*5*u;
+      line(j<3 ? gold : '#575884',2*u,px,a+4*u,px+2*u,a+8*u);
+    }
+    ctx.restore();
+  }
+}
+function radar() {
+  const {mid,radar:r}=layout, ry=r*.32;
+  const y=mid+ry*.15;
+  ellipse(cx,y,r*1.15,ry*1.53,'#05091d',true);
+  ellipse(cx,y,r*1.12,ry*1.41,'#313765',false,3);
+  ellipse(cx,y,r*1.09,ry*1.32,'#101635',false,4);
+  const glow=ctx.createRadialGradient(cx,y,0,cx,y,r);
+  glow.addColorStop(0,'#104566'); glow.addColorStop(1,'#07102a');
+  ellipse(cx,y,r,ry,glow,true);
+  for (const n of [.33,.66,1]) ellipse(cx,y,r*n,ry*n,n===1 ? '#54ebff' : '#27849f');
+  for (let j=0;j<8;j++) {
+    const a=j*TAU/8;
+    line('#37bcca66',.8,cx,y,cx+r*cos(a),y+ry*sin(a));
+  }
+  for (let j=0;j<48;j++) {
+    const a=j*TAU/48;
+    line('#6fdff6',1,cx+r*cos(a),y+ry*sin(a),cx+r*1.045*cos(a),y+ry*1.09*sin(a));
+  }
+  polygon('#55ecff32',cx,y,cx-r*.39,y-ry*.91,cx+r*.39,y-ry*.91);
+  for (const p of system.planets) {
+    const k=.94*r/(p.distance+130);
+    const x=cx+k*dot(p.delta,ship.right), base=y-k*.32*dot(p.delta,ship.forward);
+    const h=dot(p.delta,ship.up)*k*.66;
+    const end=clamp(base-Math.sign(h)*(abs(h)+3),y-ry*1.45,H-layout.bottom-8);
+    const color=p.found ? gold : cyan;
+    line(color,1,x,base,x,end);
+    ellipse(x,base,1.8,.9,color,true);
+    ellipse(x,end,3,3,'#071124',true);
+    ellipse(x,end,2.6,2.6,color,p.found,1.5);
+  }
+  polygon(gold,cx,y-6,cx+5,y+4,cx,y+2,cx-5,y+4);
+}
+function instruments() {
+  const {inner,mid,radar:r,bh}=layout;
+  const width=cx-inner-r*1.15;
+  if (width<42) return;
+  const fs=clamp(Math.min(width*.139,bh*.235),9,16);
+  const count=system.planets.filter(p=>p.found).length;
+  const mode=warpTime ? 'WARP' : ship.hold ? 'HOLD' : ship.skim>.3 ? 'SKIM' :
+    orbit ? 'ORBIT' : ship.power>.25 ? 'PULSE' : 'CRUISE';
+  for (let side=0;side<2;side++) {
+    const x=side ? W-inner-width*.5 : inner+width*.5;
+    const color=side ? gold : ship.power>.25 ? pink : cyan;
+    const s=width*.36;
+    label(side ? 'SURVEY' : mode,x,mid-bh*.29,fs,color);
+    label(side ? count+' / '+system.planets.length : round(ship.speed*10)+' m/s',x,mid+bh*.02,fs*1.4);
+    for (let j=0;j<12;j++) {
+      const px=x-s+2*s*j/12;
+      const active=j<12*(side ? count/system.planets.length : ship.speed/78);
+      line(active ? color : '#343c65',Math.max(2,s*.11),px,mid+bh*.27,px-1,mid+bh*.37);
+    }
+  }
+}
+function telemetry(p) {
+  const b=biomes[p.type], fs=clamp(Math.min(H*.029,(layout.span*.43-10)/19),9,17);
+  const x=layout.left+W*.063,y=layout.by-layout.bh*.43-61*fs/11;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(fs/11,fs/11);
+  polygon('#050d26dc',0,0,196,0,205,9,205,61,0,61);
+  line(b.color,2,0,0,0,61);
+  ctx.save();
+  ctx.translate(7,6);
+  ctx.strokeStyle=b.color;
+  ctx.lineWidth=1.6;
+  ctx.stroke(icons[p.type]);
   ctx.restore();
-  if (scrollMax()) {
-    const size = Math.max(6,rowsH*rowsH/(progress.entries.length*26));
-    box(x+w-5,y+40+(rowsH-size)*logScroll/scrollMax(),2,size,cyan);
+  label(p.name+'  ·  '+round((p.distance-p.r)*10)+' M',33,11,11,ice,'left');
+  label(b.name.toUpperCase(),33,24,11,b.color,'left');
+  label(p.temp+'°C  /  '+p.air,9,38,11,ice,'left');
+  label(p.found ? p.signal : 'ANOMALY  /  '+(target===p ? 'SAMPLING' : 'AIM TO SCAN'),9,51,11,b.color,'left');
+  ctx.restore();
+}
+function hudLabel(str,x,y,size,color) {
+  ctx.font='bold '+round(size)+'px ui-monospace, "Courier New", monospace';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.lineWidth=3;
+  ctx.strokeStyle='#060921c9';
+  ctx.strokeText(str,round(x),round(y));
+  label(str,x,y,size,color);
+}
+function guidance() {
+  const {top,left,right}=layout, fs=clamp(H*.03,11,17);
+  const color=target ? target.found ? gold : cyan : ice;
+  ctx.save();
+  ctx.shadowColor='#020518';
+  ctx.shadowBlur=4;
+  // Heading scale and nose sight.
+  for (let i=-10;i<=10;i++) {
+    const offset=i-(ship.yaw*36/TAU%1), x=cx+offset*fs;
+    if (abs(offset)<2) continue;
+    line('#97ddffae',1,x,top+.052*H,x,top+.052*H-(i%3===0 ? 7 : 4));
+  }
+  hudLabel(String(round(ship.yaw*360/TAU+360)%360).padStart(3,'0')+'°',cx,top+H*.048,fs,cyan);
+  const r=fs*(target ? .96 : 1.24);
+  for (const sign of [-1,1]) {
+    line(color,1.5,cx+sign*r*1.75,cy,cx+sign*r*.78,cy,cx+sign*r*.52,cy+r*.29);
+    line(color,1.4,cx+sign*r*.55,cy-r*.64,cx+sign*r*.38,cy-r*.89);
+  }
+  ellipse(cx,cy,1.7,1.7,color,true);
+  if (orbit) {
+    telemetry(orbit);
+    const text=ship.skim>.35 ? 'ATMOSPHERE SKIM' : 'ORBITAL CRUISE';
+    hudLabel(text,cx,top+H*.108,fs,biomes[orbit.type].color);
+  }
+  if (target) {
+    const scan=orbit===target && !target.found;
+    const text=target.found ? target.name+'  /  SURVEYED' :
+      scan ? 'SCANNING  '+floor(target.scan*100)+'%' : target.name+'  ·  '+round((target.distance-target.r)*10)+' M';
+    const y=cy+(orbit ? fs*2.36 : H*.124);
+    hudLabel(text,cx,y,fs,color);
+    if (scan) {
+      line('#112542',3,cx-56,cy+fs*3.3,cx+56,cy+fs*3.3);
+      line(color,3,cx-56,cy+fs*3.3,cx-56+112*target.scan,cy+fs*3.3);
+      const y=cy+(target.scan-.5)*H*.41;
+      line(cyan+'a6',1,cx-H*.21,y,cx+H*.21,y);
+    }
+  }
+  if (nearest && nearest!==target) {
+    const q=project(nearest.delta), dx=q.x-cx || .01,dy=q.y-cy;
+    const w=cx-Math.max(left,right)-W*.08;
+    const scale=Math.max(abs(dx)/w,abs(dy)/(dy<0 ? H*.33 : H*.21));
+    if (q.z<=0 || scale>1) {
+      ctx.save();
+      ctx.translate(cx+dx/scale,cy+dy/scale);
+      ctx.rotate(atan2(dy,dx));
+      for (const i of [0,-6]) line(cyan,2,i-5,-7,i+1,0,i-5,7);
+      ctx.restore();
+    }
+  }
+  if (hint>0 && !orbit && !stick && pulseId===null) {
+    ctx.globalAlpha=clamp(hint);
+    hudLabel('DRAG TO STEER',W*.255,H*.69,fs,ice);
+    hudLabel('HOLD FOR PULSE',W*.745,H*.69,fs,ice);
+  }
+  ctx.restore();
+  if (stick) {
+    ellipse(stick.ox,stick.oy,stick.r,stick.r,'#78faff28',true);
+    ellipse(stick.ox,stick.oy,stick.r,stick.r,'#78faff99',false,1.5);
+    ellipse(stick.ox+stick.x*stick.r,stick.oy-stick.y*stick.r,10,10,'#a4ffffbe',true);
   }
 }
-function render() {
-  backdrop();
-  if (launched) flightView();
-  else titleSpace();
-  canopy();
-  dashboard();
-  if (!launched) title();
-  else if (logOpen) {
-    box(0,dashY-4,cx-30,H-dashY+4,'#020318aa');
-    shipLog();
-  }
-  else alerts();
-  screenCtx.drawImage(scene,0,0,display.width,display.height);
+function drawCockpit(dt) {
+  ctx.clearRect(0,0,W,H);
+  motes(dt);
+  ctx.save();
+  const rumble=ship.skim*1.4;
+  ctx.translate(cx+spring.x+rumble*sin(clock*42),cy+spring.y+rumble*sin(clock*54));
+  ctx.rotate(spring.r);
+  ctx.scale(1-spring.z,1-spring.z);
+  ctx.translate(-cx,-cy);
+  const close=system.planets.reduce((a,b)=>a.ratio<b.ratio ? a : b);
+  canopy(close.ratio<4 ? biomes[close.type].color : system.star.tint>.5 ? '#ffc285' : '#ffa090');
+  radar();
+  instruments();
+  ctx.restore();
+  if (launched && !warpTime) guidance();
 }
+
 
 // === [SECTION 5: TOUCH INPUT & UI] ===
-function positionControls() {
-  dirty = true;
-  const {lx,rx,by,bw,logW,logY} = layout;
-  layout.mx = launched ? rx+10 : rightX-12;
-  layout.my = launched ? dashY-9 : topY+11;
-  const size = Math.max(22,45*W/display.clientWidth,45*H/display.clientHeight);
-  function target(id,show,x,y,w,h) {
-    const el = $(id);
-    el.hidden = !show;
-    if (show) Object.assign(el.style,{
-      left:(x-w/2)*100/W+'%', top:(y-h/2)*100/H+'%', width:w*100/W+'%', height:h*100/H+'%'
-    });
-  }
-  target('launch',!launched,cx,H/2,W,H);
-  target('back',!launched,leftX+23,topY+11,46,size);
-  target('mute',!logOpen,layout.mx,layout.my,size,size);
-  target('warp',launched && !warpTime && !logOpen,lx,by,bw,Math.max(size,26));
-  target('log',launched && !warpTime,rx,by,bw,Math.max(size,26));
-  target('close',logOpen,cx+logW/2-14,logY+12,size,size);
-  $('log').setAttribute('aria-expanded',String(logOpen));
-  $('mute').setAttribute('aria-pressed',String(progress.muted));
-}
-function resize() {
-  const width = display.clientWidth, height = display.clientHeight;
-  if (!width || !height) return;
-  const scale = Math.min(width/180,height/288), dpr = Math.min(window.devicePixelRatio || 1,2);
-  display.width = round(width*dpr);
-  display.height = round(height*dpr);
-  screenCtx.imageSmoothingEnabled = false;
-  scene.width = W = round(width/scale);
-  scene.height = H = round(height/scale);
-  ctx.imageSmoothingEnabled = false;
-  const style = getComputedStyle($('controls'));
-  const inset = side => Math.ceil(parseFloat(style['padding'+side])/scale);
-  topY = Math.max(5,inset('Top'));
-  bottomY = H-Math.max(4,inset('Bottom'));
-  leftX = Math.max(2,inset('Left'));
-  rightX = W-Math.max(2,inset('Right'));
-  dashY = bottomY-58;
-  cx = round(W/2);
-  cy = round(topY+(dashY-topY)*.54);
-  focal = round(Math.min(W*.82,H*.61));
-  const spread = Math.min(68,floor(Math.min(cx-leftX,rightX-cx)/2+15));
-  const logW = Math.min(204,W-2*Math.max(leftX,W-rightX)-12);
-  const logH = Math.min(266,dashY-topY-24);
-  layout = {
-    lx:cx-spread,rx:cx+spread,by:dashY+37,bw:Math.min(58,2*spread-64),
-    logW,logY:topY+round((dashY-topY-logH)/2)-4,rowsH:logH-48
-  };
-  scrollToRow(logScroll);
-  positionControls();
-  streakLayer = surface(W,H).getContext('2d');
-  streakPixels = streakLayer.createImageData(W,H);
-  if (system) ({sky,stars} = finish(generateSky(system)));
-  if (destination) prepareWarp();
-}
 function releaseAll() {
-  pointers.clear();
+  stick=pulseId=null;
   keys.clear();
-  drag = null;
+  if (ship) ship.power=0;
 }
 function launch() {
-  if (launched) return;
+  if (launched || paused()) return;
   unlock();
-  launched = true;
-  if (!progress.systems) progress.systems = 1;
+  launched=true;
+  hint=5;
+  $('launch').hidden=true;
+  for (const id of ['hold','log','warp']) $(id).disabled=false;
+  progress.systems=Math.max(progress.systems,1);
   save();
-  tone(165,440,.45,.16,'triangle');
-  positionControls();
+  sweep(140,490,.46);
 }
-function toggleMute() {
+function setMute() {
   unlock();
-  progress.muted = !progress.muted;
-  if (audio) master.gain.setTargetAtTime(progress.muted ? 0 : .38,audio.currentTime,.015);
+  progress.muted=!progress.muted;
+  if (master) master.gain.setTargetAtTime(progress.muted ? 0 : .3,audio.currentTime,.016);
   $('mute').setAttribute('aria-pressed',String(progress.muted));
   save();
 }
-function toggleLog() {
-  if (!launched || warpTime) return;
-  logOpen = !logOpen;
-  if (logOpen) {
-    $('emptyLog').hidden = progress.entries.length > 0;
-    $('entries').replaceChildren(...progress.entries.map(e=>{
-      const item = document.createElement('li');
-      item.textContent = `${e.name}, ${biomes[e.type].name} biome, ${e.system} system.`;
-      return item;
-    }));
-  }
-  $('journal').hidden = !logOpen;
-  logScroll = 0;
+function toggleHold() {
+  if (!launched || paused() || warpTime) return;
+  ship.hold=!ship.hold;
+  $('hold').setAttribute('aria-pressed',String(ship.hold));
+  if (ship.hold) ship.speed=0;
+}
+function showInvert() {
+  $('invert').setAttribute('aria-pressed',String(progress.invertY));
+  $('invert').textContent='INVERT Y · '+(progress.invertY ? 'ON' : 'OFF');
+}
+function openLog() {
+  if (!launched || warpTime || paused()) return;
   releaseAll();
-  positionControls();
-  $(logOpen ? 'close' : 'log').focus({preventScroll:true});
-  $('log').tabIndex = logOpen ? -1 : 0;
-  tone(logOpen ? 450 : 660,logOpen ? 660 : 450,.12,.12);
+  $('totals').textContent=progress.discovered+' SURVEYED · '+progress.systems+(progress.systems===1 ? ' SYSTEM' : ' SYSTEMS');
+  $('entries').replaceChildren(...progress.entries.map(e=>{
+    const item=document.createElement('li'), info=document.createElement('div');
+    const title=document.createElement('strong'), detail=document.createElement('small');
+    const biome=biomes[e.type];
+    item.style.setProperty('--tint',biome.color);
+    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    icon.setAttribute('viewBox','0 0 20 20');
+    icon.setAttribute('aria-hidden','true');
+    const path=document.createElementNS(icon.namespaceURI,'path');
+    path.setAttribute('d',biome.icon);
+    path.setAttribute('stroke','currentColor');
+    path.setAttribute('fill','none');
+    icon.append(path);
+    title.textContent=e.name+' · '+e.biome;
+    detail.textContent=e.system+'  /  '+(e.air ? e.temp+'°C · '+e.air+' · '+e.signal : 'Archived survey');
+    info.append(title,detail);
+    item.append(icon,info);
+    return item;
+  }));
+  showInvert();
+  $('journal').showModal();
+  $('records').scrollTop=0;
+  $('log').setAttribute('aria-expanded','true');
+  updateSound();
+}
+function closeLog() {
+  $('journal').close();
+  $('log').setAttribute('aria-expanded','false');
+  $('log').focus({preventScroll:true});
+  lastTime=undefined;
 }
 $('launch').addEventListener('click',launch);
-$('mute').addEventListener('click',toggleMute);
+$('hold').addEventListener('click',toggleHold);
 $('warp').addEventListener('click',warp);
-$('log').addEventListener('click',toggleLog);
-$('close').addEventListener('click',toggleLog);
-
-display.addEventListener('pointerdown',e=>{
-  if (!launched || warpTime || e.button!==0) return;
+$('mute').addEventListener('click',setMute);
+$('log').addEventListener('click',openLog);
+$('close').addEventListener('click',closeLog);
+$('journal').addEventListener('cancel',e=>{ e.preventDefault(); closeLog(); });
+$('invert').addEventListener('click',()=>{
+  progress.invertY=!progress.invertY;
+  showInvert();
+  save();
+});
+space.addEventListener('pointerdown',e=>{
+  if (!launched || paused() || warpTime || e.button!==0) return;
   e.preventDefault();
   unlock();
-  display.setPointerCapture(e.pointerId);
-  if (logOpen) {
-    if (!drag) drag = {id:e.pointerId,y:e.clientY,scroll:logScroll};
-    return;
+  if (e.clientX<cx) {
+    if (stick) return;
+    stick={id:e.pointerId,ox:e.clientX,oy:e.clientY,x:0,y:0,r:clamp(H*.14,38,86)};
+  } else {
+    if (pulseId!==null) return;
+    pulseId=e.pointerId;
   }
-  pointers.set(e.pointerId,e.clientX<display.clientWidth/2 ? -1 : 1);
+  space.setPointerCapture(e.pointerId);
 });
-display.addEventListener('pointermove',e=>{
-  if (drag && drag.id===e.pointerId) {
-    scrollToRow(drag.scroll+(drag.y-e.clientY)*H/display.clientHeight);
-  } else if (pointers.has(e.pointerId)) {
-    pointers.set(e.pointerId,e.clientX<display.clientWidth/2 ? -1 : 1);
-  }
+space.addEventListener('pointermove',e=>{
+  if (e.pointerId!==stick?.id) return;
+  const x=e.clientX-stick.ox, y=stick.oy-e.clientY;
+  const radius=Math.max(hypot(x,y),stick.r);
+  stick.x=x/radius;
+  stick.y=y/radius;
 });
-for (const type of ['pointerup','lostpointercapture']) {
-  display.addEventListener(type,e=>{
-    pointers.delete(e.pointerId);
-    if (drag?.id===e.pointerId) drag = null;
+for (const event of ['pointerup','lostpointercapture']) {
+  space.addEventListener(event,e=>{
+    if (e.pointerId===stick?.id) stick=null;
+    if (e.pointerId===pulseId) pulseId=null;
   });
 }
-window.addEventListener('wheel',e=>{
-  e.preventDefault();
-  if (logOpen) scrollToRow(logScroll+e.deltaY*H/display.clientHeight);
-},{passive:false});
+for (const event of ['pointercancel','touchcancel','blur']) window.addEventListener(event,releaseAll);
 window.addEventListener('keydown',e=>{
-  if (logOpen && e.code==='Tab') { e.preventDefault(); $('close').focus(); return; }
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.code==='Enter' || e.code==='Space') {
-    if (e.target.closest('a,button')) return;
-    if (!launched) { launch(); return; }
+  if ($('journal').open) {
+    if (e.code==='KeyL') closeLog();
+    return;
   }
-  if (e.code==='KeyM') toggleMute();
-  if (!launched) return;
-  if (e.code==='KeyL' || (e.code==='Escape' && logOpen)) toggleLog();
+  if (paused()) return;
+  if ((e.code==='Space'||e.code==='Enter') && e.target.closest('button,a')) return;
+  if (e.code==='KeyM') setMute();
+  if (!launched) {
+    if (e.code==='Enter'||e.code==='Space') launch();
+    return;
+  }
+  if (e.code==='KeyL') openLog();
   if (e.code==='KeyW') warp();
-  if (logOpen && ['ArrowUp','ArrowDown'].includes(e.code)) {
-    scrollToRow(logScroll+(e.code==='ArrowUp' ? -26 : 26));
-  }
-  if (!logOpen && !warpTime && ['ArrowLeft','ArrowRight','KeyA','KeyD','Space'].includes(e.code)) {
+  if (e.code==='KeyH') toggleHold();
+  if (!warpTime && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyA','KeyD','Space'].includes(e.code)) {
     e.preventDefault();
     keys.add(e.code);
   }
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
-for (const type of ['pointercancel','touchcancel','blur']) window.addEventListener(type,releaseAll);
+for (const event of ['gesturestart','gesturechange','gestureend','contextmenu']) {
+  document.addEventListener(event,e=>e.preventDefault(),{passive:false});
+}
+document.addEventListener('touchmove',e=>{
+  if (!e.target.closest('#records')) e.preventDefault();
+},{passive:false});
 document.addEventListener('visibilitychange',()=>{
-  lastTime = undefined;
-  dirty = true;
+  lastTime=undefined;
   releaseAll();
   updateSound();
+  if (document.hidden) audio?.suspend().catch(()=>{});
+  else if (launched) unlock();
 });
-for (const type of ['gesturestart','gesturechange','gestureend','contextmenu','touchmove']) {
-  document.addEventListener(type,e=>e.preventDefault(),{passive:false});
-}
+window.addEventListener('pageshow',()=>{ if (launched) unlock(); });
 window.addEventListener('resize',resize);
+window.addEventListener('orientationchange',()=>requestAnimationFrame(resize));
 window.visualViewport?.addEventListener('resize',resize);
-progress = readSave();
+function unavailable(message) {
+  lost=true;
+  $('reason').textContent=message;
+  $('failure').hidden=false;
+  $('panel').inert=true;
+  releaseAll();
+  updateSound();
+}
+space.addEventListener('webglcontextlost',e=>{
+  e.preventDefault();
+  unavailable('RESTORING FLIGHT DISPLAY…');
+});
+function restore() {
+  if (!gl) return unavailable('SOLAR DRIFT REQUIRES WEBGL 2');
+  try {
+    initGL();
+    lost=false;
+    $('failure').hidden=true;
+    $('panel').inert=false;
+    lastTime=undefined;
+  } catch (error) {
+    console.error(error);
+    unavailable('FLIGHT DISPLAY UNAVAILABLE');
+  }
+}
+space.addEventListener('webglcontextrestored',restore);
+for (const id of ['hold','log','warp']) $(id).disabled=true;
+$('mute').setAttribute('aria-pressed',String(progress.muted));
+enterSystem();
 resize();
-enterSystem(finish(generateSystem(progress.seed,progress.scanned)));
+restore();
 requestAnimationFrame(frame);
 </script>
 </body>
