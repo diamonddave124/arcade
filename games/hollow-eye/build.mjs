@@ -13,5 +13,5 @@ await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 
 const F = w => `@font-face{font-family:"Cormorant Garamond";font-weight:${w};font-display:block;src:url(data:font/woff2;base64,${b64(`node_modules/@fontsource/cormorant-garamond/files/cormorant-garamond-latin-${w}-normal.woff2`)}) format("woff2")}`;
 const js = fs.readFileSync('out.js', 'utf8').replace(/<\/script/gi, '<\\/script');
 let h = fs.readFileSync('src/index.html', 'utf8');
-h = h.replace('<head>', () => `<head>\n<link rel="manifest" href="./manifest.webmanifest">\n<!--\n${licenses}\n-->\n`).replace('/*FONTS*/', () => F(600) + F(700)).replace('/*CSS*/', () => fs.readFileSync('src/style.css', 'utf8')).replace('/*JS*/', () => js);
+h = h.replace('<title>', () => `\n<link rel="manifest" href="./manifest.webmanifest">\n<!--\n${licenses}\n-->\n<title>`).replace('/*FONTS*/', () => F(600) + F(700)).replace('/*CSS*/', () => fs.readFileSync('src/style.css', 'utf8')).replace('/*JS*/', () => js);
 fs.writeFileSync(test ? 'the-hollow-eye.html' : 'index.html', h); console.log((h.length / 1024).toFixed(0) + ' KB');

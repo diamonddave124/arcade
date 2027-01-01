@@ -2,13 +2,13 @@
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#08070a;color:#efe6d0;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
 body{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600}
 #stage{
-  position:fixed;inset:0;top:0;width:100%;height:var(--span,100%);overflow:hidden;transform-origin:0 0;--u:1px;
+  position:absolute;left:0;top:0;width:100%;height:var(--span,100%);overflow:hidden;transform-origin:0 0;--u:1px;
   --safe-left:env(safe-area-inset-left,0px);--safe-right:env(safe-area-inset-right,0px);
   --safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px)
 }
 /* Overdraw the installed landscape viewport without moving controls. */
-#stage.native{top:calc(-2px - var(--offset));height:calc(var(--span,100%) + 4px + var(--offset))}
-#stage.native #hud,#stage.native #screen{top:calc(2px + var(--offset));bottom:2px}
+#stage.native{top:-2px;height:calc(var(--span,100%) + 4px)}
+#stage.native #hud{top:2px;bottom:2px}
 /* Translate along the rotated Y axis by the stage's own short side. */
 #stage.rot{transform:rotate(90deg) translateY(-100%)}
 #c{position:absolute;left:0;top:0;width:100%;height:100%;image-rendering:-webkit-optimize-contrast;image-rendering:crisp-edges;image-rendering:pixelated;display:block}
@@ -355,3 +355,13 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .draft em:not(:empty){padding:0 1em;border-radius:2em;color:#acfff7;background:#175251;box-shadow:0 0 12px #4cefd77a}
 .draft [data-pick=vow]{color:#ff8974;border-color:#e35e53}
 .build{margin:calc(24*var(--u)) auto;display:grid;grid-template-columns:1fr 1fr;gap:.6em;color:#ffda92;font-size:calc(24*var(--u))}
+#big{transition:opacity .3s}
+.runVeil{animation:runIn .28s ease-out}
+@keyframes runIn{from{opacity:0}to{opacity:1}}
+.draft button.chosen{color:#fff4cd;border-color:#fff1a3;background:#694522;box-shadow:inset 0 0 22px #ffcc7255,0 0 16px #ffc76777}
+.runPause{width:calc(660*var(--u));padding:calc(14*var(--u))}
+.runPause p,.runPause .row{margin-bottom:calc(10*var(--u))}
+.owned{display:grid;grid-template-columns:max-content 1fr;gap:calc(5*var(--u)) calc(18*var(--u));text-align:left;
+  padding:calc(10*var(--u)) calc(16*var(--u));margin-bottom:calc(12*var(--u));background:#08070a99;
+  font:500 max(12px,calc(16*var(--u)))/1.3 var(--cond);color:#eee4d9}
+.owned dt{color:#ffdb94;font-weight:700}

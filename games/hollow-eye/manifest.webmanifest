@@ -1,7 +1,7 @@
 {
   "name": "The Hollow Eye",
   "short_name": "Hollow Eye",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "landscape",
   "start_url": "./",
   "scope": "./",

@@ -19,18 +19,24 @@ export function draft(ui, run, choose, leave) {
     return `<button data-pick="${id}"><i>${c.icon}</i><b>${c.name}</b><span>${text}</span>
       <em>${run.synergy(id) ? 'SYNERGY' : ''}</em></button>`;
   }).join('');
-  ui.screen(`<div class="veil"><section class="panel gauntlet">${heading(run)}
+  ui.screen(`<div class="veil runVeil"><section class="panel gauntlet">${heading(run)}
     <h2>${prompts[run.stage]}</h2><div class="draft">${cards}</div>
     <footer><button class="b s" id="leaveRun">Exit</button>
       <span>Round ${run.round} / 3 · ${run.boss.name}</span>
       <span>${run.hp == null ? '100' : Math.ceil(100*run.hp/run.maxHp)}% HP · ${run.flasks} flasks</span>
     </footer></section></div>`);
-  ui.tap('[data-pick]', b => choose(b.dataset.pick));
+  ui.tap('[data-pick]', b => {
+    const panel = b.closest('.gauntlet');
+    if (panel.querySelector('.chosen')) return;
+    b.classList.add('chosen');
+    for (const button of panel.querySelectorAll('button')) button.disabled = true;
+    setTimeout(() => { if (b.isConnected) choose(b.dataset.pick); }, 250);
+  });
   ui.tap('#leaveRun',leave);
 }
 export function recap(ui, run, win, again, leave) {
   const result = !win ? 'Fell in round '+run.round+' / 3' : run.grace ? 'GRACE CLEAR' : 'Gauntlet Mastery · '+run.grade;
-  ui.screen(`<div class="veil"><section class="panel gauntlet">${heading(run)}
+  ui.screen(`<div class="veil runVeil"><section class="panel gauntlet">${heading(run)}
     <h2>${result}</h2><p>${clock(Math.round(run.seconds))} · ${run.hits} hits taken</p>
     <div class="build">${run.owned.map(id => `<span>${boons[id].icon} &nbsp;${boons[id].name}</span>`).join('')}</div>
     <footer><button class="b s" id="leaveRun">Home</button>

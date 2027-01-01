@@ -62,6 +62,7 @@ export class Gauntlet {
   }
   enter(s) {
     s.b.hp = s.b.maxHp *= [.78,.88,1][this.round-1];
+    if (this.round > 1) s.b.deflectUntil = s.b.readyUntil = 1.3;
     this.maxHp = s.p.maxHp;
     s.p.hp = this.hp ?? this.maxHp;
     s.p.flasks = this.flasks;

@@ -312,7 +312,12 @@ export class Sim {
     // Waiting in the buffer during recovery doesn't consume the attempt.
     const useBuffer = () => { p.buf = null; p.bufT = 0; };
     const endStarter = () => { useBuffer(); p.pv = null; };
-    if (this.b.state === 'finish' && (a === 'light' || a === 'heavy') && this.dist() < 9 && p.state !== 'hurt') { endStarter(); this.over = 'finisher'; this.running = false; this.emit('finisher'); return; }
+    if (this.b.state === 'finish' && (a === 'light' || a === 'heavy') && this.dist() < 9 && p.state !== 'hurt') { endStarter(); this.over = 'finisher'; this.running = false;
+      if (this.boons) {
+        this.b.hp = 0;
+        p.inv = Infinity;
+      }
+      this.emit('finisher'); return; }
     if (a === 'dodge') {
       if (!this.canCancel(1)) return;
       if (!this.spend(P.dodge.cost)) { endStarter(); this.emit('noStamina', { dodge: true }); return; }
@@ -728,6 +733,8 @@ export class Sim {
     if (b.state === 'stagger') { b.stag = B.stagger * Math.max(0, 1 - b.t / B.staggerTime); if (b.t >= B.staggerTime) { b.state = 'idle'; b.t = 0; b.gap = 0.7; b.stag = 0; this.emit('staggerEnd'); } this.stepHand(dt); return; }
     if (b.state === 'trans') { if (b.t >= b.dur) { b.state = 'idle'; b.t = 0; b.gap = 0.8; b.fresh = 2; this.emit('phaseGo', { n: b.phase }); } this.stepHand(dt); return; }
     if (p.state === 'dead') { this.stepHand(dt); return; }
+    // Keep the player clock live, but suppress even proximity/rear counters.
+    if (this.time < b.readyUntil) return;
     if (this.sting) return stepSting(this, dt);
     if (this.duel) return stepDuel(this, dt);
     if (this.lateRing > 0) { this.lateRing -= dt; if (this.lateRing <= 0) { const r = { x: b.x, z: b.z, r: 1.2, n: 0, id: 'leap' }; this.rings.push(r); this.emit('ring', r); } }
