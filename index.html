@@ -2,113 +2,754 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0c0c16">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050712">
+<link rel="icon" href="data:,">
 <title>Neon Arcade</title>
 <style>
 * { box-sizing: border-box }
+:root {
+  color-scheme: dark;
+  --safe: max(env(safe-area-inset-left), env(safe-area-inset-right));
+  --ice: #63f8ff;
+}
 body {
-  margin: 0; min-height: 100vh; min-height: 100dvh;
-  background: radial-gradient(ellipse at top, #221939, transparent 65%), #0c0c16;
-  color: #faf8ff; font-family: system-ui, sans-serif; color-scheme: dark;
+  margin: 0; background: #050712; color: white;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
 }
 main {
-  max-width: 960px; margin: auto;
-  padding: calc(32px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right))
-           calc(32px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
+  height: 100vh; height: 100dvh; min-height: 470px;
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  display: grid; grid-template-rows: auto minmax(0,1fr) auto;
+  grid-template-columns: minmax(0,1fr);
 }
-header, h2 { display: flex; align-items: center; justify-content: space-between }
-h1 { margin: 0; font-size: 24px; letter-spacing: -1px; font-weight: 900 }
-em { color: #91ffdf }
-svg { display: block; width: 100%; margin: 32px 0; border-radius: 20px }
-h2, small { font: bold 12px ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase }
-small { color: #b6abc9; font-size: 10px }
-section { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); gap: 14px; margin-top: 16px }
+canvas, .aura, #flash { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none }
+canvas, .aura { z-index: -1 }
+.aura {
+  background: radial-gradient(ellipse at 52% 105%, var(--accent) 0, transparent 52%),
+              radial-gradient(ellipse at 50% 42%, var(--deep) 10%, transparent 74%);
+  opacity: 0; transition: opacity .55s;
+}
+.aura.active { opacity: .34 }
+button, a {
+  cursor: pointer; font: inherit; color: inherit; border: 0; padding: 0; background: none;
+  text-decoration: none; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px;
+}
+button:focus-visible, a:focus-visible { outline: 3px solid white; outline-offset: -3px }
+button:active, a:active { transform: scale(.96) }
+svg { display: block }
+.icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+header, .brand, .controls, .views, nav, .badge, .genre { display: flex; align-items: center }
+header {
+  margin-inline: max(var(--safe), 4vw); padding-block: clamp(12px, 2.6vh, 28px);
+  justify-content: space-between; border-bottom: 1px solid #b1ceff22;
+}
+h1 { margin: 0 }
+.logo { width: clamp(155px, 22vw, 250px); filter: drop-shadow(0 0 10px #43eaff38) }
+#count, .badge, .genre, .views {
+  font-size: 11px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase;
+}
+#count {
+  display: flex; align-items: center; gap: 7px; margin-left: 22px; padding-left: 22px;
+  border-left: 1px solid #d4e1ff40; line-height: 22px; color: #ccd3ec;
+}
+#count .icon { width: 16px }
+.controls { gap: 12px }
+.views, #sound, .arrow {
+  box-shadow: inset 0 0 0 1px #becfff33; background: #101324db; border-radius: 14px;
+}
+.views { padding: 3px; color: #aab3cf }
+.views button { border-radius: 11px; padding: 0 16px; gap: 9px; font-size: 13px }
+.views button[aria-pressed=true] {
+  color: var(--ice); background: #153345; box-shadow: inset 0 0 0 1px #4ce5ff57;
+}
+#sound { width: 50px; height: 50px }
+#sound[aria-pressed=false] .off, #sound[aria-pressed=true] .on { display: none }
+
+/* The track owns scrolling in both layouts. Padding centers the end stops. */
+#library {
+  --width: min(58vw, 880px, 99vh);
+  --gap: clamp(14px,2.2vw,42px);
+  display: flex; align-items: center; gap: var(--gap);
+  overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
+  padding: clamp(18px,4vh,52px) calc((100% - var(--width)) / 2);
+  scrollbar-width: none;
+}
+#library::-webkit-scrollbar { display: none }
+article {
+  container-type: inline-size; position: relative; isolation: isolate;
+  flex: 0 0 var(--width); height: 100%; max-height: 740px;
+  border-radius: 26px; overflow: hidden; scroll-snap-align: center;
+  display: flex; flex-direction: column; justify-content: flex-end;
+  background: #080b1a; transform: scale(.91); opacity: .61;
+  transition: transform .38s cubic-bezier(.21,.81,.26,1), opacity .35s, box-shadow .35s;
+}
+article::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  border-radius: inherit; border: 1px solid var(--accent);
+  box-shadow: inset 0 0 16px #fff1; opacity: .6;
+}
+article.active, .grid article { transform: none; opacity: 1 }
+article.active {
+  box-shadow: 0 15px 42px #0009, 0 0 26px -9px var(--accent);
+}
+article.active::after { opacity: 1 }
+#library:not(.grid) article:not(.active) { cursor: pointer }
+#library:not(.grid) article:not(.active) a { pointer-events: none }
+.art {
+  position: relative; flex: 1; z-index: -2; overflow: hidden;
+  background: var(--deep);
+}
+.art svg {
+  position: absolute; inset: -3%; width: 106%; height: 106%;
+  transform: translate(var(--drift,0px), var(--tilt,0px));
+  transition: transform .22s ease-out;
+}
+article::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(#05082088,transparent 19%);
+}
+.pulse { animation: pulse 3.5s ease-in-out infinite alternate }
+@keyframes pulse { to { opacity: .48 } }
+article:not(.active) .pulse, .paused .pulse { animation-play-state: paused }
+.badges {
+  position: absolute; top: clamp(14px,3.6cqw,28px); left: 4%; right: 4%;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 4px;
+}
+.badge {
+  gap: 7px; border-radius: 30px; padding: 0 12px; min-height: 30px; color: #fff;
+  background: #080b1cd9; box-shadow: inset 0 0 0 1px #d5e9ff47;
+  font-size: clamp(9px,1.6cqw,11px); letter-spacing: .08em;
+}
+.badge .icon { width: 16px; height: 16px }
+.stats { text-wrap: balance; overflow-wrap: anywhere }
+.badge:not(.stats) { flex: none }
+.stats::before {
+  content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: #62ffb8; box-shadow: 0 0 8px #20ff8b;
+}
+.info::before {
+  content: ""; position: absolute; inset: -68px 0 0; z-index: -1;
+  background: linear-gradient(transparent, #080b1ae8 74px, #080b1a 100px);
+}
+.info { position: relative; flex: none; margin-top: -44px; padding: 0 5% clamp(20px,4.8cqw,36px); text-shadow: 0 2px 10px #060617 }
+.genre { color: var(--accent); letter-spacing: .19em; gap: 10px; font-size: clamp(10px,1.7cqw,13px) }
+.genre::before {
+  content: ""; width: 21px; height: 11px; transform: skew(-24deg); margin-left: 2px;
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px);
+}
+h2 {
+  margin: 9px 0 0; text-transform: uppercase;
+  font: bold min(9.7cqw,76px)/1 Georgia,serif; letter-spacing: -.045em;
+}
+#solar-drift h2 { width: 88%; max-width: 610px; margin-block: 13px }
+h2 svg { width: 100%; filter: drop-shadow(0 3px 12px #21248499) }
+#brass-bone h2 { font-size: min(10.6cqw,82px); color: #ffedc5; text-shadow: 0 3px #992f37, 0 5px #090514 }
+p { margin: 10px 0 clamp(16px,3.7cqw,28px); color: #d1d6e8; font-size: clamp(14px,2.65cqw,19px); line-height: 1.3 }
 a {
-  position: relative; display: grid; place-content: center; text-align: center; min-height: 180px;
-  padding: 22px; border: 1px solid #504663; border-radius: 18px; background: #191625;
+  position: relative; width: 100%; height: clamp(52px,9cqw,66px); border-radius: 14px;
+  background: linear-gradient(170deg,#fff4,transparent 60%), var(--accent);
+  box-shadow: inset 0 1px 1px #fffa, inset 0 -3px #0002, 0 0 24px -11px var(--accent);
+  color: #070c1a; text-shadow: none; font-weight: 900; letter-spacing: .17em; font-size: 17px;
+  gap: 12px; transition: transform .15s;
 }
-a { touch-action: manipulation; text-decoration: none; color: inherit; font-weight: bold }
-a:active, a:focus-visible, a:hover { background: #302445; outline: 2px solid #91ffdf }
-a[href="./games/solar-drift/"] {
-  background: radial-gradient(ellipse at 50% 120%, #307bab, transparent 65%),
-              linear-gradient(130deg, #20154b, #100d29 65%, #361558);
-  font: italic 900 24px system-ui, sans-serif; text-transform: uppercase;
+a::before, a::after {
+  content: ""; position: absolute; left: 20px; width: 36px; height: 40%;
+  transform: skew(-24deg); background: repeating-linear-gradient(90deg,#0002 0 5px, transparent 5px 9px);
 }
-a[href="./games/solar-drift/"]::before { content: "✦"; color: #ffda71; font: 36px system-ui; text-shadow: 0 0 18px #ffb330 }
-a[href="./games/hollow-eye/"] {
-  padding: 30px 10px 20px; border-color: #79404a;
-  background: linear-gradient(#300817ad, #100a16ed 85%), url("./games/hollow-eye/assets/sky.jpg") center 32% / cover;
-  color: #fff1d5; font: small-caps bold 24px/1.1 Georgia, serif; text-wrap: balance;
+a::after { left: auto; right: 20px }
+a svg { width: 17px; fill: currentColor }
+nav { justify-content: center; gap: 20px; padding-bottom: clamp(16px,4vh,48px) }
+.arrow { border-radius: 50%; height: 48px; width: 48px }
+#prev svg { transform: rotate(180deg) }
+#jumps { display: flex }
+.jump::before { content: ""; width: 8px; height: 8px; border-radius: 10px; background: #8894ba; transition: width .2s }
+.jump[aria-current=true]::before { width: 30px; background: var(--accent); box-shadow: 0 0 12px var(--accent) }
+@media (hover:hover) {
+  button:hover { color: white; box-shadow: inset 0 0 0 1px #fff8 }
+  a:hover { filter: brightness(1.12) }
+  .jump:hover::before { background: white }
 }
-a[href="./games/hollow-eye/"]::before {
-  content: ""; justify-self: center; width: 42px; height: 42px; margin-bottom: 9px;
-  border-radius: 50%; background: url("./games/hollow-eye/assets/eye.jpg") center / cover;
-  box-shadow: 0 0 20px #e82848aa;
+#library.grid {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr));
+  padding-inline: max(var(--safe), 4vw, (100% - 1460px)/2);
+  overflow: auto; scroll-snap-type: none; gap: 18px; align-content: safe center;
 }
-a[href="./games/brass-bone/"] {
-  background: radial-gradient(circle at 50% 32%, #f2b705 0 31px, transparent 32px),
-              linear-gradient(172deg, #e78740, #c24825 62%, #211612 62%);
-  border-color: #bb6336; color: #f4ede1; text-transform: uppercase;
-  font: 900 23px/.98 Georgia, serif; text-shadow: 2px 3px #14110f; padding: 20px 8px;
+.grid article { height: clamp(380px,41vw,586px); max-height: none; border-radius: 20px }
+.grid article.active { box-shadow: none }
+.grid + nav { display: none }
+@media (max-width: 960px) {
+  #library { --width: min(75vw, 640px) }
+  #library.grid { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .views button { padding: 0 }
+  .views span { display: none }
+  .controls { gap: 8px }
 }
-a[href="./games/brass-bone/"]::before {
-  content: ""; width: 76px; height: 53px; justify-self: center; margin-bottom: 4px;
-  background: #14110f; transform: rotate(-6deg);
-  clip-path: polygon(0 39%,26% 43%,32% 5%,49% 11%,68% 3%,74% 42%,100% 30%,91% 54%,67% 62%,62% 83%,83% 100%,15% 100%,39% 81%,33% 62%,8% 56%);
+@media (orientation: portrait) {
+  #library { --width: min(84vw,620px); --gap: 0px }
+  #library.grid { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .grid article { height: min(63vw,580px) }
 }
-a[href="./games/brass-bone/"]::after { color: #f2b705 }
-a small {
-  position: absolute; top: 9px; right: 10px; padding: 3px 7px; border-radius: 12px;
-  background: #160d1ac9; border: 1px solid #ffdfc340; color: #efd2c1; font-size: 9px;
+@media (max-width: 620px) {
+  header { padding-block: clamp(8px,2vh,18px) }
+  .logo { width: clamp(128px,40vw,182px) }
+  .brand { display: grid; gap: 5px }
+  #count { font-size: 9px; margin: 0 0 0 2px; padding: 0; border: 0; line-height: 12px; gap: 4px }
+  #count .icon { width: 12px; height: 12px }
+  #sound { width: 44px; height: 46px }
+  .views { padding: 2px }
+  #library.grid { grid-template-columns: minmax(0,1fr) }
+  .grid article { height: clamp(396px,112vw,520px) }
 }
-a::after { content: "▶  Tap to play"; margin-top: 12px; color: #91ffdf; font: bold 12px ui-monospace, monospace; text-transform: uppercase }
+@container (max-width: 460px) {
+  .badge { padding: 5px 9px; min-height: 26px; gap: 5px; line-height: 1.35; letter-spacing: .04em }
+  .badge .icon { width: 14px; height: 14px }
+  .stats { max-width: 61% }
+  .info { padding: 0 6% 6% }
+  #solar-drift h2 { width: 100% }
+  p { font-size: clamp(12px,4.2cqw,16px) }
+  a { border-radius: 11px; font-size: 15px }
+  a::before, a::after { width: 24px }
+}
+/* Short screens keep the controls beside the illustration. */
+@media (orientation:landscape) and (max-height:600px) {
+  main { min-height: 298px }
+  header { padding-block: 4px; margin-inline: max(var(--safe),3vw) }
+  .brand { display: flex }
+  .logo { width: 155px }
+  #count { margin-left: 14px; padding-left: 14px; border-left: 1px solid #fff3; font-size: 10px }
+  #library { --width: min(83vw, 850px, 100vw - 2 * var(--safe) - 12px); --gap: 0px; padding-block: 9px }
+  #library:not(.grid) article { border-radius: 18px }
+  #library:not(.grid) .info::before { display: none }
+  #library:not(.grid) .art { position: absolute; inset: 0 45% 0 0 }
+  #library:not(.grid) article::before { background: linear-gradient(90deg,transparent 30%,#080b1a 55%) }
+  #library:not(.grid) .badges { inset: 12px auto 12px 3%; flex-direction: column; max-width: 45% }
+  #library:not(.grid) .badge { min-height: 25px; font-size: 9px; padding: 4px 9px; max-width: none }
+  #library:not(.grid) .info { width: 50%; margin: auto 0 auto auto; padding: 0 4% 0 0 }
+  #library:not(.grid) h2 { font-size: 4.85cqw; margin-block: 8px }
+  #library:not(.grid) #solar-drift h2 { width: 100% }
+  #library:not(.grid) .genre { font-size: 10px }
+  #library:not(.grid) p { font-size: clamp(11px,2.05cqw,16px); margin: 0 0 4cqw }
+  #library:not(.grid) a { height: clamp(44px,13vh,56px); border-radius: 10px; font-size: 14px }
+  #library:not(.grid) a::after, #library:not(.grid) a::before { width: 16px }
+  #library.grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+  .grid article { height: clamp(234px,100dvh - 78px - env(safe-area-inset-bottom),399px) }
+  .grid .stats { max-width: none }
+  .grid .info { margin-top: -20px; padding: 0 5% 12px }
+  .grid .badges { top: 8px; left: 3%; right: 3% }
+  .grid .badge { font-size: 8px; min-height: 21px; padding: 3px 6px; letter-spacing: .02em }
+  #library.grid h2 { margin: 5px 0; max-width: 260px; font-size: min(9.5cqw,32px) }
+  .grid .genre { font-size: 9px }
+  .grid p { margin: 4px 0 9px; font-size: min(4.4cqw,14px) }
+  .grid a { height: 44px }
+  .grid .info::before { inset-block-start: -35px; background: linear-gradient(transparent, #080b1a 48px) }
+  nav { padding-bottom: 4px }
+  .arrow { width: 44px; height: 44px }
+}
+@media (orientation:landscape) and (min-width:750px) and (max-height:600px) {
+  #library.grid { grid-template-columns: repeat(3,minmax(0,1fr)) }
+}
+@media (max-height: 810px) and (min-height: 601px) {
+  #library:not(.grid) .info { padding-bottom: 3cqw }
+  #library:not(.grid) h2 { max-width: 64vh; font-size: min(9cqw,7vh); margin-block: 7px }
+  #library:not(.grid) p { margin: 7px 0 12px }
+  #library:not(.grid) a { height: 48px }
+}
+#flash { z-index: 2; visibility: hidden; background: linear-gradient(115deg,transparent,var(--accent),#fff,var(--accent),transparent) }
+.launching #flash { visibility: visible; animation: ignite 140ms ease-out both }
+@keyframes ignite {
+  from { transform: translateX(-100%); opacity: 0 }
+  55% { opacity: .86 }
+  to { transform: translateX(55%); opacity: 0 }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important }
+  .launching #flash { opacity: 0 }
+  .art svg { transform: none }
+}
 </style>
 </head>
 <body>
+<canvas aria-hidden="true"></canvas>
 <main>
-  <header><h1><em>NEON</em> ARCADE</h1><small>Vol. 01</small></header>
-  <svg viewBox="0 0 360 188" aria-hidden="true">
-    <defs>
-      <linearGradient id="sky" x2="0" y2="1">
-        <stop stop-color="#271455"/><stop offset="1" stop-color="#ad47e1"/>
-      </linearGradient>
-      <linearGradient id="sun" x2="0" y2="1">
-        <stop stop-color="#ffdf81"/><stop offset="1" stop-color="#ff358d"/>
-      </linearGradient>
-      <clipPath id="disc"><circle cx="180" cy="88" r="62"/></clipPath>
-    </defs>
-    <path fill="url(#sky)" d="M0 0H360V130H0Z"/>
-    <path fill="#fff" d="M32 33h2v2h-2zM97 54h3v3h-3zM260 24h2v2h-2zM314 63h2v2h-2zM204 12h2v2h-2zM65 75h2v2h-2zM283 45l1 4 4 1-4 1-1 4-1-4-4-1 4-1z"/>
-    <path clip-path="url(#disc)" fill="url(#sun)" d="M110 25h140v48H110zM110 75h140v10H110zM110 88h140v9H110zM110 101h140v7H110zM110 113h140v5H110zM110 124h140v4H110z"/>
-    <path fill="#472280" d="M0 89l35 13 44-27 67 49h67l62-45 32 20 53-33v75H0Z"/>
-    <path fill="#160f32" d="M0 63l82 49 21-6 36 20h82l53-26 16 5 70-24v107H0Z"/>
-    <path stroke="#9655ff" fill="none" d="M0 127H360M0 133H360M0 143H360M0 159H360M0 184H360M154 127L0 160M164 127L25 188M173 127L112 188M180 127V188M187 127L248 188M196 127L335 188M206 127L360 160"/>
-  </svg>
-  <h2 id="library">Game library <small id="count">0 games</small></h2>
-  <section aria-labelledby="library"></section>
+  <header>
+    <div class="brand">
+      <h1 aria-label="Neon Arcade">
+        <svg class="logo" viewBox="0 0 345 38" fill="currentColor" aria-hidden="true">
+          <path fill="#64f6ff" d="M0 35 14 3h11l7 17 7-17h10L35 35h-9l-8-18-8 18z"/>
+          <path fill="#a792ff" d="M15 35l5-12 4 9-1 3zM27 3h8l-4 10z"/>
+          <g transform="translate(58 8) skewX(-12)" fill-rule="evenodd">
+            <path d="M0 22V0h7l11 13V0h6v22h-7L6 9v13zM28 0h22v5H35v3h13v5H35v4h15v5H28zM54 4l4-4h17l4 4v14l-4 4H58l-4-4zm7 2v10h11V6zM83 22V0h7l11 13V0h6v22h-7L89 9v13z"/>
+            <path fill="#64f6ff" d="M116 22l9-22h10l9 22h-7l-1.6-4h-11l-1.5 4zm10.5-9h7L130 4zM146 22V0h20l4 4v8l-4 3 5 7h-8l-5-7h-5v7zm7-12h10V5h-10zM174 4l4-4h19v6h-16v10h16v6h-19l-4-4zM199 22l9-22h10l9 22h-7l-1.6-4h-11l-1.5 4zm10.5-9h7L213 4zM229 0h19l6 5v12l-6 5h-19zm7 6v10h9l2-2V8l-2-2zM258 0h22v5h-15v3h13v5h-13v4h15v5h-22z" transform="translate(11)"/>
+          </g>
+        </svg>
+      </h1>
+      <div id="count">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16M8 4v16M13 4v16M17 4l4 16"/></svg>
+        <span></span>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="views" role="group" aria-label="Library view">
+        <button id="showcase" aria-label="Showcase" title="Showcase">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M2 7v10M22 7v10"/></svg>
+          <span>Showcase</span>
+        </button>
+        <button id="grid" aria-label="Grid" title="Grid">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
+          <span>Grid</span>
+        </button>
+      </div>
+      <button id="sound" aria-label="Mute audio" title="Mute audio">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M16 9q3 3 0 6m3-9q6 6 0 12"/><path class="off" d="m16 9 6 6m0-6-6 6"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+  <section id="library" aria-label="Game library"></section>
+  <nav aria-label="Select game">
+    <button class="arrow" id="prev" aria-label="Previous game"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path id="chevron" d="m9 5 7 7-7 7"/></svg></button>
+    <div id="jumps"></div>
+    <button class="arrow" id="next" aria-label="Next game"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg></button>
+  </nav>
 </main>
+<div id="flash" aria-hidden="true"></div>
 <script>
-  // Register each games/[slug]/index.html here as { slug: 'orbit', title: 'Orbit' }.
-  const games = [
-    { slug: 'solar-drift', title: 'Solar Drift' },
-    { slug: 'hollow-eye', title: 'The Hollow Eye', orientation: 'Landscape' },
-    { slug: 'brass-bone', title: 'Brass & Bone', orientation: 'Portrait' }
-  ];
-  if (games.length) {
-    document.getElementById('count').textContent = games.length === 1 ? '1 game' : games.length + ' games';
-    document.querySelector('section').replaceChildren(...games.map(({slug, title, orientation}) => {
-      const card = document.createElement('a');
-      card.href = './games/' + slug + '/';
-      card.textContent = title;
-      if (orientation) {
-        const badge = document.createElement('small');
-        badge.textContent = orientation;
-        card.append(badge);
-      }
-      return card;
-    }));
+'use strict';
+const $ = id => document.getElementById(id);
+const library = $('library');
+const games = [
+  { slug: 'hollow-eye', title: 'The Hollow Eye', landscape: true, art: abyss,
+    genre: 'Boss rush', tagline: 'Face the abyss. Master the blade.',
+    accent: '#ff7366', deep: '#a20831', key: 'hollow-eye-1',
+    stats: s => [[s.embers, 'Embers'], [s.bestHeat, 'Best heat']] },
+  { slug: 'solar-drift', title: 'Solar Drift', landscape: true, art: orbit,
+    genre: 'Space exploration', tagline: 'Chart the stars. Discover new worlds.',
+    accent: '#56f6ff', deep: '#3730cd', key: 'arcade_solar-drift_v1',
+    stats: s => [[s.systems ?? s.systemsVisited, 'Systems'], [s.discovered, 'Surveyed']] },
+  { slug: 'brass-bone', title: 'Brass & Bone', landscape: false, art: canyon,
+    genre: 'Ricochet shooter', tagline: 'Bank your shots. Claim the bounty.',
+    accent: '#ffbf50', deep: '#df2167', key: 'arcade_brass-bone_v1',
+    stats: s => [[s.wave, 'Best wave'], [s.score, 'Score']] }
+];
+
+// Generate the illustrations once. Share only small vector primitives between cabinets.
+let seed = 462;
+const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const repeat = (n, draw) => Array.from({length:n}, (_,i) => draw(i)).join('');
+function gradient(id, colors, radial = false) {
+  const type = radial ? 'radialGradient' : 'linearGradient';
+  return `<${type} id="${id}" ${radial ? '' : 'x2="0" y2="1"'}>` +
+    colors.map((c,i) => `<stop offset="${i/(colors.length-1)}" stop-color="#${c}"/>`).join('') +
+    `</${type}>`;
+}
+function flare(x,y,size,color) {
+  return `<g transform="translate(${x} ${y}) scale(${size})">
+    <circle r="42" fill="url(#${color})"/><path fill="#fff" d="M-53 0-3-1 0-18 2-1 53 0 2 1 0 18-2 1Z"/>
+    <circle r="3" fill="white"/></g>`;
+}
+function dust(color, n, streak=0) {
+  return `<g stroke="${color}" stroke-linecap="round">` + repeat(n, i => {
+    const x = Math.floor(random()*800), y = Math.floor(random()*450);
+    return `<path opacity=".${2+i%8}" stroke-width="${1+i%3/2}" d="M${x} ${y}l${Math.round(streak*(x-400)/200)} ${streak || .2}"/>`;
+  }) + '</g>';
+}
+function orbit() {
+  return gradient('space',['040629','191464','5639bf','ff7bcd','292a9b']) +
+    gradient('sun',['ffffff','68faffaf','0acfff00'],true) +
+    gradient('cloud',['ff88fa','9235ff70','7429ff00'],true) +
+    gradient('world',['edffff','58e3ff','365ed1','373392','20125b','08062e']) +
+    gradient('night',['15269500','0e0c4988','0b0629fa'],true) +
+    gradient('engine',['ffffff','38eaff','173aff00']) +
+    `<rect width="800" height="500" fill="url(#space)"/>
+    <ellipse cx="469" cy="188" rx="460" ry="104" transform="rotate(-29 469 188)" fill="url(#cloud)"/>
+    <ellipse cx="280" cy="272" rx="310" ry="148" fill="url(#sun)" opacity=".65"/>
+    ${dust('#bceeff',280)}
+    <g stroke-linecap="round">${repeat(50,i=>{
+      const x = random()*950-475, y = random()*600-305;
+      const f = .54+random()*.42;
+      return `<path stroke="${i%2?'#89fcff':'#cf93ff'}" stroke-width="${i%3+.5}" opacity=".${2+i%7}" d="M${400+x} ${310+y}L${400+x*f} ${310+y*f}"/>`;
+    })}</g>
+    ${flare(555,97,.65,'sun')}${flare(117,149,.86,'cloud')}
+    <g transform="translate(402 213) rotate(-19)">
+      <circle r="196" fill="url(#sun)"/>
+      <g fill="none" stroke="#96eaff">
+        <ellipse rx="289" ry="46" stroke-width="11" opacity=".36"/>
+        <ellipse rx="316" ry="50" stroke-width="2"/>
+        <ellipse rx="225" ry="37" stroke-width="3" opacity=".65"/>
+        <ellipse rx="254" ry="41" stroke-width="20" opacity=".3"/>
+      </g>
+      <clipPath id="globe"><circle r="117"/></clipPath>
+      <g clip-path="url(#globe)">
+        <circle r="117" fill="url(#world)"/>
+        ${repeat(54,i=>{
+          const y = Math.round(random()*225-114);
+          return `<path d="M-122 ${y}q105 ${random()*18+14} 248 ${random()*10}q-118 ${random()*22+9}-248 0" fill="${['#9cfaff','#6853fa','#1949ac','#e0baff'][i%4]}" opacity=".${1+i%4}"/>`;
+        })}
+        <ellipse cx="-58" cy="-92" rx="230" ry="230" fill="url(#night)"/>
+      </g>
+      <path d="M-117 0a117 117 0 0 1 234 0C102-148-103-154-117 0" fill="#eaffff"/>
+      <path d="M-305 0a305 48 0 0 0 610 0a305 30 0 0 1-610 0" fill="#47ceff" opacity=".62"/>
+      <path d="M-285 0a285 46 0 0 0 570 0a285 40 0 0 1-570 0" fill="#fff"/>
+      <path d="M-332 0a332 54 0 0 0 664 0" stroke="#acbaff" stroke-width="2" fill="none"/>
+      <path d="M-229 0a229 37 0 0 0 458 0" stroke="#fdacff" stroke-width="3" fill="none"/>
+    </g>
+    <g class="pulse">${flare(305,148,2,'sun')}${flare(507,228,1,'sun')}</g>
+    <path fill="#24155b" d="M0 236l80 86 36-18 87 55 97 32 179 6 117-70 28 4 81-56 21 9 74-55v271H0Z"/>
+    <path fill="#090827" d="M0 275l73 25 42 54 43-6 84 57 254 24 105-66 45-3 17-32 49-16 88-60v248H0Z"/>
+    <g transform="translate(390 327) rotate(12)">
+      <path fill="url(#engine)" d="M-22 0h11l-31 159zm33 0h11L5 159z"/>
+      <path fill="#080c36" stroke="#69efff" stroke-width="2" d="M0-49 17-9 57 8 66 17 23 13 12 9 0 16-12 9-23 13-66 17-57 8-17-9Z"/>
+      <path fill="#cfebff" d="M0-49 10-9 49 6 13 1 0-12-12 1-49 6-10-9Z"/>
+      <path fill="#6577ff" d="M0-43v26L-9-5Z"/><path fill="#ff8eea" d="M-65 15-19 6-55 10zm130 0L19 6l36 4z"/>
+      ${flare(-17,10,.53,'sun')}${flare(17,10,.53,'sun')}
+    </g>`;
+}
+function abyss() {
+  return gradient('pit',['080312','54051e','db1725','3b031a','080617']) +
+    gradient('fire',['ffea8a','ff2a13aa','ff001000'],true) +
+    gradient('iris',['140218','ff3614','ffcd55','c21a10','13031a'],true) +
+    `<rect width="800" height="500" fill="url(#pit)"/>
+    <g transform="translate(400 218)">
+      <circle r="249" fill="url(#fire)"/>
+      <g fill="none" stroke="#ffac57">
+        <circle r="151"/><circle r="158" stroke-dasharray="1 9" stroke-width="6"/>
+        <circle r="175" stroke-dasharray="120 18"/>
+        ${repeat(12,i=>`<path transform="rotate(${i*30})" d="M-6-168 0-191 6-168 0-156Z"/>`)}
+      </g>
+      ${repeat(36,i=>`<path transform="rotate(${i*10})" fill="#1b0314" d="M-25-69 8-${100+Math.floor(random()*48)} 4-65Z"/>`)}
+      <path fill="#080311" stroke="#ff4d2b" stroke-width="3" d="M-182-72Q-90-47 0-95Q100-45 182-72Q120-39 98 48L0 129-98 48Q-120-39-182-72"/>
+      <path fill="#ffbc6b" d="M-124-23Q0-89 124-23Q0 101-124-23"/>
+      <circle r="68" fill="url(#iris)"/>
+      ${repeat(60,i=>`<path transform="rotate(${i*6})" stroke="#63051e" opacity=".6" d="M0 62V${Math.floor(random()*27+20)}"/>`)}
+      <ellipse rx="19" ry="54" fill="#0a0210" stroke="#ffbd63" stroke-width="3"/>
+      <g class="pulse">${flare(-25,-29,.86,'fire')}<circle r="99" fill="none" stroke="#ff633d" stroke-dasharray="69 138"/></g>
+      <path fill="#100416" d="M-152-36Q-94-51-64-42L-39 30ZM152-36Q94-51 64-42L39 30Z"/>
+      <path fill="#ff9946" d="M-152-36-60-55-47-42ZM152-36 60-55 47-42Z"/>
+    </g>
+    ${repeat(2,i=>`<g transform="${i?'translate(800) scale(-1 1)':''}">
+      <path fill="#160617" d="M0 22l71 101 37-52 35 215 66-100 18 144 74 38 98 132H0Z"/>
+      <path fill="#060410" d="M0 80l98 217 58-94 31 108 73 77 72 49 26 63H0Z"/>
+      <path fill="#ff4423" d="M98 297l58-94 13 54-16-34zM209 186l24 144-22-42z"/>
+    </g>`)}
+    <path fill="#ff0d32" d="M59 398Q541 384 756 53 573 381 59 398"/>
+    <path fill="#fff3bf" d="M112 395Q545 363 756 53 541 378 112 395"/>
+    ${flare(557,271,1,'fire')}${dust('#ffbf61',95,4)}`;
+}
+function canyon() {
+  return gradient('dusk',['280c46','b42a70','ff683f','ffba42','5b153a']) +
+    gradient('disc',['fffaaa','ffa52c','ff3c5f']) +
+    gradient('blast',['fffcd8','ffbd4488','ff266000'],true) +
+    `<rect width="800" height="500" fill="url(#dusk)"/>
+    ${dust('#ffd785',96)}
+    <circle cx="411" cy="211" r="219" fill="url(#blast)"/>
+    <circle cx="411" cy="211" r="124" fill="url(#disc)"/>
+    ${repeat(9,i=>`<path stroke="#f66351" stroke-width="${i+1}" d="M277 ${207+i*14}h270"/>`)}
+    <path fill="#c03752" d="M0 203l211-32 22 99 43-16 10-53 23-3 16 71 128 48 65-69 9-29 95-41 95-69 83 9v382H0Z"/>
+    ${repeat(2,i=>`<g transform="${i?'translate(800 25) scale(-1 1)':''}">
+      <path fill="#61143e" d="M0 39l115 58 4 62 17 19 38 9 13-55 57-6 5 75 30 79 110 59v161H0Z"/>
+      <path fill="#ec4d39" d="M244 126l5 75 30 79-29-25-24-92 2 80-16-108z"/>
+      <path fill="#210d2b" d="M0 195l90 37 32 70 39 15 70 2 194 80v101H0Z"/>
+      <path stroke="#210d2b" stroke-width="13" stroke-linecap="round" fill="none" d="M184 336v-88m0 54q-21 0-21-17v-14m21 16q21 0 21-17v-9"/>
+    </g>`)}
+    <g transform="translate(412 232)">
+      <path fill="#230d25" d="M-147 223-100 61-42 34-32 1Q-143-39-90-29L-52-25-38-82-6-75 26-82 49-24 105-39Q116-7 37 0L31 39 103 73 148 216Z"/>
+      <path fill="#ff6232" d="M-54-25 48-24 40-39-52-32ZM32 34l-44 26-42-26 28 43 50-9 70-2Z"/>
+      <path fill="#ffc14d" d="M-91-29Q9-4 105-39 49-2-91-29M33 37l70 36 20 72-31-62Z"/>
+      <path fill="#ffdb68" d="M-23 0l21 5-17 2ZM24 0 4 5l16 2Z"/>
+    </g>
+    <g class="pulse" fill="none" stroke="#fff191" stroke-width="2" transform="translate(510 178)">
+      <circle r="36"/><circle r="28" stroke-dasharray="26 18"/><path d="M-51 0h29m44 0h29M0-51v29m0 44v29"/>
+    </g>
+    <path id="beam" fill="none" d="M0 180 180 279 70 343 694 269 510 178"/>
+    <use href="#beam" stroke="#ff286c" stroke-width="9"/><use href="#beam" stroke="#fffdb9" stroke-width="3"/>
+    ${flare(180,279,1.3,'blast')}${flare(694,269,1.5,'blast')}${flare(510,178,.6,'blast')}`;
+}
+
+// Custom slanted lettering for the flight cabinet.
+const solarTitle = `<svg viewBox="0 0 530 56" fill="white" fill-rule="evenodd" aria-hidden="true">
+  <title>Solar Drift</title>
+  <g transform="translate(12 2) skewX(-12)">
+    <path d="M0 10 10 0H46V12H15V20H38L45 27V43L36 52H0V39H31V32H8L0 25Z
+      M52 10 62 0H96L102 6V42L92 52H59L52 45ZM67 13V39H87V13Z
+      M110 0H125V39H151V52H110Z
+      M153 52 175 0H195L216 52H200L197 44H173L170 52ZM178 32H193L186 12Z
+      M220 0H262L270 8V27L261 35L271 52H253L244 36H235V52H220ZM235 13V24H255V13Z"/>
+    <path fill="#64f7ff" d="M294 0H335L345 10V41L334 52H294ZM309 13V39H325L330 34V17L326 13Z
+      M352 0H394L402 8V27L393 35L403 52H385L376 36H367V52H352ZM367 13V24H387V13Z
+      M410 0H425V52H410Z M433 0H473V13H448V22H469V34H448V52H433Z
+      M478 0H526V13H510V52H494V13H478Z" transform="translate(37) scale(.91 1)"/>
+  </g></svg>`;
+const hubKey = 'arcade_hub_v1';
+function read(key) {
+  try {
+    const data = JSON.parse(localStorage.getItem(key));
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch {}
+  return {};
+}
+const prefs = read(hubKey);
+let grid = prefs.grid === true, muted = prefs.muted === true;
+function remember() {
+  try { localStorage.setItem(hubKey, JSON.stringify({grid, muted})); } catch {}
+}
+function refresh() {
+  games.forEach(game => {
+    const stats = game.stats(read(game.key))
+      .filter(([value]) => Number.isSafeInteger(value) && value >= 0)
+      .map(([value,label]) => label + ' ' + value.toLocaleString('en-US'));
+    game.badge.textContent = stats.join(' · ') || 'Ready to play';
+  });
+}
+window.addEventListener('storage', refresh);
+
+$('count').querySelector('span').textContent = String(games.length).padStart(2,'0') + ' games';
+for (const game of games) {
+  const {slug, title, art, genre, tagline, landscape, accent, deep} = game;
+  const theme = `--accent:${accent};--deep:${deep}`;
+  const card = game.card = document.createElement('article');
+  card.id = slug;
+  card.style.cssText = theme;
+  card.innerHTML = `
+    <div class="art"><svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${art()}</svg></div>
+    <div class="badges">
+      <span class="badge stats"></span>
+      <span class="badge">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <g transform="rotate(${landscape ? 90 : 0} 12 12)">
+            <rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M11 18.5h2"/>
+          </g>
+        </svg>${landscape ? 'Landscape' : 'Portrait'}
+      </span>
+    </div>
+    <div class="info">
+      <div class="genre">${genre}</div>
+      <h2 aria-label="${title}">${slug === 'solar-drift' ? solarTitle : title}</h2>
+      <p>${tagline}</p>
+      <a href="./games/${slug}/" aria-label="Play ${title}">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3Q3 0 6 1.5L18 8.5Q20 10 18 11.5L6 18.5Q3 20 3 17Z"/></svg>PLAY
+      </a>
+    </div>`;
+  game.badge = card.querySelector('.stats');
+  game.link = card.querySelector('a');
+  library.append(card);
+  const jump = game.jump = document.createElement('button');
+  jump.className = 'jump';
+  jump.style.cssText = theme;
+  jump.setAttribute('aria-label', title);
+  $('jumps').append(jump);
+  const aura = game.aura = document.createElement('div');
+  aura.className = 'aura';
+  aura.style.cssText = theme;
+  document.body.prepend(aura);
+}
+
+// Create or resume audio only from a gesture. Browser audio support is optional.
+let audio;
+function unlock() {
+  if (muted || document.hidden) return;
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume().catch(() => {});
+  } catch {}
+}
+function tone(launch = false) {
+  if (!audio || muted || document.hidden) return;
+  const osc = audio.createOscillator(), envelope = audio.createGain();
+  const t = audio.currentTime, end = t + (launch ? .125 : .043);
+  osc.type = launch ? 'triangle' : 'sine';
+  osc.frequency.setValueAtTime(launch ? 210 : 1060, t);
+  osc.frequency.exponentialRampToValueAtTime(launch ? 1240 : 620, end);
+  envelope.gain.setValueAtTime(0, t);
+  envelope.gain.linearRampToValueAtTime(.065, t+.004);
+  envelope.gain.exponentialRampToValueAtTime(.0001, end);
+  osc.connect(envelope).connect(audio.destination);
+  osc.start(t);
+  osc.stop(end);
+}
+document.addEventListener('pointerdown', unlock, {passive:true});
+document.addEventListener('touchend', unlock, {passive:true});
+document.addEventListener('click', unlock, true);
+$('sound').setAttribute('aria-pressed', muted);
+$('sound').onclick = () => {
+  muted = !muted;
+  $('sound').setAttribute('aria-pressed', muted);
+  if (muted) audio?.suspend().catch(() => {});
+  else { unlock(); tone(); }
+  remember();
+};
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+let current = games.findIndex(game => game.slug === 'solar-drift');
+function select(index, tick = true) {
+  if (tick && current !== index && !launching) tone();
+  if (!grid && document.activeElement === games[current].link && current !== index) {
+    games[index].link.focus({preventScroll:true});
   }
+  current = index;
+  document.body.style.setProperty('--accent', games[index].accent);
+  games.forEach(({card, jump, aura, link}, i) => {
+    const active = i === index;
+    card.classList.toggle('active',active);
+    aura.classList.toggle('active',active);
+    jump.setAttribute('aria-current',active);
+    link.tabIndex = grid || active ? 0 : -1;
+  });
+}
+function center(index, smooth = true) {
+  const card = games[index].card;
+  library.scrollTo({
+    left: card.offsetLeft + (card.offsetWidth - library.clientWidth)/2,
+    behavior: smooth && !reduced.matches ? 'smooth' : 'instant'
+  });
+}
+function showGrid(enabled) {
+  grid = enabled;
+  $('showcase').setAttribute('aria-pressed', !grid);
+  $('grid').setAttribute('aria-pressed', grid);
+  library.classList.toggle('grid', grid);
+  select(current, false);
+  library.scrollTop = 0;
+  if (!grid) center(current, false);
+  else games.forEach(({card}) => card.style.removeProperty('--drift'));
+}
+$('showcase').onclick = () => { showGrid(false); remember(); tone(); };
+$('grid').onclick = () => { showGrid(true); remember(); tone(); };
+$('prev').onclick = () => center((current + games.length - 1) % games.length);
+$('next').onclick = () => center((current + 1) % games.length);
+document.addEventListener('keydown', e => {
+  if (grid || e.altKey || e.ctrlKey || e.metaKey || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  unlock();
+  $(e.key === 'ArrowLeft' ? 'prev' : 'next').click();
+});
+library.addEventListener('scroll', () => {
+  if (grid || launching) return;
+  const mid = library.scrollLeft + library.clientWidth/2;
+  const offsets = games.map(({card}) => card.offsetLeft + card.offsetWidth/2 - mid);
+  const nearest = offsets.reduce((best,x,i) => Math.abs(x)<Math.abs(offsets[best]) ? i : best, 0);
+  if (nearest !== current) select(nearest);
+  if (!reduced.matches) games.forEach(({card}, i) =>
+    card.style.setProperty('--drift', Math.max(-8,Math.min(8,-offsets[i]*.05))+'px'));
+}, {passive:true});
+
+let launching = false, away = false, launchTimer;
+games.forEach(({card, jump, link}, i) => {
+  jump.onclick = () => center(i);
+  card.onpointermove = e => {
+    if (e.pointerType !== 'mouse' || reduced.matches) return;
+    if (grid && current !== i) select(i,false);
+    const rect = card.getBoundingClientRect();
+    card.style.setProperty('--tilt', ((e.clientY-rect.top)/rect.height-.5)*12+'px');
+  };
+  card.onpointerleave = () => card.style.removeProperty('--tilt');
+  link.onfocus = () => { if (grid) select(i,false); };
+  card.onclick = e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return;
+    if (!grid && current !== i) { e.preventDefault(); center(i); return; }
+    if (!link.contains(e.target)) {
+      if (grid) select(i);
+      return;
+    }
+    e.preventDefault();
+    if (launching) return;
+    launching = true;
+    select(i,false);
+    pauseBackdrop();
+    tone(true);
+    document.body.classList.add('launching');
+    launchTimer = setTimeout(() => location.assign(link.href), reduced.matches ? 0 : 140);
+  };
+});
+
+// A single 30 fps layer behind the cabinets. Color fades are handled by CSS.
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+const stars = Array.from({length:84}, () => ({x:random(), y:random(), size:random()*1.6+.45}));
+let width, height, frame, last = 0;
+function paint(dt) {
+  ctx.clearRect(0,0,width,height);
+  const horizon = height*.73;
+  ctx.beginPath();
+  for (let i=-16;i<=16;i++) {
+    ctx.moveTo(width*(.5+i/32),horizon);
+    ctx.lineTo(width*(.5+i/9),height);
+  }
+  for (let i=0;i<10;i++) {
+    const y = horizon + (height-horizon)*(i/10)**2;
+    ctx.moveTo(0,y);
+    ctx.lineTo(width,y);
+  }
+  ctx.strokeStyle = '#989aff30';
+  ctx.stroke();
+  ctx.fillStyle = '#dbe6ff';
+  for (const star of stars) {
+    star.y = (star.y + 1 - star.size*dt*6/height)%1;
+    ctx.globalAlpha = star.size*.32;
+    ctx.fillRect(star.x*width,star.y*height,star.size,star.size);
+  }
+  ctx.globalAlpha = 1;
+}
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  canvas.width = Math.round(width*dpr);
+  canvas.height = Math.round(height*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  paint(0);
+  if (!grid) center(current,false);
+}
+function animate(now) {
+  if (document.hidden || away || launching || reduced.matches) return pauseBackdrop();
+  if (now-last >= 32) {
+    paint(Math.min(.05,(now-last)/1000));
+    last = now;
+  }
+  frame = requestAnimationFrame(animate);
+}
+function pauseBackdrop() {
+  cancelAnimationFrame(frame);
+  document.body.classList.add('paused');
+}
+function sync() {
+  pauseBackdrop();
+  if (away || document.hidden) {
+    audio?.suspend().catch(() => {});
+    return;
+  }
+  if (launching) return;
+  refresh();
+  if (!reduced.matches) {
+    last = performance.now();
+    document.body.classList.remove('paused');
+    frame = requestAnimationFrame(animate);
+  }
+}
+document.addEventListener('visibilitychange', sync);
+window.addEventListener('pagehide', () => {
+  away = true;
+  clearTimeout(launchTimer);
+  sync();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted || launching || away) {
+    clearTimeout(launchTimer);
+    launching = away = false;
+    document.body.classList.remove('launching');
+    resize();
+  }
+  sync();
+});
+reduced.addEventListener('change',sync);
+window.addEventListener('resize',resize);
+showGrid(grid);
+resize();
+sync();
 </script>
 </body>
 </html>
