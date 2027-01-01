@@ -25,18 +25,30 @@ button, a {
   cursor: pointer; -webkit-appearance: none; appearance: none;
 }
 button:focus-visible, a:focus-visible { outline: 2px dashed #fff79c }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; margin: 0; padding: 0;
+}
 [hidden] { display: none !important }
 </style>
 </head>
 <body>
 <canvas id="display" aria-label="Solar Drift. Hold left or right to steer. Hold both for Pulse Drive. Fly close to scan planets."></canvas>
+<div id="status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <nav id="controls" aria-label="Ship controls">
   <button id="launch" aria-label="Solar Drift — Tap to launch"></button>
   <a id="back" href="../../" aria-label="Back to Arcade"></a>
   <button id="warp" aria-label="Warp to a new system" hidden></button>
-  <button id="log" aria-label="Ship log" aria-expanded="false" hidden></button>
+  <button id="log" aria-controls="journal" aria-haspopup="dialog" aria-label="Ship log" aria-expanded="false" hidden></button>
   <button id="mute" aria-label="Mute sound" aria-pressed="false"></button>
-  <button id="close" aria-label="Close ship log" hidden></button>
+  <div id="journal" role="dialog" aria-modal="true" aria-labelledby="journalTitle" hidden>
+    <div class="sr-only">
+      <h2 id="journalTitle">Ship Log</h2>
+      <p id="emptyLog">No discoveries yet. Fly close to scan planets.</p>
+      <ul id="entries"></ul>
+    </div>
+    <button id="close" aria-label="Close ship log" hidden></button>
+  </div>
 </nav>
 <script>
 'use strict';
@@ -241,6 +253,7 @@ function prepareWarp() {
   destination = {generator:generateSystem((progress.seed+0x6d2b79f5)>>>0,0),data:null};
 }
 function discover(p) {
+  $('status').textContent = `Discovered ${p.name}, ${biomes[p.type].name} biome.`;
   p.found = true;
   progress.scanned |= 1<<p.i;
   progress.discovered++;
@@ -299,7 +312,10 @@ function fly(dt) {
       best = d;
     }
   }
-  if (nearest && nearest!==scanner) tone(540,940,.23,.18);
+  if (nearest && nearest!==scanner) {
+    $('status').textContent = `In range. Scanning ${nearest.name}.`;
+    tone(540,940,.23,.18);
+  }
   scanner = nearest;
   if (scanner) {
     scanner.scan = Math.min(1,scanner.scan+dt/SCAN_TIME);
@@ -328,6 +344,7 @@ function update(dt) {
     if (before>WARP_TIME*.38) {
       if (warpTime<=WARP_TIME*.38) {
         enterSystem(destination.data || finish(destination.generator));
+        $('status').textContent = `Warped to the ${system.name} system.`;
         destination = null;
         progress.seed = system.seed;
         progress.scanned = 0;
@@ -1097,9 +1114,20 @@ function toggleMute() {
 function toggleLog() {
   if (!launched || warpTime) return;
   logOpen = !logOpen;
+  if (logOpen) {
+    $('emptyLog').hidden = progress.entries.length > 0;
+    $('entries').replaceChildren(...progress.entries.map(e=>{
+      const item = document.createElement('li');
+      item.textContent = `${e.name}, ${biomes[e.type].name} biome, ${e.system} system.`;
+      return item;
+    }));
+  }
+  $('journal').hidden = !logOpen;
   logScroll = 0;
   releaseAll();
   positionControls();
+  $(logOpen ? 'close' : 'log').focus({preventScroll:true});
+  $('log').tabIndex = logOpen ? -1 : 0;
   tone(logOpen ? 450 : 660,logOpen ? 660 : 450,.12,.12);
 }
 $('launch').addEventListener('click',launch);
@@ -1126,7 +1154,7 @@ display.addEventListener('pointermove',e=>{
     pointers.set(e.pointerId,e.clientX<display.clientWidth/2 ? -1 : 1);
   }
 });
-for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+for (const type of ['pointerup','lostpointercapture']) {
   display.addEventListener(type,e=>{
     pointers.delete(e.pointerId);
     if (drag?.id===e.pointerId) drag = null;
@@ -1137,6 +1165,7 @@ window.addEventListener('wheel',e=>{
   if (logOpen) scrollToRow(logScroll+e.deltaY*H/display.clientHeight);
 },{passive:false});
 window.addEventListener('keydown',e=>{
+  if (logOpen && e.code==='Tab') { e.preventDefault(); $('close').focus(); return; }
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.code==='Enter' || e.code==='Space') {
     if (e.target.closest('a,button')) return;
@@ -1155,7 +1184,7 @@ window.addEventListener('keydown',e=>{
   }
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
-window.addEventListener('blur',releaseAll);
+for (const type of ['pointercancel','touchcancel','blur']) window.addEventListener(type,releaseAll);
 document.addEventListener('visibilitychange',()=>{
   lastTime = undefined;
   dirty = true;
