@@ -35,6 +35,31 @@ for (let seed=0;seed<16;seed++) {
 }
 assert.deepEqual(orders,new Set(['hollow-eye,veiled-blade,marrow-sting','veiled-blade,hollow-eye,marrow-sting']));
 
+// Two eligible Duos compete for one slot in a fully unlocked GREED pool.
+const positions = new Set();
+for (let seed=1;seed<=128;seed++) {
+  let state = seed;
+  const rng = () => (state = state*16807 % 2147483647)/2147483647;
+  const run = new Gauntlet({...sv,vaultUnlocks:Object.keys(vault)},rng);
+  run.owned = ['bolt','mirror','fault','double'];
+  run.stage = 'altar';
+  run.choose('greed');
+  const greed = run.draft();
+  assert.equal(greed.length,3);
+  assert.equal(new Set(greed).size,3);
+  assert.ok(greed.includes('storm'), 'missing GREED Duo at seed '+seed);
+  assert.ok(!greed.includes('chain'));
+  assert.deepEqual(run.offered,new Set(greed));
+  positions.add(greed.indexOf('storm'));
+
+  run.choose(greed.find(id=>id!=='storm'));
+  run.stage = 'final';
+  const final = run.draft();
+  assert.ok(final.includes('chain') && !final.includes('storm'));
+  assert.deepEqual(run.offered,new Set([...greed,...final]));
+}
+assert.equal(positions.size,3);
+
 function fight(...ids) {
   const s = new Sim(()=>{});
   s.boons = new BoonBus(s,ids);

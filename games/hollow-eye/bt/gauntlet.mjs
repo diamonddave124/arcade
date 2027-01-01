@@ -79,9 +79,12 @@ for (const aspect of Object.keys(ASPECTS)) {
     assert.equal(fight.p.flasks,altar==='mend'?3:2);
     r.endRound(fight,true,sv);
     const final = r.draft();
-    assert.deepEqual(final.slice(0,2),keysFor(aspect));
-    assert.ok(!r.owned.includes(final[2]) && (duos[final[2]] || (wires.includes(final[2]) && r.synergy(final[2]))));
-    r.choose(final[0]);
+    const keys = keysFor(aspect);
+    assert.equal(final.length,3);
+    assert.ok(keys.every(id=>final.includes(id)));
+    const extra = final.find(id=>!keys.includes(id));
+    assert.ok(!r.owned.includes(extra) && (duos[extra] || (wires.includes(extra) && r.synergy(extra))));
+    r.choose(keys[0]);
     fight.reset();
     r.enter(fight);
     assert.equal(fight.b.hp,hp);

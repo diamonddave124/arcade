@@ -53,15 +53,21 @@ export class Gauntlet {
     const available = id => !this.owned.includes(id);
     const duo = Object.keys(duos).find(id => available(id) && !this.offered.has(id) &&
       duos[id].every(group => group.some(key => this.owned.includes(key))));
-    if (duo) this.offered.add(duo);
     const linked = deal(wires.filter(id => available(id) && this.synergy(id)));
-    if (this.stage === 'final') return [...keysFor(this.aspect),duo || linked[0]];
-    // Withhold the last valid amplifier through GREED. Never offer a
-    // forwarding trigger without a recipient, or a keystone before R3.
-    const pool = [...primers,...wires,...this.vault].filter(id => available(id) &&
-      (!['mirror','double'].includes(id) || this.synergy(id)) && id !== linked[linked.length-1]);
-    const first = duo ? [duo] : linked.length > 1 ? [linked[0]] : [];
-    return deal([...first,...deal(pool.filter(id => !first.includes(id)))].slice(0,3));
+    let selected;
+    if (this.stage === 'final') {
+      selected = [...keysFor(this.aspect),duo || linked[0]];
+    } else {
+      // Reserve the Duo (or a synergy) and keep the last amplifier for the capstone.
+      const reserved = duo || (linked.length > 1 && linked[0]);
+      const pool = [...primers,...wires,...this.vault].filter(id => available(id) &&
+        id !== reserved && id !== linked[linked.length-1] &&
+        (!['mirror','double'].includes(id) || this.synergy(id)));
+      selected = reserved ? [reserved,...deal(pool).slice(0,2)] : deal(pool).slice(0,3);
+    }
+    const cards = deal(selected);
+    for (const id of cards) this.offered.add(id);
+    return cards;
   }
   choose(id) {
     if (id === 'vow' || id === 'greed') this.risk = true;
