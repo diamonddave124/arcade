@@ -1,3 +1,4 @@
+import { aftershock } from './apex.js';
 import { ARENA } from './data.js';
 
 export const stingGap = 3.35;
@@ -105,7 +106,8 @@ function impact(s,c) {
     if (s.stats.weapon === 'sword') s.addStag(32);
   }
   if (result === 'dodged' && p.pd && s.stats.weapon === 'hammer') s.addStag(26);
-  if (id === 'acid' || id === 'quarry') {
+  // Replace the Quarry landing wave so there is only one second beat.
+  if (id === 'acid' || (id === 'quarry' && !s.apex)) {
     const q = c.zone || b;
     c.wave = { x:q.x, z:q.z, start:c.t+(c.zone ? .48 : 0), r:0 };
   }
@@ -118,6 +120,7 @@ function impact(s,c) {
     c.end = c.t+(c.pinned ? 2.25 : id === 'quarry' ? 1.85 : 1.12);
     s.emit('exposed');
   }
+  if (s.apex && !s.over && !s.pendingStagger) aftershock(s,c);
 }
 
 function windup(s,c,dt) {

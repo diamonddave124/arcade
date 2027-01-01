@@ -50,7 +50,7 @@ export function draft(ui, run, choose, leave, guardedTap) {
 export function recap(ui, run, win, again, leave) {
   const result = !win ? 'Fell in round '+run.round+' / 3' : run.grace ? 'GRACE CLEAR' : 'Gauntlet Mastery · '+run.grade;
   ui.screen(`<div class="veil runVeil"><section class="panel gauntlet">${heading(run)}
-    <h2>${result}</h2><p>${clock(Math.round(run.seconds))} · ${run.hits} hits taken · ${win ? 'Cleared ' : ''}${heatLabel(run.heat)}</p>
+    <h2>${result}${win && run.mods.apex ? ' <small class="apexBadge">Apex Clear</small>' : ''}</h2><p>${clock(Math.round(run.seconds))} · ${run.hits} hits taken · ${win ? 'Cleared ' : ''}${heatLabel(run.heat)}</p>
     ${banner(run.payout,ui.app.sv)}
     <div class="build">${run.owned.map(id => `<span>${boons[id].icon} &nbsp;${boons[id].name}</span>`).join('')}</div>
     <footer><button class="b s" id="leaveRun">Home</button>

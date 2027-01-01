@@ -444,7 +444,9 @@ function onEvent(n, d = {}) {
       return;
     }
     audio.bladeTell(d.id, d.parry);
-    if (b.act.counter && !sv.seen.silkCounter) {
+    if (b.act.silk) {
+      hint('silk','<b>Feint-to-Silk</b> · Wait for the flash, then Parry',1.1);
+    } else if (b.act.counter && !sv.seen.silkCounter) {
       sv.seen.silkCounter = 1;
       save();
       ui.say('Deflected! ' + btn('Parry', 'Parry (F)') + ' the white Silk Cut', 1.75);
@@ -656,8 +658,27 @@ function onEvent(n, d = {}) {
     case 'odEnd': P.bladeM.emissiveMap = P.crack; break;
     case 'step': audio.play('step'); break;
     // boss
-    case 'tell': S.cue = d.parry ? 'w' : 'r'; S.cueD = S.cueT = d.dur; S.cueH = d.id === 'hand'; ui.cue(d.parry); audio.play(d.parry ? 'chimeLow' : 'drum'); if (d.id === 'gaze') audio.play('spin'); hint(d.parry ? 'tw' : 'tr', d.parry ? `<span class="w">White eye.</span> Tap ${btn('Parry', 'F')} as it lands` : `<span class="r">Red eye.</span> ${btn('Dodge', 'Space')} out of the way`, 1.9); break;
-    case 'glint': S.star = 1; S.starH = !!d.hand; audio.play('chime'); { const a = angDiff(Math.atan2(d.x - cam.position.x, d.z - cam.position.z), C.yaw), lim = Math.atan(Math.tan(cam.fov / 114.6) * cam.aspect) * .9; if (d.hand && Math.abs(a) > lim) ui.warn(a > 0 ? -1 : 1, .32); } break;
+    case 'tell': S.cue = d.parry ? 'w' : 'r'; S.cueD = S.cueT = d.dur; S.cueH = d.id === 'hand'; ui.cue(d.parry); audio.play(d.parry ? 'chimeLow' : 'drum'); if (d.id === 'gaze') audio.play('spin');
+      if (d.id === 'echo') {
+        hint('echoGaze','<b>Echo Gaze</b> · Parry again or interrupt with Surge',1.1);
+        break;
+      }
+      hint(d.parry ? 'tw' : 'tr', d.parry ? `<span class="w">White eye.</span> Tap ${btn('Parry', 'F')} as it lands` : `<span class="r">Red eye.</span> ${btn('Dodge', 'Space')} out of the way`, 1.9); break;
+    case 'aftershock':
+      audio.play('mark');
+      hint('aftershock','<b>Quarry Aftershock</b> · Leave the circle or interrupt with Surge',1.3);
+      break;
+    case 'interruptPulse':
+      S.cue = null; S.star = 0;
+      audio.play('charged');
+      break;
+    case 'pulse':
+      fx.shock(V(d.x,.1,d.z),d.r || sim.dist()+1,d.r ? 0xff5818 : 0xfff3ce,.32);
+      audio.play(d.r ? 'erupt' : 'ring');
+      break;
+    case 'glint': S.star = 1; S.starH = !!d.hand;
+      if (d.echo) fx.shock(headW,2.6,0xfff3ce,.24,cam.quaternion);
+      audio.play('chime',d.echo ? 1.25 : 1); { const a = angDiff(Math.atan2(d.x - cam.position.x, d.z - cam.position.z), C.yaw), lim = Math.atan(Math.tan(cam.fov / 114.6) * cam.aspect) * .9; if (d.hand && Math.abs(a) > lim) ui.warn(a > 0 ? -1 : 1, .32); } break;
     case 'guardSpark': {
       const q = blade.tell.getWorldPosition(tmp2);
       fx.burst(q, 7, [0xffdf98,0xffffff], {speed:2.4,size:.078,life:.22,hot:2});
@@ -739,7 +760,7 @@ function onEvent(n, d = {}) {
     case 'handGo': audio.play('handGo'); break;
     case 'handStuck': audio.play('block'); fx.burst(V(d.x, .3, d.z), 14, CR, { speed: 5 }); fx.scar(d.x, d.z, 1); break;
     case 'handBack': fx.burst(V(b.x, 4.2, b.z), 40, [...GOLD, ...CR], { speed: 8, size: .22, hot: 1.3 }); fx.shock(V(b.x, 4.2, b.z), 4, 0xffd080, .35, cam.quaternion); kick(sx, .4, sz, 8); break;
-    case 'clear': $('#clash').classList.remove('on'); fx.clear(); S.cue = null; ui.cueE.className = ''; break;
+    case 'clear': $('#clash').classList.remove('on'); fx.clear(); S.cue = null; if (sim.apex) S.star = 0; ui.cueE.className = ''; break;
     case 'stagger': audio.play('stagger'); audio.duck(.2, .4); flash(.12, 0xb890ff); C.zoom = .8; fx.burst(V(b.x, 3, b.z), 36, [0xa875ff, 0x7a3ae0, 0xe0c8ff, 0xffb347], { speed: 9, size: .26, up: 3, hot: 1.4 }); fx.shock(V(b.x, .08, b.z), 9, 0x9a5cff, .6); hint('stg', 'He is <b>staggered</b>. Hit him with everything', 2.2); break;
     case 'staggerEnd': audio.play('drum'); break;
     case 'resume': audio.play('pip'); break;
@@ -870,7 +891,8 @@ function startSim() {
     const { ink, hot } = palettes[sv.palette];
     sim.kit = { ...sim.kit, ink, hot };
   }
-  runHud.innerHTML = run ? `<span></span>${run.heat ? ` <b>HEAT ${run.heat}</b>` : ''}<br>${icons(run)}` : '';
+  stage.classList.toggle('apex',sim.apex);
+  runHud.innerHTML = run ? `<span></span>${run.heat ? ` <b>HEAT ${run.heat}${run.mods.apex ? ' · APEX' : ''}</b>` : ''}<br>${icons(run)}` : '';
   ui.setSkills(sim.aspect);
   trail.clear();
   trail.set(chipA.set(sim.kit.ink), chipB.set(sim.kit.hot));
