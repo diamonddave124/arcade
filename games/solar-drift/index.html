@@ -642,9 +642,10 @@ function frame(now) {
       frames=sampleTime=0;
     }
   }
-  // A hitch must not skip a warp beat. Preserve normal flight catch-up.
-  const dt=warpTime ? Math.min(rawDt,0.05) : Math.min(rawDt,.25);
-  // Substep slow frames so the timed drive and the collision guard agree.
+  // Consume elapsed warp time in order, up to arrival. Even a long hitch
+  // crosses each beat in <= 1/60 s steps without moving the ship after exit.
+  // Only ordinary flight limits catch-up to a quarter second.
+  const dt=warpTime ? Math.min(rawDt,warpTime) : Math.min(rawDt,.25);
   const steps=Math.ceil(dt*60);
   for (let i=0;i<steps;i++) update(dt/steps);
   updateSound();
