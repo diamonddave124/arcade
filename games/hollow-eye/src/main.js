@@ -159,6 +159,7 @@ function startRun() {
   resetWorld();
   offer();
 }
+const guardNow = () => __TEST__ && window.__guardTime != null ? window.__guardTime : performance.now();
 let guardUntil = 0;
 let activePointerId = null, activeControl = null;
 function clearTap() {
@@ -167,21 +168,22 @@ function clearTap() {
 function guardedTap(selector, activate) {
   for (const control of document.querySelectorAll(selector)) {
     control.onpointerdown = e => {
-      if (performance.now() < guardUntil || control.disabled) return;
+      if (activePointerId !== null || guardNow() < guardUntil || control.disabled) return;
       if (control.dataset.pick && (!e.isPrimary || e.button !== 0)) return;
       activePointerId = e.pointerId;
       activeControl = control;
     };
     control.onpointerup = e => {
-      const accepted = activeControl === control && activePointerId === e.pointerId;
+      if (e.pointerId !== activePointerId) return;
+      const accepted = activeControl === control;
       clearTap();
-      if (!accepted || performance.now() < guardUntil || control.disabled) return;
+      if (!accepted || guardNow() < guardUntil || control.disabled) return;
       e.stopPropagation();
-      if (!control.dataset.pick || control.contains(document.elementFromPoint(e.clientX, e.clientY))) activate(control);
+      if (control.contains(document.elementFromPoint(e.clientX, e.clientY))) activate(control);
     };
     // Preserve keyboard and assistive activation on draft cards.
     if (control.dataset.pick) control.onclick = e => {
-      if (!e.detail && performance.now() >= guardUntil && !control.disabled) {
+      if (!e.detail && guardNow() >= guardUntil && !control.disabled) {
         clearTap();
         activate(control);
       }
@@ -189,11 +191,13 @@ function guardedTap(selector, activate) {
   }
 }
 window.addEventListener('pointerup', e => {
-  if (!activeControl?.contains(e.target)) clearTap();
+  if (e.pointerId === activePointerId && !activeControl.contains(e.target)) clearTap();
 }, true);
-for (const event of ['pointercancel', 'lostpointercapture']) window.addEventListener(event, clearTap, true);
+for (const event of ['pointercancel', 'lostpointercapture']) window.addEventListener(event, e => {
+  if (e.pointerId === activePointerId) clearTap();
+}, true);
 stage.addEventListener('pointerdown', e => {
-  if (performance.now() < guardUntil) {
+  if (guardNow() < guardUntil) {
     e.preventDefault();
     e.stopImmediatePropagation();
   }
@@ -205,7 +209,7 @@ function offer() {
     audio.play('ui');
     // Block new pointer starts on the destination, including combat buttons.
     clearTap();
-    guardUntil = performance.now() + 350;
+    guardUntil = guardNow() + 350;
     run.choose(id);
     if (run.stage === 'fight') fight(true);
     else offer();
