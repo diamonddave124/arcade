@@ -12,6 +12,7 @@ permissions:
   pull-requests: read
 
 env:
+  AUDIT_MARKER: '<!-- openai-pr-auditor -->'
   PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
 
 jobs:
@@ -39,7 +40,7 @@ jobs:
             if (pr.state !== 'open' || (!manual && pr.head.sha !== context.payload.pull_request.head.sha)) return
             const local = pr.head.repo?.full_name === process.env.GITHUB_REPOSITORY
             if (manual && !local) return
-            const automatic = ['opened', 'ready_for_review'].includes(context.payload.action) &&
+            const automatic = ['opened', 'ready_for_review', 'synchronize', 'reopened'].includes(context.payload.action) &&
               !pr.draft && !context.payload.pull_request?.draft &&
               pr.base.ref === context.payload.repository.default_branch &&
               !pr.title.toLowerCase().includes('[skip audit]')
@@ -119,12 +120,17 @@ jobs:
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
 
   audit:
+    # New pushes supersede automatic reviews only. Owner requests run independently.
+    concurrency:
+      group: openai-pr-audit-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event.comment.id || 'auto' }}
+      cancel-in-progress: true
     needs: [resolve, checks]
     if: >-
       !cancelled() && needs.resolve.outputs.review == 'true' && needs.checks.outputs.checks != '' &&
       (github.event_name == 'issue_comment' || needs.checks.outputs.eligible == 'true')
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       comment: ${{ steps.review.outputs.comment }}
     runs-on: ubuntu-latest
@@ -132,7 +138,33 @@ jobs:
       - *checkout
       - *fetch
       - *node
+      - name: Check current head and prior audit comments
+        id: guard
+        uses: actions/github-script@v7
+        env:
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+        with:
+          script: |
+            const issue_number = Number(process.env.PR_NUMBER)
+            if (context.eventName === 'pull_request_target') {
+              const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: issue_number})
+              if (pr.state !== 'open' || pr.draft || pr.head.sha !== process.env.HEAD_SHA) {
+                core.info('PR closed, draft or head changed. Skipping stale automatic audit.')
+                return
+              }
+              if (['synchronize', 'reopened'].includes(context.payload.action)) {
+                const comments = await github.paginate(github.rest.issues.listComments,
+                  {...context.repo, issue_number, per_page: 100})
+                if (comments.some(c => c.user?.login === 'github-actions[bot]' &&
+                    c.body?.startsWith(process.env.AUDIT_MARKER))) {
+                  core.info('Audit already posted. Skipping automatic re-audit on ' + context.payload.action)
+                  return
+                }
+              }
+            }
+            core.setOutput('proceed', 'true')
       - id: review
+        if: steps.guard.outputs.proceed == 'true'
         run: node .github/scripts/openai-pr-audit.mjs
         env:
           DESCRIPTION_JSON: ${{ needs.resolve.outputs.description }}
@@ -163,7 +195,7 @@ jobs:
             const issue = {...context.repo, issue_number}
             const comments = await github.paginate(issues.listComments, {...issue, per_page: 100})
             const previous = comments.find(c => c.user?.login === 'github-actions[bot]' &&
-              c.body?.startsWith('<!-- openai-pr-auditor -->'))
+              c.body?.startsWith(process.env.AUDIT_MARKER))
             if (previous) {
               await issues.updateComment({...context.repo, comment_id: previous.id, body})
             } else {

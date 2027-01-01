@@ -5,7 +5,7 @@ import { appendFileSync } from 'node:fs'
 const { BASE, HEAD_SHA, GITHUB_OUTPUT, OPENAI_API_KEY, PATH } = process.env
 const model = 'gpt-6.2-sol'
 const effort = 'medium'
-const marker = '<!-- openai-pr-auditor -->'
+const marker = process.env.AUDIT_MARKER || '<!-- openai-pr-auditor -->'
 const game = 'games/hollow-eye'
 const page = game + '/index.html'
 const headSize = 45 * 1024
