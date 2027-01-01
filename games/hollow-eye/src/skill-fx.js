@@ -70,16 +70,38 @@ export function makeSkillFx(scene, guardEye) {
     }
     rod(g.x,g.y-r*.8,g.z,0,r*1.6,0,.16,0x101573);
   }
-  function spikes(w) {
+  function spikes(w, age = P.links.wave - w.t) {
     const u = Math.sin(w.yaw), v = Math.cos(w.yaw);
     for (let i = 1; i <= 9; i++) {
       const d = w.length*i/10, side = Math.sin(i*4);
       const x = w.x + u*d + v*side*.2, z = w.z + v*d - u*side*.2;
-      const h = clamp((P.links.wave - w.t - i*.014)*12)*clamp(w.t*5)*(1.45+.43*side);
+      const h = clamp((age - i*.014)*12)*clamp(w.t*5)*(1.45+.43*side);
       if (!h) continue;
       rod(x,-h*.52,z,u*.42+v*side*.36,h*1.52,v*.42-u*side*.36,.36,0xe32811);
       rod(x,.05,z,u*.32+v*side*.34,h,v*.32-u*side*.34,.14,0xff9c22);
       rod(x-u*.65,.065,z-v*.65,u*1.3,0,v*1.3,.13,0xff620e);
+    }
+  }
+  function boonShapes(bus, s, y) {
+    const { b, time } = s;
+    for (const w of bus.spikes) {
+      const age = time - w.start;
+      if (age < .48) spikes({ ...w, t: .48-age }, age);
+    }
+    if (bus.branded) {
+      const a = s.toBoss(), u = Math.sin(a), v = Math.cos(a);
+      const x = b.x-u*s.rad*.82, z = b.z-v*s.rad*.82;
+      for (const sign of [-1,1]) {
+        rod(x-v*.36,y-sign*.46,z+u*.36,v*.72,sign*.92,-u*.72,.12,0xff4712);
+      }
+      rod(x,y-.3,z,0,.6,0,.14+.06*Math.sin(time*12),0xffbf36);
+    }
+    if (bus.boltUntil > time) {
+      for (let i=0; i<8; i++) {
+        const x = .38*Math.sin(i*4), dx = .38*Math.sin((i+1)*4)-x;
+        rod(b.x+x,i*1.3,b.z,dx,1.3,0,.21,gold);
+        rod(b.x+x,i*1.3,b.z,dx,1.3,0,.08,0xffffff);
+      }
     }
   }
   // Every Surge shape writes into the same fixed instance buffer. The sim
@@ -228,6 +250,7 @@ export function makeSkillFx(scene, guardEye) {
       rod(x,targetY,z,-1.6*v-u,1.3,1.6*u-v,.105,gold);
       rod(x-v*1.1-u*.7,targetY+.92,z+u*1.1-v*.7,0,.8,0,.15,ivory);
     }
+    if (s.boons) boonShapes(s.boons,s,targetY);
     if (s.wave) {
       const w = s.wave;
       spikes(w);
@@ -250,6 +273,7 @@ export function makeSkillFx(scene, guardEye) {
       const k = 1-d.t/d.duration;
       const lance = d.shot === 'lance', volley = d.shot === 'volley';
       const dx = (lance ? d.x1 : b.x)-d.x, dz = (lance ? d.z1 : b.z)-d.z;
+      const span = (lance ? 3.8 : 1.6)/Math.max(1,Math.hypot(dx,dz));
       if (d.shot === 'fan') {
         const a = Math.atan2(dx,dz);
         for (let i=-4;i<=4;i++) {
@@ -263,12 +287,12 @@ export function makeSkillFx(scene, guardEye) {
         shade(d.x,hover,d.z,Math.atan2(dx,dz),-k*1.9);
         continue;
       }
+      const cobalt = volley || d.shot === 'blue' || d.shot === 'slash';
       const y = d.y ?? 1.35, arc = lance ? 0 : Math.sin(k*Math.PI);
-      const span = (lance ? 3.8 : 1.6)/Math.max(1,Math.hypot(dx,dz));
       const x = d.x+dx*k, z = d.z+dz*k, h = y+(targetY-y)*k+arc*.64;
       for (let i = volley ? -1 : 0; i <= (volley ? 1 : 0); i++) {
-        rod(x,h+i*.32,z,dx*span,(targetY-y)*span,dz*span,.14,volley ? blue : gold);
-        rod(x,h+i*.32+.04,z,dx*span*1.15,(targetY-y)*span,dz*span,.065,volley ? ice : ivory);
+        rod(x,h+i*.32,z,dx*span,(targetY-y)*span,dz*span,.14,cobalt ? blue : gold);
+        rod(x,h+i*.32+.04,z,dx*span*1.15,(targetY-y)*span,dz*span,.065,cobalt ? ice : ivory);
       }
     }
     if (!batch.count) return;
