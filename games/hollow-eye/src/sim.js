@@ -133,8 +133,9 @@ export class Sim {
       damage += extra;
       posture += stag;
       this.impact = { ...lk, start: this.time, x: this.p.x, z: this.p.z, yaw: this.toBoss() };
+      this.s.combos = (this.s.combos || 0) + 1;
+      this.boons?.combo(damage, posture);
     } else this.brand(lk.to, lk.q);
-    if (lk.move) this.boons?.combo(damage, posture);
     this.emit('comboHit', { ...lk, eye });
     if (lk.move && lk.powered && this.p.od > 0 && this.finCd <= 0) signature(this, lk);
     this.soft = true;
@@ -537,7 +538,7 @@ export class Sim {
       p.did = true;
       if (p.od > 0 && this.aspect === 'breaker') {
         this.emit('tremor');
-        if (d < 5.5 && !this.b.air) this.addStag(heavy ? 8 : 3);
+        if (d < 5.5 && !this.b.air) this.addStag(heavy ? 8 : 3,heavy || p.lk ? 0 : null);
       }
       const eyeD = this.sting && this.b.headDown ? Math.max(0,d-1.1) : this.b.headDown ? Math.hypot(p.x - this.b.headX, p.z - this.b.headZ) : 99;
       const ranged = name === 'Judgement' || name === 'Thread Barrage' || name === 'Collapse' ||
@@ -575,6 +576,7 @@ export class Sim {
     dmg *= this.incoming;
     this.s.damageTaken += Math.min(dmg, p.hp - (this.practice ? 1 : 0));
     p.hp -= dmg;
+    if (p.hp > 0 && p.hp <= .25*p.maxHp) this.boons?.emit('lowHP');
   }
   // Returns what happened when something strikes the player.
   strike(id, dmg, sx, sz, parry, string = null) {
@@ -631,7 +633,7 @@ export class Sim {
       this.W.armor && (p.state === 'atk' || p.state === 'heavy') ? this.W.armor : 0;
     if (armor) dmg *= 1 - armor; if (!this.god) this.takeDamage(dmg); this.style = Math.max(0, this.style - STYLE.hurt); this.pr.hit = true; if (this.practice) p.hp = Math.max(p.hp, 1); this.s.hits++;
     if (this.splits) this.splits[this.b.phase].hits++;
-    this.s.killer = id; this.hitstop = 0.09; if (!armor) this.hurt(sx, sz, 0.42, 9); p.inv = 0.85; this.emit('hurt', { id, dmg, x: sx, z: sz, armor }); this.checkDeath(id, string); return 'hit';
+    this.s.killer = id; this.hitstop = 0.09; if (!armor) this.hurt(sx, sz, 0.42, 9); p.inv = Math.max(p.inv,0.85); this.emit('hurt', { id, dmg, x: sx, z: sz, armor }); this.checkDeath(id, string); return 'hit';
   }
   hurt(sx, sz, dur, v) { const p = this.p; let dx = p.x - sx, dz = p.z - sz, n = Math.hypot(dx, dz) || 1; p.vx = dx / n * v; p.vz = dz / n * v; p.hurtDur = dur; this.dropCombo(); this.set('hurt'); p.y = 0; }
   checkDeath(id, string) {
@@ -646,7 +648,17 @@ export class Sim {
   }
 
   // ---------- BOSS ----------
-  addStag(n) { const b = this.b; if (b.state === 'stagger' || b.state === 'finish' || b.state === 'trans' || b.state === 'dead') return; b.stag = Math.min(B.stagger, b.stag + n); b.stagDelay = 5; if (b.stag >= B.stagger) this.pendingStagger = true; }
+  addStag(n, depth = 0) {
+    const b = this.b;
+    if (b.state === 'stagger' || b.state === 'finish' || b.state === 'trans' || b.state === 'dead') return;
+    b.stag = Math.min(B.stagger, b.stag + n);
+    b.stagDelay = 5;
+    if (b.stag >= B.stagger && !this.pendingStagger) {
+      this.pendingStagger = true;
+      // Keep the originating depth until stepBoss consumes the break. Raw Attack is ineligible.
+      if (this.boons) this.boons.breakDepth = depth;
+    }
+  }
   hitBoss(dmg, stag, kind, stop, eye = false, surge = 0, punish = false) {
     const b = this.b, p = this.p; if (b.state === 'dead' || this.over) { this.soft = false; return; }
     if (b.state === 'trans') { this.emit('immune'); return; }
@@ -692,7 +704,7 @@ export class Sim {
     if (b.m.crack) dmg *= 1 + b.m.crack.k;
     const floor = this.floor(), hp0 = b.hp;
     b.hp = Math.max(b.hp - dmg, floor * b.maxHp); if (this.practice) b.hp = Math.max(b.hp, b.maxHp * .7); this.s.dealt += hp0 - b.hp;
-    if (stop) this.hitstop = stop; if (surge) this.addSurge(surge); this.addStag(stag); b.flinch = 1;
+    if (stop) this.hitstop = stop; if (surge) this.addSurge(surge); this.addStag(stag,!this.soft && (kind === 'light' || kind === 'finish') ? null : 0); b.flinch = 1;
     if (p.od > 0 && this.aspect === 'weaver' && ['light', 'finish', 'heavy'].includes(kind))
       this.phaseEchoes(dmg);
     if (punish && hp0 > b.hp) this.s.punishes++;
@@ -729,7 +741,13 @@ export class Sim {
     if (b.stagDelay > 0) b.stagDelay -= dt; else if (b.state !== 'stagger' && b.state !== 'finish') b.stag = Math.max(0, b.stag - dt * 3);
     if (b.state === 'dead' || b.state === 'finish') return;
     if (b.state === 'clash') { this.stepClash(dt); return; }
-    if (this.pendingStagger) { this.pendingStagger = false; this.clearActs(); b.state = 'stagger'; b.t = 0; b.execd = false; if (this.aspect === 'breaker') this.addSurge(.3); this.boons?.emit('onPostureBreak'); this.emit('stagger'); }
+    if (this.pendingStagger) {
+      this.pendingStagger = false; this.clearActs(); b.state = 'stagger'; b.t = 0; b.execd = false;
+      if (this.aspect === 'breaker') this.addSurge(.3);
+      this.s.breaks = (this.s.breaks || 0) + 1;
+      this.boons?.emit('onPostureBreak',null,this.boons.breakDepth);
+      this.emit('stagger');
+    }
     if (b.state === 'stagger') { b.stag = B.stagger * Math.max(0, 1 - b.t / B.staggerTime); if (b.t >= B.staggerTime) { b.state = 'idle'; b.t = 0; b.gap = 0.7; b.stag = 0; this.emit('staggerEnd'); } this.stepHand(dt); return; }
     if (b.state === 'trans') { if (b.t >= b.dur) { b.state = 'idle'; b.t = 0; b.gap = 0.8; b.fresh = 2; this.emit('phaseGo', { n: b.phase }); } this.stepHand(dt); return; }
     if (p.state === 'dead') { this.stepHand(dt); return; }
