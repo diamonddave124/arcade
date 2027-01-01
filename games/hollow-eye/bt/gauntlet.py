@@ -13,7 +13,7 @@ with sync_playwright() as pw:
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.route('http://localhost/**', lambda r: r.fulfill(path=bundle, content_type='text/html'))
     page.route('**/manifest.webmanifest', lambda r: r.fulfill(path=bundle.with_name('manifest.webmanifest'), content_type='application/manifest+json'))
-    page.add_init_script("""window.__manual=1;
+    page.add_init_script("""window.__manual=1; window.__guardTime=0;
         Object.defineProperty(navigator,'standalone',{value:true});
         Object.defineProperties(screen,{width:{get:()=>innerHeight},height:{get:()=>innerWidth}});
         localStorage.setItem('hollow-eye-1',JSON.stringify({lvl:4,wins:1,best:88,bestRank:'A',
@@ -59,6 +59,7 @@ with sync_playwright() as pw:
 
     def pause_build(w):
         page.tap('#pause')
+        assert page.locator('.runPause').count()==1, 'fresh tap did not pause'
         full_screen()
         assert js("""[...document.querySelectorAll('.owned dt')].length===G.run.owned.length &&
           [...document.querySelectorAll('.owned dt,.owned dd')].every(e=>e.textContent.trim() &&
@@ -89,7 +90,49 @@ with sync_playwright() as pw:
             assert js("G.run.stage==='altar' && !document.querySelector('.chosen')")
         else:
             page.wait_for_function("G.mode==='fight'")
-        page.wait_for_timeout(370)
+        if stage=='opening':
+            pause = page.locator('#pause').bounding_box()
+            button = dict(id=2,x=pause['x']+pause['width']/2,y=pause['y']+pause['height']/2)
+            arena = dict(id=1,x=100,y=200)
+            cdp = page.context.new_cdp_session(page)
+
+            def touch(kind,*points):
+                cdp.send('Input.dispatchTouchEvent',dict(type='touch'+kind,touchPoints=list(points)))
+
+            js("""window.addEventListener('pointerdown', e => { window.pauseDown=e },
+                {capture:true,once:true})""")
+            touch('Start',button)
+            assert js("pauseDown.target.closest('#pause') && pauseDown.defaultPrevented")
+        # Advance only the guard clock, after the altar tap or held Pause press.
+        js('window.__guardTime+=350')
+        if stage=='opening':
+            touch('End')
+            assert not page.locator('.runPause').count(), 'guarded touch paused on release'
+
+            js("""window.order=[];
+                const events=new AbortController();
+                window.stopRecording=()=>events.abort();
+                for (const type of ['pointerdown','pointerup'])
+                  window.addEventListener(type,e=>order.push([type,e.pointerId,!!e.target.closest('#pause')]),{capture:true,signal:events.signal})
+            """)
+            touch('Start',arena)
+            touch('Start',arena,button)
+            touch('End',arena)
+            assert not page.locator('.runPause').count()
+            touch('End')
+            order = js('stopRecording(); order')
+            first,second = order[0][1],order[1][1]
+            assert first!=second and order==[
+                ['pointerdown',first,False],['pointerdown',second,True],
+                ['pointerup',first,False],['pointerup',second,True]],order
+            assert page.locator('.runPause').count()==1, 'arena release cancelled pause'
+            page.tap('#re')
+
+            touch('Start',button)
+            touch('Move',dict(id=2,x=200,y=200))
+            touch('End')
+            assert not page.locator('.runPause').count(), 'drag off paused'
+            cdp.detach()
 
     def defeat_boss():
         js("""() => {

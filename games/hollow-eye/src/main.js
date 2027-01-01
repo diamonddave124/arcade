@@ -159,23 +159,61 @@ function startRun() {
   resetWorld();
   offer();
 }
+const guardNow = () => __TEST__ && window.__guardTime != null ? window.__guardTime : performance.now();
 let guardUntil = 0;
+let activePointerId = null, activeControl = null;
+function clearTap() {
+  activePointerId = activeControl = null;
+}
+function guardedTap(selector, activate) {
+  for (const control of document.querySelectorAll(selector)) {
+    control.onpointerdown = e => {
+      if (activePointerId !== null || guardNow() < guardUntil || control.disabled) return;
+      if (control.dataset.pick && (!e.isPrimary || e.button !== 0)) return;
+      activePointerId = e.pointerId;
+      activeControl = control;
+    };
+    control.onpointerup = e => {
+      if (e.pointerId !== activePointerId) return;
+      const accepted = activeControl === control;
+      clearTap();
+      if (!accepted || guardNow() < guardUntil || control.disabled) return;
+      e.stopPropagation();
+      if (control.contains(document.elementFromPoint(e.clientX, e.clientY))) activate(control);
+    };
+    // Preserve keyboard and assistive activation on draft cards.
+    if (control.dataset.pick) control.onclick = e => {
+      if (!e.detail && guardNow() >= guardUntil && !control.disabled) {
+        clearTap();
+        activate(control);
+      }
+    };
+  }
+}
+window.addEventListener('pointerup', e => {
+  if (e.pointerId === activePointerId && !activeControl.contains(e.target)) clearTap();
+}, true);
+for (const event of ['pointercancel', 'lostpointercapture']) window.addEventListener(event, e => {
+  if (e.pointerId === activePointerId) clearTap();
+}, true);
 stage.addEventListener('pointerdown', e => {
-  if (performance.now() < guardUntil) {
+  if (guardNow() < guardUntil) {
     e.preventDefault();
     e.stopImmediatePropagation();
   }
 }, true);
 function offer() {
+  clearTap();
   mode = 'draft';
   draft(ui,run,id => {
     audio.play('ui');
     // Block new pointer starts on the destination, including combat buttons.
-    guardUntil = performance.now() + 350;
+    clearTap();
+    guardUntil = guardNow() + 350;
     run.choose(id);
     if (run.stage === 'fight') fight(true);
     else offer();
-  },title);
+  },title,guardedTap);
 }
 function roundEnd(win) {
   run.endRound(sim,win,sv);
@@ -195,6 +233,7 @@ const press = b => { inp.press[b] = true; held[b] = true; }; const release = b =
 const setKeys = v => { if (keys !== v) { keys = v; stage.classList.toggle('keys', v); } };
 const ptr = new Map();
 function releasePointers() {
+  clearTap();
   carousel.cancel();
   for (const pointerId of ptr.keys()) up({ pointerId });
   if (stick.id !== null) up({ pointerId: stick.id });
@@ -1145,7 +1184,7 @@ function pause() { if (mode !== 'fight' || paused) return; paused = true; releas
     run: run && `${run.boss.name} · ${clock(run.seconds+sim.time)}`, owned: run?.owned,
     resume, restart: () => { paused = false; if (run) startRun(); else fight(false); }, drill, pick: () => ui.practice(sv, (id, speed, string) => { paused = false; drill = { id, speed, string }; fight(false); }, m, drill), leave: () => { paused = false; drill = null; audio.stop(.2); hudOn(false); title(); }, sound: () => { sv.sound = !sv.sound; audio.setOn(sv.sound); save(); m(); }, reduced: () => { sv.reduced = fx.reduced = !sv.reduced; save(); m(); }, how: () => ui.how(m, keys) }); m(); }
 function resume() { paused = false; ui.screen(''); last = performance.now(); audio.start(sim.b.phase); }
-$('#pause').addEventListener('pointerup', e => { e.stopPropagation(); if (performance.now() >= guardUntil) pause(); });
+guardedTap('#pause', pause);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     pause();
