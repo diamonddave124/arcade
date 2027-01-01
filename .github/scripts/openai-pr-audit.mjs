@@ -2,8 +2,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { appendFileSync } from 'node:fs'
 
-const { BASE, HEAD_SHA, GITHUB_OUTPUT, OPENAI_API_KEY, OPENAI_AUDIT_MODEL, PATH } = process.env
-const model = OPENAI_AUDIT_MODEL?.trim() || 'gpt-6.2-sol'
+const { BASE, HEAD_SHA, GITHUB_OUTPUT, OPENAI_API_KEY, PATH } = process.env
+const model = 'gpt-6.2-sol'
 const effort = 'medium'
 const marker = '<!-- openai-pr-auditor -->'
 const game = 'games/hollow-eye'
@@ -28,13 +28,15 @@ function run(command, args, options = {}) {
 }
 
 function warn(file, source) {
-  const slug = /^games\/([^/]+)\/index\.html$/i.exec(file)?.[1]
+  const slug = /^games\/([^/]+)\/.*\.html$/i.exec(file)?.[1]
   if (!file.startsWith('games/') && file !== 'index.html') return
   const add = issue => warnings.add(file + ' — ' + issue)
   if (/(?:^|["'\x60(=\s])\/games\//m.test(source)) add('Root-absolute /games/ path on GitHub Pages')
   if (!slug || slug === 'hollow-eye') return
   if (/\/\/(?:[\w.-]*cdn[\w.-]*|unpkg\.com|esm\.sh|fonts\.googleapis\.com|ajax\.googleapis\.com)\//i.test(source))
     add('External CDN dependency')
+  if (!/safe-area-inset-/i.test(source)) add('No safe-area insets detected')
+  if (!/touch-action\s*:\s*none\b/i.test(source)) add('No touch-action: none lock detected')
   const key = 'arcade_' + slug + '_v1'
   const constants = new Map()
   for (const m of source.matchAll(/\b([\w$]+)\s*=\s*(["'\x60])([^"'\x60]*)\2/g)) constants.set(m[1], m[3])
@@ -76,8 +78,12 @@ function checkFiles(changes) {
   let scripts = 0
   let blocks = 0
   for (const [file, change] of changes) {
-    if (file === page || !/\.(m?js|html|css|json|webmanifest)$/i.test(file)) continue
+    if (!/\.(m?js|html|css|json|webmanifest)$/i.test(file)) continue
     if (!change.regular) continue
+    if (Number(run('git', ['cat-file', '-s', change.after])) > 8 * 1024 * 1024) {
+      warnings.add(file + ' — File exceeds 8 MiB. Static checks skipped.')
+      continue
+    }
     const source = run('git', ['cat-file', 'blob', change.after])
     if (/\.m?js$/i.test(file)) {
       checks.push('Checking ' + file)
@@ -86,11 +92,16 @@ function checkFiles(changes) {
       checks.pop()
       scripts++
     }
-    if (/\.html$/i.test(file) && !file.startsWith(game + '/')) blocks += checkScripts(file, source)
+    if (/\.html$/i.test(file)) blocks += checkScripts(file, source)
     warn(file, source)
   }
   checks.push('PASS — Syntax (' + scripts + ' JS files, ' + blocks + ' inline scripts)')
-  if ([...changes.keys()].some(file => file.startsWith(game + '/src/') || file === game + '/build.mjs')) {
+}
+
+function checkHollowEye(changes) {
+  const files = [...changes.keys()].filter(file => file.startsWith(game + '/'))
+  if (!files.length) return
+  if (files.some(file => file.startsWith(game + '/src/') || file === game + '/build.mjs')) {
     const bundle = changes.get(page)
     if (!bundle?.regular || bundle.before === bundle.after) {
       throw new Error('Hollow Eye source or build.mjs changed. Rebuild locally and include ' + page + ' in this PR.')
@@ -100,12 +111,13 @@ function checkFiles(changes) {
 }
 
 function priority(file) {
+  if (file === page) return 2 // Prefer modular source over the generated bundle.
   if (/^games\/[^/]+\/(src\/|index\.html$)/.test(file)) return 0
   return /(^|\/)(docs?|tests?|bt)\/|\.md$|\.test\./i.test(file) ? 2 : 1
 }
 
 function include(file, change) {
-  if ([page, game + '/src/assets.gen.js', game + '/src/worker.gen.js'].includes(file)) return false
+  if ([game + '/src/assets.gen.js', game + '/src/worker.gen.js'].includes(file)) return false
   if (/(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|[^/]+\.lockb?)$|\.(png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|mp[34]|wav|ogg|zip|wasm|pdf)$/i.test(file)) return false
   if (file.startsWith('.github/') && /audit/i.test(file)) {
     for (const id of [change.before, change.after]) {
@@ -134,7 +146,7 @@ async function makePatch(changes) {
     }
     const [status] = await done
     if (patch.length > limit) {
-      const note = '\n[Diff truncated at 32 KiB. Review is partial.]'
+      const note = '\n[Diff truncated at 32 KiB. Later changes omitted. Review only visible lines and flag partial coverage.]'
       checks.push('WARN — ' + note.trim())
       return new TextDecoder().decode(patch.subarray(0, limit - Buffer.byteLength(note)), { stream: true }) + note
     }
@@ -193,8 +205,17 @@ async function review(patch) {
 let message
 try {
   const changes = changedFiles()
-  checkFiles(changes)
-  checks.push(...(warnings.size ? [...warnings].slice(0, 30).map(w => 'WARN — ' + w) : ['PASS — Static checks']))
+  // Report deterministic failures alongside the review, even for mixed PRs.
+  for (const check of [checkFiles, checkHollowEye]) {
+    try {
+      check(changes)
+    } catch (error) {
+      process.exitCode = 1
+      checks.push('FAIL — ' + error.message.slice(0, 1500))
+    }
+  }
+  if (!warnings.size && !process.exitCode) checks.push('PASS — Static checks')
+  checks.push(...[...warnings].slice(0, 30).map(w => 'WARN — ' + w))
   if (warnings.size > 30) checks.push('WARN — ' + (warnings.size - 30) + ' additional warnings omitted')
   const patch = await makePatch(changes)
   message = patch ? await review(patch) : 'No reviewable changes after exclusions. OpenAI skipped.'

@@ -2,7 +2,8 @@ name: OpenAI PR Audit
 
 on:
   pull_request_target:
-    types: [opened, ready_for_review]
+    # Public repositories must allow pull_request_target in the Actions policy.
+    types: [opened, reopened, synchronize, ready_for_review]
   issue_comment:
     types: [created]
   workflow_dispatch:
@@ -54,9 +55,12 @@ jobs:
             const number = process.env.PR_NUMBER
             if (!/^[1-9]\d*$/.test(number)) return core.setFailed('Invalid PR number')
             const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: Number(number)})
+            if (pr.state !== 'open' || pr.draft || pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
+              core.notice('Audits require an open, non-draft PR from this repository.')
+              return
+            }
             if (context.eventName === 'pull_request_target' &&
-                (pr.draft || pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY ||
-                 pr.head.sha !== context.payload.pull_request.head.sha ||
+                (pr.head.sha !== context.payload.pull_request.head.sha ||
                  pr.title.toLowerCase().includes('[skip audit]'))) return
             core.setOutput('base', pr.base.sha)
             core.setOutput('head', pr.head.sha)
@@ -103,10 +107,10 @@ jobs:
             ':(glob)games/hollow-eye/src/**/*.js' \
             games/hollow-eye/build.mjs \
             games/hollow-eye/manifest.webmanifest \
-            ':(glob)games/*/index.html' \
+            ':(top,literal)index.html' \
+            ':(glob)games/**/*.html' \
             ':(glob).github/workflows/**' \
             .github/scripts/openai-pr-audit.mjs \
-            ':(exclude)games/hollow-eye/index.html' \
             ':(exclude)games/hollow-eye/src/assets.gen.js' \
             ':(exclude)games/hollow-eye/src/worker.gen.js' \
             ':(exclude,glob,icase)**/*.md' \
@@ -127,7 +131,6 @@ jobs:
         env:
           BASE: ${{ needs.resolve.outputs.base }}
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
-          OPENAI_AUDIT_MODEL: ${{ vars.OPENAI_AUDIT_MODEL }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 
   publish:
@@ -145,7 +148,8 @@ jobs:
           script: |
             const issue_number = Number(process.env.PR_NUMBER)
             const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: issue_number})
-            if (pr.head.sha !== process.env.HEAD_SHA) return
+            if (pr.state !== 'open' || pr.draft || pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY ||
+                pr.head.sha !== process.env.HEAD_SHA) return
             const body = JSON.parse(process.env.COMMENT_JSON)
             const issues = github.rest.issues
             const issue = {...context.repo, issue_number}
