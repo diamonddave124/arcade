@@ -1,3 +1,4 @@
+import { reduction } from './gauntlet.js';
 import { STING } from './sting.js';
 import { controls, readControls, encode, fit, arrange, resize } from './controls.js';
 import { BLADE, encounter, encounters, bladeStrings, stringName } from './duel.js';
@@ -208,7 +209,9 @@ export class UI {
         ${sv.looks.length > 1 ? `<span class="lk">${WINGS[sv.look][0]} wings ${sv.looks.map(l => `<button class="sw${sv.look === l ? ' on' : ''}" data-l="${l}" aria-pressed="${sv.look === l}" aria-label="${WINGS[l][0]} wings"><i style="background:${WINGS[l][1]}"></i></button>`).join('')}</span>` :
         `<span>Level ${sv.lvl}${next ? ' · New look at ' + next : ' · Full power'}</span>`}</div>
       <footer><button class="b s" id="bk">Back</button><button class="b s" id="pr">Practice</button>
-        <button class="b s" id="ed">Edit Controls</button>${tutorial(sv)}${tryAspect}<button class="b p" id="fg">Fight</button></footer>
+        <button class="b s" id="ed">Edit Controls</button>${tutorial(sv)}${tryAspect}
+        <button class="b s" id="grace" aria-pressed="${!!sv.grace}" aria-label="Grace · extra flask and damage reduction">GRACE<br>${sv.grace ? '−'+reduction(sv)+'%' : 'OFF'}</button>
+        <button class="b s" id="gauntlet">GAUNTLET</button><button class="b p" id="fg">Fight</button></footer>
     </div></div>`);
     const refresh = () => { on.sfx(); on.save(); on.look(); this.prepare(sv, stage, on); };
     this.tap('[data-boss]', b => {
@@ -221,6 +224,8 @@ export class UI {
     this.tap('[data-t]', b => { if (+b.dataset.t <= sv.tierMax) { sv.tier = +b.dataset.t; refresh(); } });
     this.tap('[data-l]', b => { sv.look = b.dataset.l; refresh(); });
     this.tap('#tutorial', () => this.app.trial());
+    this.tap('#grace', () => { sv.grace = !sv.grace; refresh(); });
+    this.tap('#gauntlet',on.gauntlet);
     this.tap('#tryAspect', () => this.app.trial(selected.id));
     this.tap('#bk', on.back); this.tap('#pr', on.practice); this.tap('#ed', on.edit); this.tap('#fg', on.fight);
   }
@@ -349,7 +354,7 @@ export class UI {
       <div class="pager"><button data-step="-1" aria-label="Previous boss"></button>
         <span>${encounters.map(() => '<i></i>').join('')}</span>
         <button data-step="1" aria-label="Next boss"></button></div>
-      <footer><button class="b p" id="go">Fight</button><button class="b" id="prep">Prepare</button><button class="b s" id="practice">Practice</button>${tutorial(sv)}</footer>
+      <footer><button class="b p" id="go">Fight${sv.grace ? '<br><em>GRACE</em>' : ''}</button><button class="b s" id="gauntlet">GAUNTLET</button><button class="b" id="prep">Prepare</button><button class="b s" id="practice">Practice</button>${tutorial(sv)}</footer>
     </section>`);
     this.tap('#tutorial', () => this.app.trial());
     this.portrait(sv);
@@ -406,7 +411,7 @@ export class UI {
   }
   pauseMenu(sv, on) {
     this.screen(`${ARCADE}<div class="veil"><div class="paused panel">
-      <h2>Paused</h2><p>${encounter(sv.selectedBoss).name} · ${on.drill ? 'Practice' : TIERS[sv.tier].name}</p>
+      <h2>Paused</h2><p>${on.run || (encounter(sv.selectedBoss).name + ' · ' + (on.drill ? 'Practice' : TIERS[sv.tier].name))}</p>
       <div class="row"><button class="b s" id="so">Sound · ${sv.sound ? 'On' : 'Off'}</button>
         <button class="b s" id="rf">Shake &amp; flashes · ${sv.reduced ? 'Low' : 'Full'}</button>
         <button class="b s" id="hw">How to fight</button></div>
@@ -424,7 +429,7 @@ export class UI {
     const trials = blade || d.bossId === STING ? TRIALS.filter(t => t.id !== 'hand') : TRIALS;
     const badge = delta === null ? 'First PB' : delta === 0 ? 'PB tied' :
       delta < 0 ? `New PB · −${-delta}s` : `+${delta}s`;
-    const result = win
+    const result = d.grace && win ? `<em>GRACE CLEAR</em><p>${d.time}s</p>` : win
       ? `<span>Clear time</span> <b>${d.time}s</b>${d.newGrade ? '<em>New best grade</em>' : ''}
          <p>${previous ? `${delta < 0 ? 'Previous PB' : 'Personal best'} ${previous}s` : 'Personal best'} <em>${badge}</em></p>`
       : `<span>Boss HP remaining</span><p>Time survived <b>${d.time}s</b>${d.newGrade ? '<em>New best grade</em>' : ''}</p>`;
@@ -445,12 +450,12 @@ export class UI {
       <div class="cols">
         <div class="summary">
           <div class="rank${d.celebrate && !sv.reduced ? ' record' : ''}">
-            <strong>${win ? d.rank : d.left + '%'}</strong>
+            <strong>${win ? d.grace ? '◇' : d.rank : d.left + '%'}</strong>
             <div>${result}</div>
           </div>
           <div class="metrics">${stats.map(([label, value]) => `<div>${label}<b>${value}</b></div>`).join('')}</div>
           ${d.tip ? `<p class="tip"><b>For next rank</b> ${d.tip}</p>` :
-            `<p class="tip">${win ? 'Highest rank earned' : 'Keep your XP and try again.'}</p>`}
+            `<p class="tip">${win ? d.grace ? 'Unassisted records unchanged' : 'Highest rank earned' : 'Keep your XP and try again.'}</p>`}
         </div>
         <div class="upgrades">
           <div class="ln"><span>Level <b id="lv">${d.l0}</b></span><b id="xp">+0 XP</b></div>
