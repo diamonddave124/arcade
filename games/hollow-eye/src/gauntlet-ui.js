@@ -12,7 +12,7 @@ export function clock(t) {
 }
 export const icons = run => run.owned.map(id => boons[id].icon).join(' ');
 const heading = run => `<small>The Shattered Gauntlet · ${WEAPONS[run.weapon].name} · ${run.aspect}${run.grace ? ' · GRACE' : ''}</small>`;
-export function draft(ui, run, choose, leave) {
+export function draft(ui, run, choose, leave, guardedTap) {
   const cards = run.draft().map(id => {
     const c = altar[id] || boons[id];
     const text = id === 'rift' && !run.synergy(id) ? 'SIGIL boosts combo bonus +50%' : c.text;
@@ -25,7 +25,7 @@ export function draft(ui, run, choose, leave) {
       <span>Round ${run.round} / 3 · ${run.boss.name}</span>
       <span>${run.hp == null ? '100' : Math.ceil(100*run.hp/run.maxHp)}% HP · ${run.flasks} flasks</span>
     </footer></section></div>`);
-  ui.tap('[data-pick]', b => {
+  guardedTap('[data-pick]', b => {
     const panel = b.closest('.gauntlet');
     if (panel.querySelector('.chosen')) return;
     b.classList.add('chosen');

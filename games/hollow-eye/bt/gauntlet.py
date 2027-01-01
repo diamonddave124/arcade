@@ -59,6 +59,7 @@ with sync_playwright() as pw:
 
     def pause_build(w):
         page.tap('#pause')
+        assert page.locator('.runPause').count()==1, 'fresh tap did not pause'
         full_screen()
         assert js("""[...document.querySelectorAll('.owned dt')].length===G.run.owned.length &&
           [...document.querySelectorAll('.owned dt,.owned dd')].every(e=>e.textContent.trim() &&
@@ -89,7 +90,24 @@ with sync_playwright() as pw:
             assert js("G.run.stage==='altar' && !document.querySelector('.chosen')")
         else:
             page.wait_for_function("G.mode==='fight'")
-        page.wait_for_timeout(370)
+        if stage=='opening':
+            # Confirm the stage guard actually intercepted the start of this touch.
+            x,y = js("""() => {
+              const pause=document.querySelector('#pause');
+              window.pauseDown=null;
+              window.addEventListener('pointerdown', e => { window.pauseDown=e }, {capture:true,once:true});
+              const r=pause.getBoundingClientRect();
+              return [r.x+r.width/2,r.y+r.height/2];
+            }""")
+            cdp = page.context.new_cdp_session(page)
+            cdp.send('Input.dispatchTouchEvent',dict(type='touchStart',touchPoints=[dict(x=x,y=y)]))
+            assert js("pauseDown.target.closest('#pause') && pauseDown.defaultPrevented"), 'missed guard'
+            page.wait_for_timeout(370)
+            cdp.send('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]))
+            cdp.detach()
+            assert page.locator('.runPause').count()==0, 'guarded touch paused on release'
+        else:
+            page.wait_for_timeout(370)
 
     def defeat_boss():
         js("""() => {
