@@ -1,4 +1,5 @@
-import { BoonBus, primers, wires, keysFor } from './boons.js';
+import { BoonBus, duos, primers, wires, keysFor } from './boons.js';
+import { vault, tally } from './progression.js';
 import { encounters } from './duel.js';
 import { bestGrade } from './mastery.js';
 
@@ -7,17 +8,22 @@ export function graceLoss(sv) {
   if (sv.grace) sv.graceStacks = Math.min(40,(sv.graceStacks || 0) + 4);
 }
 
-function shuffle(list) {
+function shuffle(list, rng) {
   const a = [...list];
   for (let i = a.length-1; i > 0; i--) {
-    const j = Math.floor(Math.random()*(i+1));
+    const j = Math.floor(rng()*(i+1));
     [a[i],a[j]] = [a[j],a[i]];
   }
   return a;
 }
 
 export class Gauntlet {
-  constructor(sv) {
+  constructor(sv, rng = Math.random) {
+    const [eye, blade, sting] = encounters;
+    this.rng = rng;
+    this.order = rng() < .5 ? [eye,blade,sting] : [blade,eye,sting];
+    this.vault = Object.keys(vault).filter(id => sv.vaultUnlocks?.includes(id));
+    this.offered = new Set();
     this.aspect = sv.selectedAspect;
     this.weapon = sv.weapon;
     this.grace = reduction(sv);
@@ -27,7 +33,7 @@ export class Gauntlet {
     this.owned = [];
     this.stage = 'opening';
   }
-  get boss() { return encounters[this.round-1]; }
+  get boss() { return this.order[this.round-1]; }
   synergy(id) {
     const has = key => this.owned.includes(key);
     switch (id) {
@@ -40,19 +46,25 @@ export class Gauntlet {
     }
   }
   draft() {
-    if (this.stage === 'opening') return shuffle(primers).slice(0,3);
+    const deal = list => shuffle(list,this.rng);
+    if (this.stage === 'opening') return deal(primers).slice(0,3);
     if (this.stage === 'altar') return ['mend','greed','vow'];
+    if (!['second','greed','final'].includes(this.stage)) return [];
     const available = id => !this.owned.includes(id);
-    const linked = shuffle(wires.filter(id => available(id) && this.synergy(id)));
-    if (this.stage === 'final') return [...keysFor(this.aspect),linked[0]];
+    const duo = Object.keys(duos).find(id => available(id) && !this.offered.has(id) &&
+      duos[id].every(group => group.some(key => this.owned.includes(key))));
+    if (duo) this.offered.add(duo);
+    const linked = deal(wires.filter(id => available(id) && this.synergy(id)));
+    if (this.stage === 'final') return [...keysFor(this.aspect),duo || linked[0]];
     // Withhold the last valid amplifier through GREED. Never offer a
     // forwarding trigger without a recipient, or a keystone before R3.
-    const pool = [...primers,...wires].filter(id => available(id) &&
+    const pool = [...primers,...wires,...this.vault].filter(id => available(id) &&
       (!['mirror','double'].includes(id) || this.synergy(id)) && id !== linked[linked.length-1]);
-    const first = linked.length > 1 ? [linked[0]] : [];
-    return shuffle([...first,...shuffle(pool.filter(id => !first.includes(id)))].slice(0,3));
+    const first = duo ? [duo] : linked.length > 1 ? [linked[0]] : [];
+    return deal([...first,...deal(pool.filter(id => !first.includes(id)))].slice(0,3));
   }
   choose(id) {
+    if (id === 'vow' || id === 'greed') this.risk = true;
     if (id === 'greed') { this.stage = 'greed'; return; }
     if (id === 'mend') {
       this.hp = Math.min(this.maxHp,this.hp + .45*this.maxHp);
@@ -70,6 +82,7 @@ export class Gauntlet {
     if (this.owned.includes('vow')) s.incoming *= 1.2;
   }
   endRound(s, win, sv) {
+    tally(s,win,this);
     this.seconds += s.time;
     this.hits += s.s.hits;
     this.stage = 'results';

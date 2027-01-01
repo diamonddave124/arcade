@@ -96,11 +96,11 @@ export function makeSkillFx(scene, guardEye) {
       }
       rod(x,y-.3,z,0,.6,0,.14+.06*Math.sin(time*12),0xffbf36);
     }
-    if (bus.boltUntil > time) {
+    if (bus.boltUntil > time) for (const offset of bus.twinUntil > time ? [-.85,.85] : [0]) {
       for (let i=0; i<8; i++) {
         const x = .38*Math.sin(i*4), dx = .38*Math.sin((i+1)*4)-x;
-        rod(b.x+x,i*1.3,b.z,dx,1.3,0,.21,gold);
-        rod(b.x+x,i*1.3,b.z,dx,1.3,0,.08,0xffffff);
+        rod(b.x+x+offset,i*1.3,b.z,dx,1.3,0,.21,gold);
+        rod(b.x+x+offset,i*1.3,b.z,dx,1.3,0,.08,0xffffff);
       }
     }
   }
@@ -274,6 +274,12 @@ export function makeSkillFx(scene, guardEye) {
       const lance = d.shot === 'lance', volley = d.shot === 'volley';
       const dx = (lance ? d.x1 : b.x)-d.x, dz = (lance ? d.z1 : b.z)-d.z;
       const span = (lance ? 3.8 : 1.6)/Math.max(1,Math.hypot(dx,dz));
+      if (d.shot === 'spear') {
+        const y = d.y*(1-k), x = d.x+dx*k, z = d.z+dz*k;
+        rod(x,y,z,-dx*.3,3,-dz*.3,.23,gold);
+        rod(x,y,z,-dx*.32,3.2,-dz*.32,.09,ivory);
+        continue;
+      }
       if (d.shot === 'fan') {
         const a = Math.atan2(dx,dz);
         for (let i=-4;i<=4;i++) {

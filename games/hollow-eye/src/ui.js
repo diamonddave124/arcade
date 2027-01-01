@@ -1,3 +1,5 @@
+import { goals, vault, palettes, purchase } from './progression.js';
+import { banner, special } from './gauntlet-ui.js';
 import { boons } from './boons.js';
 import { reduction } from './gauntlet.js';
 import { STING } from './sting.js';
@@ -209,11 +211,36 @@ export class UI {
       <div class="kit"><span><strong style="color:${selected.accent}">1 ${selected.skills.rift} · 2 ${selected.skills.crescent} · 5 ${selected.skills.overdrive}</strong><br>${selected.skills.overdrive} + any Surge pair · ${selected.fin.name}</span>
         ${sv.looks.length > 1 ? `<span class="lk">${WINGS[sv.look][0]} wings ${sv.looks.map(l => `<button class="sw${sv.look === l ? ' on' : ''}" data-l="${l}" aria-pressed="${sv.look === l}" aria-label="${WINGS[l][0]} wings"><i style="background:${WINGS[l][1]}"></i></button>`).join('')}</span>` :
         `<span>Level ${sv.lvl}${next ? ' · New look at ' + next : ' · Full power'}</span>`}</div>
+      <div class="bounties"><button data-vault="open">Ember Vault · ${sv.embers}</button>
+        <b>Bounties</b>${sv.bounties.map(id => `<span>${goals[id][0]}</span>`).join('')}</div>
       <footer><button class="b s" id="bk">Back</button><button class="b s" id="pr">Practice</button>
         <button class="b s" id="ed">Edit Controls</button>${tutorial(sv)}${tryAspect}
         <button class="b s" id="grace" aria-pressed="${!!sv.grace}" aria-label="Grace · extra flask and damage reduction">GRACE<br>${sv.grace ? '−'+reduction(sv)+'%' : 'OFF'}</button>
         <button class="b s" id="gauntlet">GAUNTLET</button><button class="b p" id="fg">Fight</button></footer>
     </div></div>`);
+    const drawer = () => {
+      const panel = $('.loadout');
+      const item = (id,name,price,desc,color) => {
+        const owned = !price || sv.vaultUnlocks.includes(id);
+        const label = !owned ? 'Unlock · '+price : !palettes[id] ? 'Unlocked' : sv.palette === id ? 'Equipped' : 'Equip';
+        const disabled = owned ? label !== 'Equip' : price > sv.embers;
+        return `<button data-vault="${id}" ${disabled ? 'disabled' : ''}>
+          <b style="color:${color || '#ffdf9c'}">${name}</b><span>${desc}</span><strong>${label}</strong></button>`;
+      };
+      panel.classList.add('vault');
+      panel.innerHTML = `<header><h2>Ember Vault</h2><b>${sv.embers} Embers</b>
+        <button class="b s" data-vault="close">Back to Prepare</button></header>
+        <h3>Gauntlet Boons</h3><div>${Object.entries(vault).map(([id,cost]) =>
+          item(id,boons[id].name,cost,boons[id].text)).join('')}</div>
+        <h3>Blade &amp; aura</h3><div>${Object.entries(palettes).map(([id,{name,cost,ink,hot}]) =>
+          item(id,name,cost,ink ? `<i style="background:linear-gradient(90deg,#${ink.toString(16)},#${hot.toString(16)})"></i>` : 'Aspect colors')).join('')}</div>`;
+      on.guardedTap('[data-vault]', b => {
+        const id = b.dataset.vault;
+        if (id === 'close') return this.prepare(sv,stage,on);
+        if (purchase(sv,id)) { on.sfx(); on.save(); drawer(); }
+      });
+    };
+    on.guardedTap('[data-vault=open]',drawer);
     const refresh = () => { on.sfx(); on.save(); on.look(); this.prepare(sv, stage, on); };
     this.tap('[data-boss]', b => {
       if (sv.selectedBoss === b.dataset.boss) return;
@@ -415,7 +442,7 @@ export class UI {
       <h2>Paused</h2><p>${on.run || (encounter(sv.selectedBoss).name + ' · ' + (on.drill ? 'Practice' : TIERS[sv.tier].name))}</p>
       ${on.owned ? `<dl class="owned">${on.owned.map(id => {
         const {name,text} = boons[id];
-        return `<dt>${name}</dt><dd>${text}</dd>`;
+        return `<dt>${name}${special(id) ? ` <small>${special(id)}</small>` : ''}</dt><dd>${text}</dd>`;
       }).join('')}</dl>` : ''}
       <div class="row"><button class="b s" id="so">Sound · ${sv.sound ? 'On' : 'Off'}</button>
         <button class="b s" id="rf">Shake &amp; flashes · ${sv.reduced ? 'Low' : 'Full'}</button>
@@ -452,6 +479,7 @@ export class UI {
     ];
     this.screen(`<div class="veil results"><section class="sys ${win ? 'victory' : 'defeat'}">
       <header><h2>${win ? 'Victory' : 'Defeat'}</h2><span>${d.boss} · ${d.aspect} · ${d.tier}</span><b>${d.line}</b></header>
+      ${banner(d.reward,sv)}
       <div class="cols">
         <div class="summary">
           <div class="rank${d.celebrate && !sv.reduced ? ' record' : ''}">

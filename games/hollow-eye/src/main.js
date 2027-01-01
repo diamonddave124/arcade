@@ -6,11 +6,12 @@ import { makeMarrow } from './marrow.js';
 import { makeQuarry } from './quarry.js';
 import { molts, stingMoves } from './sting.js';
 import { showcase } from './showcase.js';
-import { bossOf, encounter, stances, stringName } from './duel.js';
+import { encounter, stances, stringName } from './duel.js';
 import { makeBlade } from './blade.js';
 import { makeCourt } from './court.js';
-import { aspectOf } from './aspects.js';
-import { mastery, bestGrade, migrateRecords, recordsFor, recordClear } from './mastery.js';
+import { loadSave, saveGame } from './save.js';
+import { palettes, payout, tally } from './progression.js';
+import { mastery, recordsFor, recordClear } from './mastery.js';
 import { makeWarden } from './warden.js';
 let warden;
 import { THREE, TEX, COL, U, V, loadTextures, clamp, lerp, damp, ease, outC, inC, outBack, NOISE } from './gfx.js';
@@ -19,34 +20,8 @@ import { makeBoss, makePlayer } from './models.js'; import { makeWorld } from '.
 import { makeBody } from './body.js'; import { makeTrail } from './moves.js'; import { HunterAnim, GiantAnim, POSES } from './anim.js'; import { Audio } from './audio.js'; import { UI, $ } from './ui.js'; import { Bot, SKILL } from './bot.js'; import { makeShow } from './show.js'; import { COMBOS, EFFECT, NAMES, unlockWings, keyOf, nextVariant, pageOf } from './combos.js';
 
 const stage = $('#stage'), canvas = $('#c'); $('#ltxt').textContent = 'Loading';
-// ---------- save (works without storage) ----------
-const KEY = 'hollow-eye-1', FRESH = { grace: false, graceStacks: 0, tutorialDone: false, selectedBoss: BOSS.id, bladeBests: {}, stingBests: {}, selectedAspect: 'warden', aspectBests: {}, lvl: 1, xp: 0, pts: 0, str: 0, vit: 0, foc: 0, best: 0, bestRank: '', bestGrade: '', wins: 0, tries: 0, trials: {}, seen: {}, sound: true, reduced: false, weapon: 'sword', tier: 0, tierMax: 0, look: 'crimson', looks: ['crimson'], lay: {}, bests: {}, book: {}, fresh: 0 };
-let sv = { ...FRESH };
-try {
-  const old = JSON.parse(localStorage.getItem(KEY));
-  if (old && old.lvl) {
-    sv = { ...sv, ...old };
-    for (const field of ['lay', 'book', 'seen', 'bests', 'aspectBests', 'bladeBests', 'stingBests']) {
-      if (!sv[field] || typeof sv[field] !== 'object' || (field === 'lay' && Array.isArray(sv[field]))) sv[field] = {};
-    }
-  }
-} catch (e) {}
-// Pre-tier saves used the Grasp unlock as a migration flag. Wins and records stand on their own.
-if (sv.wins) sv.tierMax = Math.max(1, sv.tierMax);
-if (sv.best && !sv.bests[0]) sv.bests[0] = [sv.best, sv.bestRank];
-// Keep the grade independent of the grade attached to a fastest time.
-sv.bestGrade = Object.values(sv.bests).reduce((grade, record) =>
-  bestGrade(grade, record?.[1]), bestGrade(bestGrade('', sv.bestGrade), sv.bestRank));
-sv.selectedBoss = bossOf(sv.selectedBoss);
-sv.selectedAspect = aspectOf(sv.selectedAspect);
-migrateRecords(sv);
-delete sv.arm;
-delete sv.grasp;
-delete sv.s4;
-// Discovery keys are additive. Older builds still own their page entries.
-unlockWings(sv);
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(sv)); } catch (e) {} };
-
+const sv = loadSave();
+const save = () => saveGame(sv);
 const audio = new Audio(); audio.on = sv.sound; audio.prepare(); const app = { audio }; app.sv = sv; app.save = save; app.isKeys = () => keys; const ui = new UI(app); let drill = null, edit = null, unit = 1; const stageOf = l => l >= 10 ? 3 : l >= 7 ? 2 : l >= 4 ? 1 : 0;
 let renderer; try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); } catch (e) { $('#ltxt').textContent = 'This device or viewer cannot show 3D graphics. Open the file in Safari or Chrome.'; throw e; }
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.BasicShadowMap; renderer.info.autoReset = true;
@@ -167,9 +142,10 @@ function clearTap() {
 }
 function guardedTap(selector, activate) {
   for (const control of document.querySelectorAll(selector)) {
+    const primary = control.dataset.pick || control.dataset.vault;
     control.onpointerdown = e => {
       if (activePointerId !== null || guardNow() < guardUntil || control.disabled) return;
-      if (control.dataset.pick && (!e.isPrimary || e.button !== 0)) return;
+      if (primary && (!e.isPrimary || e.button !== 0)) return;
       activePointerId = e.pointerId;
       activeControl = control;
     };
@@ -182,7 +158,7 @@ function guardedTap(selector, activate) {
       if (control.contains(document.elementFromPoint(e.clientX, e.clientY))) activate(control);
     };
     // Preserve keyboard and assistive activation on draft cards.
-    if (control.dataset.pick) control.onclick = e => {
+    if (primary) control.onclick = e => {
       if (!e.detail && guardNow() >= guardUntil && !control.disabled) {
         clearTap();
         activate(control);
@@ -217,6 +193,7 @@ function offer() {
 }
 function roundEnd(win) {
   run.endRound(sim,win,sv);
+  if (run.stage === 'results') run.payout = payout(sv,run.total,run.grace);
   save();
   audio.ambient(.45);
   if (run.stage !== 'results') return offer();
@@ -492,6 +469,7 @@ function onEvent(n, d = {}) {
   switch (n) {
     case 'boon': {
       const pt = bossPt(1.7);
+      if (d === 'shield') fx.shock(V(p.x,.12,p.z),5,0xff953a,.42);
       if (d === 'ring' || d === 'wave') fx.shock(V(b.x,.08,b.z),6,d === 'wave' ? 0xe02732 : 0xffdc77,.35);
       if (d === 'slash') for (const angle of [-.52,.52]) fx.cut(pt,cam,angle,3.8,0x557aff,.23);
       if (d === 'fire') fx.burst(pt,16,[0xff5212,0xffb638],{speed:5,size:.18,up:2,life:.32});
@@ -885,6 +863,10 @@ function startSim() {
   sim.practice = trial?.practice ?? drill;
   ui.drill(drillName(), 0); ui.drillReturn(drill?.targeted ? backToFight : null); sim.reset();
   run?.enter(sim);
+  if (!trial && sv.palette !== 'standard') {
+    const { ink, hot } = palettes[sv.palette];
+    sim.kit = { ...sim.kit, ink, hot };
+  }
   runHud.innerHTML = run ? `<span></span><br>${icons(run)}` : '';
   ui.setSkills(sim.aspect);
   trail.clear();
@@ -1122,6 +1104,7 @@ function finish(win, line) {
   hudOn(false);
   if (run) return roundEnd(win);
   const grace = !!sim.grace;
+  const reward = !trial && !drill && !sim.practice && payout(sv,tally(sim,win),grace);
   const s = sim.s, time = Math.round(sim.time), phase = sim.b.phase + 1;
   const { rank, tip } = win && !grace ? mastery(s, time, sim.boss) : {};
   const aspect = sim.kit.name, tier = sim.tier.name;
@@ -1156,7 +1139,7 @@ function finish(win, line) {
   const celebrate = win && !grace && (newGrade || !previous || delta < 0);
   if (celebrate) audio.play('record');
   const show = (firstView = false) => ui.results({
-    boss, bossId, aspect, tier, grace, newGrade, celebrate: firstView === true && celebrate, win, line, rank, tip, phase, previous, delta,
+    reward, boss, bossId, aspect, tier, grace, newGrade, celebrate: firstView === true && celebrate, win, line, rank, tip, phase, previous, delta,
     left, time, s, l0, x0, gain, found: fresh, splits, previousSplits, target
   }, sv, {
     book: () => { audio.play('ui'); ui.book(sv, returnToCard); },
@@ -1198,7 +1181,7 @@ function practice(back) {
   audio.play('ui');
   ui.practice(sv, (id, speed, string) => { drill = { id, speed, string }; fight(false); }, back, drill);
 }
-function prepare(back) { const again = () => prepare(back); ui.prepare(sv, stageOf(sv.lvl), { back, save,
+function prepare(back) { const again = () => prepare(back); ui.prepare(sv, stageOf(sv.lvl), { back, save, guardedTap,
     gauntlet: startRun, switchBoss: selectBoss, sfx: () => audio.play('ui'), fight: () => { drill = null; fight(false, true); }, practice: () => practice(again), edit: () => editor(again), look: () => { if (mode === 'title') { P.setWeapon(sv.weapon); P.setPower(stageOf(sv.lvl), sv.look); P.halo.visible = false; } } }); }
 function editor(back) {
   const pm = mode;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
 import { ASPECTS } from '../src/aspects.js';
-import { BoonBus, boons, keysFor, primers, wires } from '../src/boons.js';
+import { BoonBus, duos, boons, keysFor, primers, wires } from '../src/boons.js';
 import { Gauntlet, graceLoss, reduction } from '../src/gauntlet.js';
 import { migrateRecords } from '../src/mastery.js';
 
@@ -21,7 +21,7 @@ function advance(s,n) { while(n--) s.step(1/60,input); }
 function procs(s,...expected) {
   assert.deepEqual(Object.keys(s.boons.ready).sort(), expected.sort());
 }
-assert.equal(Object.keys(boons).length,17);
+assert.equal(Object.keys(boons).length,25);
 for (const b of Object.values(boons)) assert.ok(b.text.split(' ').length<=8);
 for (const aspect of Object.keys(ASPECTS)) {
   const pool = [...primers,...wires,...keysFor(aspect)];
@@ -80,7 +80,7 @@ for (const aspect of Object.keys(ASPECTS)) {
     r.endRound(fight,true,sv);
     const final = r.draft();
     assert.deepEqual(final.slice(0,2),keysFor(aspect));
-    assert.ok(wires.includes(final[2]) && r.synergy(final[2]) && !r.owned.includes(final[2]));
+    assert.ok(!r.owned.includes(final[2]) && (duos[final[2]] || (wires.includes(final[2]) && r.synergy(final[2]))));
     r.choose(final[0]);
     fight.reset();
     r.enter(fight);
@@ -196,4 +196,4 @@ assert.deepEqual(legacy.gauntlet,{completed:1});
 assert.equal(assisted.grade,undefined);
 assert.equal(legacy.bestGrade,'S');
 assert.deepEqual(legacy.lay.heavy,[2,3,4,.8]);
-console.log('PASS: 16 Boons + Glass Vow, 15 pairs, depth, cooldown, drafts, endurance, GRACE and legacy records');
+console.log('PASS: 24 Boons + Glass Vow, 15 pairs, depth, cooldown, drafts, endurance, GRACE and legacy records');
