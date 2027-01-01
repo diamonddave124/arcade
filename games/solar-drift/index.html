@@ -71,6 +71,10 @@ nav button::after { inset: 3px; z-index: -1; background: linear-gradient(#1c2548
 nav svg { width: 2em; height: 1.55em; fill: none; stroke: currentColor; stroke-width: 1.8 }
 nav button:active::after, nav button[aria-pressed=true]::after { background: #314167 }
 #warp { color: var(--pink) }
+#warp.locked { color: var(--gold); filter: drop-shadow(0 0 6px #b86aff); white-space: nowrap }
+#warp.locked::after { background: linear-gradient(#623c85,#211444) }
+#classes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; color: #dfbeff }
+#classes span { padding: 3px 6px; font-size: 11px; border: 1px solid currentColor; background: #151637 }
 #log { color: var(--gold) }
 #mute[aria-pressed=true] .sound, #mute[aria-pressed=false] .silent { display: none }
 #mute[aria-pressed=true], #hold[aria-pressed=true] { color: var(--gold) }
@@ -153,7 +157,7 @@ body.portrait #rotate { display: grid }
       <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M8 3V17M16 3V17" stroke-width="4"/></svg>HOLD
     </button>
     <button id="warp" aria-label="Warp to a new system">
-      <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 17L9 10L2 3M9 17L16 10L9 3M16 17L23 10L16 3"/></svg>WARP
+      <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 17L9 10L2 3M9 17L16 10L9 3M16 17L23 10L16 3"/></svg><span>WARP</span>
     </button>
     <button id="log" aria-controls="journal" aria-haspopup="dialog" aria-label="Ship log" aria-expanded="false">
       <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M4 2H20V18H4ZM8 2V18M11 7H17M11 11H16"/></svg>LOG
@@ -166,6 +170,7 @@ body.portrait #rotate { display: grid }
 <dialog id="journal" role="dialog" aria-modal="true" aria-labelledby="journalTitle">
   <header><h2 id="journalTitle">SHIP LOG</h2><button id="close" aria-label="Close ship log">CLOSE ×</button></header>
   <div id="records" tabindex="0" role="region" aria-label="Flight guide and surveys">
+    <div id="classes"></div>
     <p id="help"></p>
     <ul id="entries"></ul>
   </div>
@@ -186,7 +191,7 @@ const gl = space.getContext('webgl2', {alpha:false, antialias:false, depth:false
 const {sin,cos,round,floor,hypot,abs,sqrt,atan2} = Math;
 const TAU = 2*Math.PI, MAX_PITCH = Math.PI*.4, WARP_TIME = 2.4, VIEW = 3, FLOOR = 1.25;
 const CHARGE = .4, ARRIVAL = .5, LOCK = cos(Math.PI/9), EDGE = 3100;
-const WARP_STEP = 0x6d2b79f5;
+const WARP_STEP = 0x6d2b79f5, SIGNAL_CONE = cos(11*TAU/360);
 const warpPower = () => ease((WARP_TIME-warpTime)/CHARGE)*ease(warpTime/ARRIVAL);
 const clamp = (x,a=0,b=1) => Math.max(a,Math.min(b,x));
 const mix = (a,b,t) => a+(b-a)*t;
@@ -227,7 +232,19 @@ const spectra = [
   {name:'Binary Stars',short:'BINARY',r:60,color:'#ffbd91',temp:'4,800 / 9,600 K',note:'Eclipsing amber and blue pair',
     fire:[1,.43,.12],light:[1.15,.95,1.14],void:[.008,.035,.067],dust:[.04,.83,.78]}
 ];
-const badge = p => p.star ? spectra[p.kind] : biomes[p.type];
+const anomalies = {
+  singularity:{id:1,name:'Singularity',color:'#dbabff',accent:[.65,.31,1],
+    reading:'PHOTON RING  /  1.35 R',note:'Relativistic plasma disk',tones:[36,54.3,72]},
+  fractured:{id:2,name:'Fractured World',color:'#ff855a',accent:[1,.17,.035],
+    reading:'CORE  /  2,840 K',note:'Exposed mantle · active rifts',tones:[31,42,44]},
+  monolith:{id:3,name:'Orbital Monolith',color:'#64ffee',accent:[.1,1,.91],
+    reading:'BEACON  /  432 Hz',note:'Counter-rotating resonators',tones:[216,432,648.6]}
+};
+const anomalyTypes=Object.keys(anomalies);
+const anomalyIcon='M10 1L18 10L10 19L2 10ZM10 5L14 10L10 15L6 10Z';
+const anomalyBadge=new Path2D(anomalyIcon);
+const badge = p => p.anomalyType ? anomalies[p.anomalyType] : p.star ? spectra[p.kind] : biomes[p.type];
+const markerColor = p => p.star || p.anomalyType ? badge(p).color : p.found ? gold : cyan;
 const icons = biomes.map(b=>new Path2D(b.icon));
 const stellarBadge = new Path2D(starIcon);
 const roots = ['VEL','OR','ZEN','LUM','SOL','NYX','KA','RIG','TAL','ION','ARC','LYR','VEG','HEL','NEB','SIR','DEL','AUR','CAL','EX'];
@@ -235,6 +252,7 @@ const endings = ['A','IS','OS','ON','IA','US','A','EN','AR','EA'];
 let scale=.72, sampleTime=0, frames=0;
 let W,H,cx,cy,focal,dpr,layout,system,ship,orbit,target,nearest;
 let launched=false, lost=false, portrait=false, warpTime=0, clock=0, lastTime, hint=0;
+let signalLock=false, destination=null;
 let stick=null, pulseId=null, jump=null, approach=false, brake=false, flash=0;
 const keys = new Set(), dust = [];
 const spring = {x:0,y:0,r:0,z:0};
@@ -255,6 +273,10 @@ function readSave() {
   for (const e of Array.isArray(data.entries) ? data.entries : []) {
     if (entries.length===60) break;
     if (!valid(e?.name) || !valid(e.system)) continue;
+    if (e.kind==='anomaly' && anomalyTypes.includes(e.anomalyType) && valid(e.summary)) {
+      entries.push({name:e.name,system:e.system,kind:'anomaly',anomalyType:e.anomalyType,summary:e.summary});
+      continue;
+    }
     const kind=natural(e.kind,spectra.length);
     if (e.star===true && kind<spectra.length && valid(e.temp) && valid(e.note)) {
       entries.push({name:e.name,system:e.system,star:true,kind,
@@ -271,18 +293,23 @@ function readSave() {
     }
     entries.push(entry);
   }
-  return {version:5, legacyMap:data.version===4 || data.legacyMap===true, discovered:Math.max(entries.length,natural(data.discovered)),
+  const known=Array.isArray(data.anomalies) ? data.anomalies : [];
+  return {version:6, anomalies:anomalyTypes.filter(a=>known.includes(a) || entries.some(e=>e.anomalyType===a)),
+    anomalyType:anomalyTypes.includes(data.anomalyType) ? data.anomalyType : null,
+    signalMisses:Math.min(2,natural(data.signalMisses)),
+    legacyMap:data.version===4 || data.legacyMap===true, discovered:Math.max(entries.length,natural(data.discovered)),
     systems:natural(data.systems ?? data.systemsVisited), seed:natural(data.seed,FIRST)>>>0,
     // Version 3 used a different map with up to seven worlds. Keep its surveys
     // archived, never mark an unrelated new planet as already surveyed.
-    scanned:data.version===3 ? 0 : natural(data.scanned)&(data.version===5 ? 127 : 63),
+    scanned:data.version===3 ? 0 : natural(data.scanned)&(data.version===6 ? 255 : data.version===5 ? 127 : 63),
     muted:muted===true, invertY:data.invertY===true, swapHands:data.swapHands===true, entries};
 }
 const progress = readSave();
 function save() {
   try { localStorage.setItem(STORAGE,JSON.stringify(progress)); } catch { /* Session-only flight. */ }
 }
-let audio,master,engine,drive,level,wind;
+let audio,master,engine,drive,level,wind,drone,rumble;
+const voices=[];
 function unlock() {
   try {
     if (!audio) {
@@ -304,6 +331,20 @@ function unlock() {
       wind=audio.createGain();
       wind.gain.value=0;
       noise.connect(filter).connect(wind).connect(master);
+      drone=audio.createGain();
+      drone.gain.value=0;
+      drone.connect(master);
+      for (let i=0;i<3;i++) {
+        const voice=audio.createOscillator();
+        voice.connect(drone);
+        voice.start();
+        voices.push(voice);
+      }
+      const low=audio.createBiquadFilter();
+      low.frequency.value=85;
+      rumble=audio.createGain();
+      rumble.gain.value=0;
+      filter.connect(low).connect(rumble).connect(master);
       noise.loop=true;
       noise.start();
       for (const o of [engine,drive]) { o.connect(level); o.start(); }
@@ -311,13 +352,13 @@ function unlock() {
     if (audio.state!=='running' && !document.hidden) audio.resume().catch(()=>{});
   } catch { /* Audio is optional. */ }
 }
-function sweep(start,end,duration) {
+function sweep(start,end,duration,volume=.18) {
   if (!master || progress.muted) return;
   const osc=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime;
   osc.frequency.setValueAtTime(start,t);
   osc.frequency.exponentialRampToValueAtTime(end,t+duration);
   gain.gain.setValueAtTime(0,t);
-  gain.gain.linearRampToValueAtTime(.18,t+.04);
+  gain.gain.linearRampToValueAtTime(volume,t+.04);
   gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
   osc.connect(gain).connect(master);
   osc.start(t);
@@ -326,6 +367,12 @@ function sweep(start,end,duration) {
 function updateSound() {
   if (!level) return;
   const t=audio.currentTime, warp=warpPower();
+  const type=!paused() && orbit?.anomalyType;
+  const quake=type==='fractured' ? ship.air : 0;
+  if (type) voices.forEach((v,i)=>v.frequency.setTargetAtTime(anomalies[type].tones[i],t,.05));
+  const volume=type==='monolith' ? .038+.012*sin(clock*2.7) : type==='singularity' ? .15 : .12*quake;
+  drone.gain.setTargetAtTime(volume,t,.18);
+  rumble.gain.setTargetAtTime(1.8*quake,t,.14);
   wind.gain.setTargetAtTime(paused() || (ship.hold && !warpTime) ? 0 : ship.skim*.42+ship.power*.72+warp,t,.08);
   const hz=warpTime ? 58+warp*250 : jump ? 42+ship.power*24 : 58-23*ship.air+ship.power*(70-42*ship.air)+sin(clock*2);
   engine.frequency.setTargetAtTime(hz,t,.08);
@@ -335,7 +382,20 @@ function updateSound() {
 
 // === [SECTION 3: GAME LOOP & PHYSICS] ===
 const starLimit=star=>star.r*FLOOR;
-function generateSystem(seed,scanned=0,legacyMap=false) {
+// A separate stream keeps all archived maps stable.
+function distantSignal(seed,bodies,misses) {
+  const rand=randomSource(Math.imul(seed,0x85ebca6b)^0x96fb1531);
+  if (rand()>=.45 && misses<2) return null;
+  const start=rand()*TAU;
+  for (let i=0;;i++) {
+    const yaw=start+i*2.4, pitch=(rand()-.5)*TAU/4;
+    const dir=[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)];
+    // Allow for both binary components and avoid the initial Pulse cones.
+    if (bodies.some(b=>dot(unit(b.pos),dir)>cos(b.star ? .72 : .44))) continue;
+    return {dir,anomalyType:choose(rand,anomalyTypes),seed:floor(rand()*4294967296),ly:(11.4+rand()*17.5).toFixed(1)};
+  }
+}
+function generateSystem(seed,scanned=0,legacyMap=false,anomalyType=null,misses=0) {
   const rand=randomSource(seed), first=seed===FIRST;
   const name=()=>choose(rand,roots)+choose(rand,endings);
   // Undo the seed step modulo 2^32 so consecutive warps visit all five spectra.
@@ -346,12 +406,20 @@ function generateSystem(seed,scanned=0,legacyMap=false) {
   const star={star:true,i:6,kind,r:spec.r,
     pos:[(red ? -490 : -395)-rand()*25,88+rand()*22,(red ? 530 : 475)+rand()*24],
     tint:rand(),temp:spec.temp,note:spec.note,found:!!(scanned&64),scan:scanned&64 ? 1 : 0};
+  const anomaly=anomalyType ? {i:7,anomalyType,name:'AX-'+(100+floor(rand()*900)),
+    pos:[0,0,355],r:58,tilt:(rand()-.5)*.58,phase:rand()*TAU,found:!!(scanned&128),scan:scanned&128 ? 1 : 0} : null;
+  const bodies=[star];
+  const overlaps=(pos,r)=>bodies.some(b=>length3(add(pos,b.pos,-1))<=(r+b.r)*(VIEW+.08));
+  if (anomaly) {
+    while (overlaps(anomaly.pos,anomaly.r)) anomaly.pos[2]+=50;
+    bodies.push(anomaly);
+  }
   const planets=[], types=biomes.map((_,i)=>i);
   const count=first ? 6 : legacyMap ? 5+floor(rand()*2) : 4+floor(rand()*3);
   // Each sector gets one world. Alternate high and low latitudes, with a
   // centered foreground world and one deliberately distant destination.
   const far=1+sequence%(count-1), sign=sequence%2 ? -1 : 1;
-  for (let i=0;i<count;i++) {
+  for (let i=anomaly ? 1 : 0;i<count;i++) {
     const preferred=first ? [2,1,3][i] : undefined;
     const type=types.splice(preferred===undefined ? floor(rand()*types.length) : types.indexOf(preferred),1)[0];
     const biome=biomes[type];
@@ -368,30 +436,34 @@ function generateSystem(seed,scanned=0,legacyMap=false) {
     const r=i===0 ? 56+variation : [22,39,30,58,34,26][type]+variation;
     // Recheck every shell after moving outward, including the binary envelope.
     let pos=direction.map(v=>v*distance);
-    while ([star,...planets].some(b=>length3(add(pos,b.pos,-1))<=(r+b.r)*(VIEW+.08))) {
+    while (overlaps(pos,r)) {
       distance+=50;
       pos=direction.map(v=>v*distance);
     }
     const found=!!(scanned & (1<<i));
-    planets.push({i,pos,r,type,name:label,found,scan:found ? 1 : 0,
+    const planet={i,pos,r,type,name:label,found,scan:found ? 1 : 0,
       phase:rand()*TAU, tilt:first && i===2 ? -.39 : (rand()-.5)*.92,
       moon:first && i===1 || rand()<.48, clouds:type===1 || type===4 || type===5,
-      temp:biome.temp+floor(rand()*31)-15,air:biome.air,signal:choose(rand,biome.signal)});
+      temp:biome.temp+floor(rand()*31)-15,air:biome.air,signal:choose(rand,biome.signal)};
+    planets.push(planet);
+    bodies.push(planet);
   }
   const sector=first ? 'VEGA-07' : name()+'-'+(1+floor(rand()*99));
   star.name=sector.split('-')[0]+' α';
-  return {seed,star,planets,bodies:[...planets,star],name:sector};
+  const anomalySignal=anomaly ? null : distantSignal(seed,bodies,misses);
+  return {seed,star,planets,bodies,anomaly,anomalySignal,name:sector};
 }
 function face(delta) {
   ship.yaw=atan2(delta[0],delta[2]);
   ship.pitch=clamp(atan2(delta[1],hypot(delta[0],delta[2])),-MAX_PITCH,MAX_PITCH);
 }
 function enterSystem(idle=false) {
-  system=generateSystem(progress.seed,progress.scanned,progress.legacyMap);
+  setSignalLock(false);
+  system=generateSystem(progress.seed,progress.scanned,progress.legacyMap,progress.anomalyType,progress.signalMisses);
   ship={idle,departing:false,pos:[0,0,0],motion:[0,0,1],yaw:0,pitch:0,roll:0,turn:0,lift:0,power:0,speed:0,air:0,skim:0,hold:false};
   jump=orbit=target=nearest=null;
   brake=approach=false;
-  face(system.planets[0].pos);
+  face((system.anomaly || system.planets[0]).pos);
   ship.deep=false;
   $('sector').textContent=system.name;
   $('hold').setAttribute('aria-pressed','false');
@@ -404,6 +476,18 @@ function camera() {
   const right=[cos(y),0,-sin(y)], up=[-sin(y)*sin(p),cos(p),-cos(y)*sin(p)];
   ship.right=add(right.map(x=>x*cos(b)),up,-sin(b));
   ship.up=add(up.map(x=>x*cos(b)),right,sin(b));
+}
+function setSignalLock(locked) {
+  if (signalLock===locked) return;
+  signalLock=locked;
+  const button=$('warp');
+  button.classList.toggle('locked',locked);
+  button.querySelector('span').textContent=locked ? 'WARP ✦' : 'WARP';
+  button.setAttribute('aria-label',locked ? 'Warp to anomaly signal' : 'Warp to a new system');
+  if (locked) {
+    sweep(440,440,.47,.07);
+    sweep(660,660,.62,.05);
+  }
 }
 function locate() {
   let range=Infinity, aim=LOCK;
@@ -427,6 +511,10 @@ function locate() {
       nearest=p;
     }
   }
+  // Warp uses its own lock. Pulse retains the best local target.
+  const dir=system.anomalySignal?.dir;
+  const alignment=dir ? dot(dir,ship.forward) : -1;
+  setSignalLock(!warpTime && alignment>=SIGNAL_CONE && alignment>aim);
 }
 // A world behind a nearer globe cannot be locked through its surface.
 function obstructed(p) {
@@ -442,16 +530,25 @@ function survey(p) {
   progress.scanned|=1<<p.i;
   progress.discovered++;
   const {name,type,temp,air,signal}=p, biome=badge(p).name;
-  progress.entries.unshift(p.star
-    ? {name,star:true,kind:p.kind,spectralClass:biome,temp,note:p.note,system:system.name}
-    : {name,type,temp,air,signal,biome,system:system.name});
+  const entry={name,system:system.name};
+  if (p.anomalyType) {
+    if (!progress.anomalies.includes(p.anomalyType)) progress.anomalies.push(p.anomalyType);
+    Object.assign(entry,{kind:'anomaly',anomalyType:p.anomalyType,summary:badge(p).reading+' · '+badge(p).note});
+  } else if (p.star) {
+    Object.assign(entry,{star:true,kind:p.kind,spectralClass:biome,temp,note:p.note});
+  } else Object.assign(entry,{type,temp,air,signal,biome});
+  progress.entries.unshift(entry);
   progress.entries.length=Math.min(60,progress.entries.length);
   save();
-  $('status').textContent='Surveyed '+name+', '+biome+'.';
+  $('status').textContent=p.anomalyType ? 'Anomaly discovered. '+biome+'. '+progress.anomalies.length+' of 3 classes surveyed.'
+    : 'Surveyed '+name+', '+biome+'.';
   sweep(480,1120,.48);
 }
 function warp() {
   if (!launched || paused() || warpTime) return;
+  const seed=(progress.seed+WARP_STEP)>>>0, rand=randomSource(Math.imul(seed,0x85ebca6b)^0xc16ad239);
+  destination=signalLock ? system.anomalySignal : {seed,anomalyType:rand()<.10 ? choose(rand,anomalyTypes) : null};
+  setSignalLock(false);
   releaseAll();
   jump=orbit=target=nearest=null;
   brake=approach=false;
@@ -514,7 +611,12 @@ function glide(p,dt) {
   const [x,y,z]=p.delta;
   const radial=[x*cos(angle)+z*sin(angle),y,z*cos(angle)-x*sin(angle)];
   const ratio=approach ? Math.max(FLOOR,p.ratio-dt*Math.min(.52,.08+1.6*(p.ratio-FLOOR))) : p.ratio;
+  // Keep each arc within its disjoint viewing shell, even near a binary.
   const next=clearStar(add(p.pos,unit(radial),-p.r*ratio));
+  if (system.bodies.some(b=>b!==p && length3(add(next,b.pos,-1))<=b.r*VIEW)) {
+    ship.speed=0;
+    return;
+  }
   const travel=add(next,ship.pos,-1);
   ship.speed=dt ? length3(travel)/dt : 0;
   ship.motion=unit(travel);
@@ -562,7 +664,8 @@ window.addEventListener('keyup',e=>{
   keys.delete(e.code);
   if (e.code==='Space') releasePulse();
 });
-window.addEventListener('touchcancel',releasePointers);
+// Individual cancellations are handled by pointer ID above.
+window.addEventListener('touchcancel',e=>{ if (!e.touches.length) releasePointers(); });
 window.addEventListener('blur',releaseAll);
 function fly(dt) {
   steer(dt);
@@ -623,7 +726,10 @@ function update(dt) {
     warpTime=warpTime<=dt+1e-8 ? 0 : warpTime-dt;
     if (!warpTime) {
       sweep(144,29,.84);
-      progress.seed=(progress.seed+WARP_STEP)>>>0;
+      progress.signalMisses=system.anomaly || system.anomalySignal || destination.anomalyType ? 0 : progress.signalMisses+1;
+      progress.seed=destination.seed;
+      progress.anomalyType=destination.anomalyType;
+      destination=null;
       progress.legacyMap=false;
       progress.scanned=0;
       progress.systems++;
@@ -685,7 +791,9 @@ uniform int kind;
 uniform vec4 companion;
 uniform vec3 eye;
 uniform vec4 sun,body[6],detail[6],moon[6];
-uniform int count;
+uniform int count,uAnomalyType;
+uniform vec4 anomaly,anomalyAxis,signalDir;
+uniform vec3 accent;
 const vec3 cold=vec3(.19,.73,1.);
 float noise3(vec3 p) { return textureLod(field,p/64.,0.).r; }
 float fbm(vec3 p) {
@@ -898,6 +1006,176 @@ vec3 corona(vec3 d,vec2 uv,vec4 s,vec3 hue,float closest,bool pulsar) {
   }
   return col;
 }
+// Angular signatures live at infinity, independent of ship translation.
+vec3 glint(vec3 d) {
+  if(signalDir.w==0. || dot(d,signalDir.xyz)<.995) return vec3(0.);
+  vec3 x=normalize(cross(vec3(0,1,0),signalDir.xyz));
+  vec2 p=vec2(dot(d,x),dot(d,cross(signalDir.xyz,x)))*62.;
+  float r=length(p), beat=.8+.2*sin(time*3.);
+  vec3 gold=vec3(1.,.71,.26);
+  if(signalDir.w==1.) return beat*(vec3(.53,.18,1.)*exp(-r)+gold*exp(-abs(r-.68)*5.)*2.);
+  if(signalDir.w==2.) {
+    p.x+=.36*p.y+.24*sin(p.y*4.+time);
+    return vec3(1.,.09,.04)*exp(-abs(p.x)*4.-r*.77)*(2.+sin(time*5.+p.y*6.));
+  }
+  return beat*(vec3(.23,1.,1.)*exp(-abs(p.x)*6.)+gold*exp(-abs(p.y)*6.))*exp(-r*.72)*2.;
+}
+// Bend the single background sample around the shadow, fading to the sky.
+vec3 skyRay(vec3 d) {
+  if(uAnomalyType!=1) return d;
+  vec3 center=anomaly.xyz/anomaly.w;
+  float z=dot(d,center);
+  vec3 perp=center-d*z;
+  float r=length(perp);
+  if(z<=0. || r<.82 || r>3.6) return d;
+  float bend=1.22*(1.-smoothstep(1.1,3.6,r))/max(z,.6);
+  return normalize(d+perp*bend/(r*r));
+}
+vec3 singularity(vec3 d,vec3 c,float z,float r,vec3 bg) {
+  const float horizonR=.82, photon=1.35*horizonR;
+  vec3 n=anomalyAxis.xyz;
+  vec3 side=cross(n,normalize(c));
+  float limb=dot(d,side)*length(c);
+  float doppler=smoothstep(-1.,1.,limb);
+  vec3 plasma=mix(vec3(1.,.28,.045),vec3(.42,.78,1.),doppler);
+  float aa=clamp(z/(lens*u_res.y),.005,.065);
+  vec3 col=bg*smoothstep(horizonR-aa,horizonR+aa,r);
+  // Secondary images of the far disk above and below the shadow.
+  vec3 offset=d*z-c;
+  float arc=photon+.21*abs(dot(offset,n))-.15*dot(offset,n);
+  float v=abs(r-arc);
+  float streaks=.6+.4*sin(105.*v+anomalyAxis.w+3.*limb-time*.6);
+  col+=plasma*exp(-v*13.)*streaks*(.5+doppler)*length(side);
+  float edge=abs(r-photon);
+  col+=vec3(1.,.62,.21)*.61*exp(-edge*11.)+vec3(1.,.89,.64)*2.3*exp(-edge/max(.012,aa*.67));
+  // Direct disk image. Only the near half can transit the shadow.
+  float nd=dot(d,n);
+  if(abs(nd)>.0001) {
+    float t=dot(c,n)/nd;
+    vec3 p=t*d-c;
+    float u=length(p);
+    if(t>0. && u>1.3 && u<2.42 && (t<z || r>photon)) {
+      float a=atan(p.z,p.x)+time*.38+anomalyAxis.w;
+      float gas=noise3(vec3(u*43.,cos(a)*2.,sin(a)*2.));
+      float bands=.38+.65*gas+.16*sin(99.*u+gas*4.);
+      float alpha=smoothstep(1.3,1.43,u)*(1.-smoothstep(1.5,2.42,u));
+      vec3 heat=plasma+vec3(.9,.71,.47)*exp(-abs(u-1.46)*8.);
+      col=mix(col,heat*bands*(.88+1.6*doppler),alpha*.92);
+    }
+  }
+  return col;
+}
+vec3 basalt(vec3 n,vec3 d,vec3 l) {
+  vec3 p=n;
+  p.xz=turn(anomalyAxis.w+time*.018)*p.xz;
+  float grit=fbm(p*21.);
+  p=p*2.32+.26*grit+.07*noise3(p*62.);
+  // Two closest jittered lattice vertices give the molten fault network.
+  vec2 best=vec2(10.);
+  for(int i=0;i<8;i++) {
+    vec3 k=floor(p)+vec3(i&1,(i>>1)&1,i>>2);
+    vec3 q=k+.42*(hash(k)-.5)-p;
+    float h=dot(q,q);
+    best=vec2(min(best.x,h),min(best.y,max(best.x,h)));
+  }
+  float gap=best.y-best.x;
+  float heat=exp(-gap*(18.+15.*grit));
+  float day=max(dot(l,n),0.);
+  vec3 rock=vec3(.14,.13,.18)*(.16+day*lightHue*2.)*(.24+1.6*grit*grit);
+  rock*=smoothstep(.025,.11,gap);
+  float rim=pow(max(0.,1.+dot(n,d)),4.);
+  return rock+accent*(heat*1.8+.26*exp(-gap*7.)+.45*rim)+vec3(1.,.75,.2)*heat*heat;
+}
+// Intersect the orbital plane and cut individual jagged shards out of polar cells.
+vec3 debris(vec3 d,vec3 c,float limit,vec3 col) {
+  vec3 n=anomalyAxis.xyz;
+  float nd=dot(n,d);
+  if(abs(nd)<.0001) return col;
+  float t=dot(n,c)/nd;
+  if(t<=0. || t>=limit) return col;
+  vec3 p=d*t-c;
+  float r=length(p);
+  if(r<1.24 || r>2.04) return col;
+  float angle=atan(p.z,p.x)/6.283185+time*.013+anomalyAxis.w;
+  vec2 grid=vec2(fract(angle)*64.,(r-1.24)*8.);
+  vec3 h=hash(vec3(floor(grid),4.));
+  vec2 q=turn(h.x*6.)*(fract(grid)-.5+.19*(h.zy-.5));
+  float shape=max(abs(q.x)*(1.+h.z)+.73*q.y,max(-q.y-.38*q.x,q.y-.22*q.x));
+  float edge=.07+.31*h.y-shape;
+  if(edge<0. || h.z<.24) return col;
+  return vec3(.023,.018,.041)+accent*(.07*h.z+step(edge,.055)*.66);
+}
+// Exact slab intersections for the three tiers, in local obelisk space.
+void tier(vec3 d,vec3 c,vec3 size,inout float limit,inout vec3 col,vec3 light) {
+  vec3 inv=1./mix(d,vec3(.00001),lessThan(abs(d),vec3(.00001)));
+  vec3 near=c*inv-size*abs(inv), far=c*inv+size*abs(inv);
+  float t=max(max(near.x,near.y),near.z);
+  if(t<=0. || t>=limit || t>min(min(far.x,far.y),far.z)) return;
+  limit=t;
+  vec3 p=d*t-c;
+  vec3 gap=size-abs(p);
+  vec3 n=normalize(sign(p)*(1.-smoothstep(vec3(0.),vec3(.024),gap)));
+  float bevel=smoothstep(1.,1.31,dot(abs(n),vec3(1.)));
+  float spec=pow(max(0.,dot(reflect(d,n),light)),18.);
+  col=vec3(.022,.031,.065)*(.58+max(0.,dot(n,light))*lightHue*2.);
+  col+=lightHue*(.54*bevel+spec*.88);
+  vec2 face=vec2(abs(n.x)>.7 ? p.z : p.x,p.y);
+  vec2 cell=face*vec2(15.,10.);
+  vec3 h=hash(vec3(floor(cell),3.));
+  vec2 q=abs(fract(cell)-.5);
+  // Vary the carved strokes per panel, including the unlit faces.
+  vec2 stroke=fract(cell)-.5;
+  if(h.z<.5) stroke.x=-stroke.x;
+  float glyph=abs(max(q.x*1.16,q.y)-.31);
+  if(h.x<.33) glyph=abs(q.x+q.y*.75-.28);
+  else if(h.x<.66) glyph=min(abs(stroke.x+.24),abs(stroke.y-.29));
+  if(h.y<.5) glyph=min(glyph,abs(stroke.x-.52*stroke.y));
+  float trace=min(abs(abs(face.x)-.155),abs(face.x)*.6);
+  vec3 ink=mix(accent,vec3(1.,.67,.16),step(.72,h.y));
+  col+=ink*(.26*exp(-trace*145.)+.63*step(.55,h.x)*exp(-abs(glyph)*16.));
+}
+vec3 monolith(vec3 d,vec3 c,float limit,vec3 col) {
+  mat3 rot=mat3(1.);
+  float a=.42+.2*sin(anomalyAxis.w);
+  rot[0].xz=turn(a)*rot[0].xz;
+  rot[2].xz=turn(a)*rot[2].xz;
+  d=rot*d;
+  c=rot*c;
+  vec3 light=rot*normalize(sun.xyz-anomaly.xyz);
+  tier(d,c,vec3(.206,.96,.19),limit,col,light);
+  tier(d,c+vec3(0,-.09,0),vec3(.28,.76,.25),limit,col,light);
+  tier(d,c+vec3(0,-.28,0),vec3(.36,.43,.32),limit,col,light);
+  float beat=.65+.35*cos(time*2.7);
+  for(int i=0;i<2;i++) {
+    float side=i==0 ? -1. : 1.;
+    float phase=time*.23*side+anomalyAxis.w;
+    vec3 axis=rot*normalize(vec3(.35*sin(phase)+side*.21,1.,.16*cos(phase)+side*.43));
+    float nd=dot(d,axis);
+    if(abs(nd)<.0001) continue;
+    float t=dot(c,axis)/nd;
+    if(t<=0. || t>=limit) continue;
+    vec3 p=d*t-c;
+    float gap=abs(length(p)-(.94+.14*side));
+    float dash=.76+.24*sin(atan(p.z,p.x)*12.+phase*18.);
+    vec3 hue=i==0 ? accent : vec3(1.,.66,.19);
+    col+=hue*dash*(1.65*exp(-gap*64.)+.23*exp(-gap*14.));
+  }
+  vec3 tip=c+vec3(0,.96,0);
+  col+=accent*beat*2.4*exp(-length(cross(d,tip))*13.);
+  return col;
+}
+vec3 anomalyPass(vec3 d,float closest,vec3 col) {
+  vec3 c=anomaly.xyz/anomaly.w;
+  float z=dot(c,d), r=length(d*z-c), limit=closest/anomaly.w;
+  if(z<=0. || z>limit+2.5 || r>3.6) return col;
+  if(uAnomalyType==1) return singularity(d,c,z,r,col);
+  if(uAnomalyType==3) return r<1.3 ? monolith(d,c,limit,col) : col;
+  if(r<1.) {
+    limit=z-sqrt(1.-r*r);
+    col=basalt(normalize(d*limit-c),d,normalize(sun.xyz-anomaly.xyz));
+  } else col+=accent*.42*exp((1.-r)*37.);
+  return debris(d,c,limit,col);
+}
 float ringVisibility(vec3 offset,vec3 lightDir,float radius) {
   if(dot(offset,lightDir)>=0.) return 1.;
   return smoothstep(.982,1.012,length(cross(offset,lightDir))/radius);
@@ -958,7 +1236,7 @@ vec3 scene(vec2 uv) {
     vec3 n=normalize(d*closest-disk.xyz);
     col=plasma(n,secondary ? cold : fire);
   } else {
-    col=galaxy(d);
+    col=galaxy(skyRay(d))+glint(d);
   }
   col+=glow;
   if(ring>=0 && ringT>0. && ringT<closest) {
@@ -981,6 +1259,7 @@ vec3 scene(vec2 uv) {
   }
   col+=corona(d,uv,sun,fire,closest,kind==3);
   if(binary) col+=corona(d,uv,companion,cold,closest,false);
+  if(uAnomalyType!=0) col=anomalyPass(d,closest,col);
   float stretch=pulse;
   if(stretch>0.) {
     float r=length(uv);
@@ -1024,6 +1303,7 @@ function initGL() {
   gl.useProgram(program);
   uniforms={};
   for (const name of ['camera','u_res','pixelAspect','horizon','pulse','braking','lens','time','eye','seed',
+      'uAnomalyType','anomaly','anomalyAxis','accent','signalDir',
       'warp','sun','count','body','detail','moon','companion','kind','fire','voidColor','nebula','lightHue']) {
     uniforms[name]=gl.getUniformLocation(program,name);
   }
@@ -1054,7 +1334,9 @@ function moonOffset(p) {
 // Blend out on descent so the surface can fill the view during a skim.
 function framing() {
   const base=H*.86, p=jump?.body || target;
-  if (!p || p.star || p.ratio>5 || p.ratio<2) return base;
+  if (!p || p.star || p.ratio>5) return base;
+  const blackHole=p.anomalyType==='singularity';
+  if (!blackHole && p.ratio<2) return base;
   const axis=unit(p.delta), center=axis.map(v=>v*VIEW);
   const up=unit(add(ship.up,axis,-dot(ship.up,axis)));
   let extent=2/(sqrt(VIEW*VIEW-1)+VIEW); // Projected radius divided by focal length.
@@ -1064,17 +1346,21 @@ function framing() {
     extent=Math.max(extent,2*(abs(dot(v,up))+r)/depth);
   }
   if (p.moon) include(moonOffset(p),MOON_RADIUS);
-  if (p.type===3) {
+  if (p.type===3 || blackHole || p.anomalyType==='fractured') {
+    const outer=blackHole ? 2.42 : 2.07;
     const s=sin(p.tilt), c=cos(p.tilt);
     const axisX=[c,-s,0], axisZ=unit([.26*s,.26*c,1]);
     for (let i=0;i<32;i++) {
       const a=TAU*i/32;
-      include(add(axisX.map(v=>v*2.07*cos(a)),axisZ,2.07*sin(a)));
+      include(add(axisX.map(v=>v*outer*cos(a)),axisZ,outer*sin(a)));
     }
   }
   const fit=(cy-layout.top-.123*H)/extent;
-  const weight=ease((5-p.ratio)/2)*ease(p.ratio-2)*ease((p.alignment-LOCK)/(1-LOCK));
-  return mix(base,Math.min(base,fit),weight);
+  const weight=ease((5-p.ratio)/2)*ease((p.alignment-LOCK)/(1-LOCK));
+  // Keep the photon ring visible around the shadow even during the skim.
+  const descent=ease((VIEW-p.ratio)/(VIEW-FLOOR));
+  if (blackHole) return mix(base,mix(Math.min(base,fit),H*.28,descent),weight);
+  return mix(base,Math.min(base,fit),weight*ease(p.ratio-2));
 }
 function drawSpace() {
   const u=uniforms, star=system.star;
@@ -1105,9 +1391,18 @@ function drawSpace() {
     gl.uniform4f(u.companion,...add(star.delta,axis,-.61*star.r),.31*star.r);
   } else gl.uniform4f(u.sun,...star.delta,star.kind===3 ? star.r*.62 : star.r);
   gl.uniformMatrix3fv(u.camera,false,[...ship.right,...ship.up,...ship.forward]);
+  const {anomaly:a,anomalySignal:s}=system;
+  gl.uniform1i(u.uAnomalyType,a ? badge(a).id : 0);
+  if (a) {
+    gl.uniform4f(u.anomaly,...a.delta,a.r);
+    gl.uniform4f(u.anomalyAxis,...unit([sin(a.tilt),cos(a.tilt),-.26]),a.phase);
+    gl.uniform3fv(u.accent,badge(a).accent);
+  }
+  if (s) gl.uniform4f(u.signalDir,...s.dir,badge(s).id);
+  else gl.uniform4f(u.signalDir,0,0,0,0);
   gl.uniform1i(u.count,system.planets.length);
-  for (const p of system.planets) {
-    const i=p.i*4, r=p.r;
+  for (const [index,p] of system.planets.entries()) {
+    const i=index*4, r=p.r;
     bodies.set([...p.delta,r],i);
     details.set([p.type,p.phase,p.tilt,Number(p.clouds)],i);
     moons.set([...add(p.delta,moonOffset(p),r),p.moon ? r*MOON_RADIUS : 0],i);
@@ -1221,7 +1516,7 @@ function motes(dt) {
     if (opacity<=0) continue;
     ctx.globalAlpha=opacity;
     if (spark) {
-      const size=clamp(11/z,.65,3.4), color=biomes[type].color;
+      const size=clamp(11/z,.65,3.4), color=badge(orbit).color;
       if (haze) {
         ctx.globalAlpha=opacity*.17;
         ellipse(x,y,size*6,size,color,true);
@@ -1295,7 +1590,7 @@ function flyby() {
     const width=.72+floor(i/2)*.42, hot=i%2;
     ctx.globalAlpha=power*.24;
     ctx.lineWidth=width*3;
-    ctx.strokeStyle=hot ? '#ff922f' : '#267eff';
+    ctx.strokeStyle=hot ? '#ff922f' : anomalies[destination?.anomalyType]?.color || '#267eff';
     ctx.stroke(trail);
     ctx.globalAlpha=power*.88;
     ctx.lineWidth=width;
@@ -1365,7 +1660,8 @@ function canopy(tint) {
 }
 function radar() {
   const {mid,radar:r}=layout, ry=r*.32;
-  const y=mid+ry*.15;
+  // Leave room for the lower rim and the cockpit's pitch spring.
+  const y=Math.min(mid+ry*.15,H-layout.bottom-ry*1.53-H*.021);
   ellipse(cx,y,r*1.15,ry*1.53,'#05091d',true);
   ellipse(cx,y,r*1.12,ry*1.41,'#313765',false,3);
   ellipse(cx,y,r*1.09,ry*1.32,'#101635',false,4);
@@ -1386,12 +1682,15 @@ function radar() {
     const k=.94*r/(p.distance+350);
     const x=cx+k*dot(p.delta,ship.right), base=y-k*.32*dot(p.delta,ship.forward);
     const h=dot(p.delta,ship.up)*k*.66;
-    const end=clamp(base-Math.sign(h)*(abs(h)+3),y-ry*1.45,H-layout.bottom-8);
-    const color=p.star ? badge(p).color : p.found ? gold : cyan;
+    const end=clamp(base-Math.sign(h)*(abs(h)+3),y-ry*1.45,y+ry*1.24);
+    const color=markerColor(p);
     line(color,1,x,base,x,end);
     ellipse(x,base,1.8,.9,color,true);
     ellipse(x,end,3,3,'#071124',true);
-    if (p.star) polygon(color,x,end-5,x+4,end,x,end+5,x-4,end);
+    if (p.anomalyType) {
+      line(color,1.3,x,end-6,x+5,end,x,end+6,x-5,end,x,end-6);
+      polygon(gold,x,end-3,x+2,end,x,end+3,x-2,end);
+    } else if (p.star) polygon(color,x,end-5,x+4,end,x,end+5,x-4,end);
     else ellipse(x,end,2.6,2.6,color,p.found,1.5);
   }
   polygon(gold,cx,y-6,cx+5,y+4,cx,y+2,cx-5,y+4);
@@ -1437,12 +1736,12 @@ function telemetry(p) {
   ctx.translate(7,6);
   ctx.strokeStyle=b.color;
   ctx.lineWidth=1.6;
-  ctx.stroke(p.star ? stellarBadge : icons[p.type]);
+  ctx.stroke(p.anomalyType ? anomalyBadge : p.star ? stellarBadge : icons[p.type]);
   ctx.restore();
   label(p.name+'  ·  '+round((p.distance-p.r)*10)+' M',33,11,11,ice,'left');
   label(b.name.toUpperCase(),33,24,11,b.color,'left');
-  label(p.star ? 'SURFACE  /  '+p.temp : p.temp+'°C  /  '+p.air,9,38,11,ice,'left');
-  label(p.found ? (p.star ? p.note : p.signal) : 'ANOMALY  /  '+(target===p ? 'SAMPLING' : 'AIM TO SCAN'),9,51,11,b.color,'left');
+  label(p.anomalyType ? b.reading : p.star ? 'SURFACE  /  '+p.temp : p.temp+'°C  /  '+p.air,9,38,11,ice,'left');
+  label(p.found ? (p.anomalyType ? b.note : p.star ? p.note : p.signal) : 'ANOMALY  /  '+(target===p ? 'SAMPLING' : 'AIM TO SCAN'),9,51,11,b.color,'left');
   ctx.restore();
 }
 function hudLabel(str,x,y,size,color) {
@@ -1454,13 +1753,14 @@ function hudLabel(str,x,y,size,color) {
   ctx.strokeText(str,round(x),round(y));
   label(str,x,y,size,color);
 }
-function markers(fs) {
+function markers(fs,signalBox) {
   const {left,right,top,by}=layout;
   const margin=Math.max(left,right,W*.09)+fs*4.9;
   const high=top+fs*4.8, low=by-fs*3.3;
   const card=orbit && target===orbit && !ship.deep && !jump ? orbit : null;
   const bounds=cardBounds(), labels=[], occupied=[];
   function reserve(x,y,w,h) { occupied.push({x,y,w,h}); }
+  if (signalBox) occupied.push(signalBox);
   if (card) reserve(bounds.x+bounds.w/2,bounds.y+bounds.h/2,bounds.w/2,bounds.h/2);
   reserve(cx,cy,fs*2,fs*1.3);
   if (card && !card.found) reserve(cx,cy+fs*2.4,fs*6,fs);
@@ -1473,7 +1773,7 @@ function markers(fs) {
   for (const p of system.bodies) {
     if (p.blocked) continue;
     const {x,y,z,radius}=project(p.delta,p.r);
-    const color=p.star ? badge(p).color : p.found ? gold : cyan;
+    const color=markerColor(p);
     if (z<=0 || x<margin || x>W-margin || y<high || y>low) {
       // A lock takes precedence over the nearest guide in either iteration order.
       if (p===target || (!edge && p===nearest)) edge={p,z,color};
@@ -1510,10 +1810,10 @@ function markers(fs) {
   if (edge && edge.p===target) drawGuide(edge);
   for (const {p,x,y,radius,color} of visible) {
     const r=fs*(target===p ? .86 : .58);
-    const pad=r*(p.star ? 1.6 : 1)+3;
+    const pad=r*(p.star || p.anomalyType ? 1.6 : 1)+3;
     if (p!==target && guideBox && overlaps(guideBox,x,y,pad,pad)) continue;
-    if (p.star) {
-      line(color,1.4,x,y-r*1.6,x+r*1.6,y,x,y+r*1.6,x-r*1.6,y,x,y-r*1.6);
+    if (p.star || p.anomalyType) {
+      line(p.anomalyType ? gold : color,1.4,x,y-r*1.6,x+r*1.6,y,x,y+r*1.6,x-r*1.6,y,x,y-r*1.6);
     }
     for (const [stroke,w] of [['#050a20c9',3],[color,1.3]]) {
       line(stroke,w,x,y-r,x+r,y,x,y+r,x-r,y,x,y-r);
@@ -1525,7 +1825,7 @@ function markers(fs) {
   const size=round(fs*.92);
   ctx.font=hudFont(size);
   for (const {p,x,y,offset,color} of labels) {
-    const text=p.name+' · '+(p.star ? badge(p).short+' · ' : '')+round((p.distance-p.r)*10)+' M';
+    const text=(p.anomalyType ? '✦ '+badge(p).name.toUpperCase() : p.name)+' · '+(p.star ? badge(p).short+' · ' : '')+round((p.distance-p.r)*10)+' M';
     const half=ctx.measureText(text).width/2+5;
     const lx=clamp(x,minX+half,maxX-half);
     const base=clamp(Math.max(y+offset,p===target ? cy+3*fs : high),high,low);
@@ -1552,13 +1852,43 @@ function markers(fs) {
   }
   if (edge && edge.p!==target) drawGuide(edge);
 }
+function signalMarker(fs) {
+  const s=system.anomalySignal;
+  if (!s) return;
+  const {x,y,z}=project(s.dir);
+  const half=cx-Math.max(layout.left,layout.right,W*.105)-fs*1.8;
+  const high=layout.top+fs*4.4, low=layout.by-fs*3;
+  ctx.save();
+  const violet='#d19aff';
+  let box;
+  if (z>0 && abs(x-cx)<half && y>high && y<low) {
+    box={x,y,w:fs*1.55,h:fs*1.55};
+    ctx.globalAlpha=.85+.15*sin(clock*3);
+    const r=fs*(signalLock ? .89 : 1.18);
+    for (const [size,color] of [[r,violet],[r*.66,gold]]) {
+      line(color,1.3,x,y-size,x+size,y,x,y+size,x-size,y,x,y-size);
+    }
+    if (signalLock) ellipse(x,y,r*1.46,r*1.46,gold,false,1.4);
+  } else if (!orbit) {
+    // Behind the ship, guide the shortest yaw back into the canopy.
+    const dx=dot(s.dir,ship.right), dy=-dot(s.dir,ship.up);
+    const k=Math.max(.001,abs(dx)/half,dy/(low-cy),-dy/(cy-high));
+    box={x:cx+(z<=0 ? (dx<0 ? -half : half) : dx/k),y:cy+dy/k,w:9,h:9};
+    ctx.translate(box.x,box.y);
+    ctx.rotate(z<=0 ? (dx<0 ? Math.PI : 0) : atan2(dy,dx));
+    line(violet,2,-5,-6,2,0,-5,6);
+    line(gold,1.5,-1,-6,6,0,-1,6);
+  }
+  ctx.restore();
+  return box;
+}
 function guidance() {
   const {top}=layout, fs=clamp(H*.03,11,17);
-  const color=target?.star ? badge(target).color : target ? target.found ? gold : cyan : ice;
+  const color=signalLock ? gold : target ? markerColor(target) : ice;
   ctx.save();
   ctx.shadowColor='#020518';
   ctx.shadowBlur=4;
-  markers(fs);
+  markers(fs,signalMarker(fs));
   // Heading scale and nose sight.
   for (let i=-10;i<=10;i++) {
     const offset=i-(ship.yaw*36/TAU%1), x=cx+offset*fs;
@@ -1566,17 +1896,18 @@ function guidance() {
     line('#97ddffae',1,x,top+.052*H,x,top+.052*H-(i%3===0 ? 7 : 4));
   }
   hudLabel(String(round(ship.yaw*360/TAU+360)%360).padStart(3,'0')+'°',cx,top+H*.048,fs,cyan);
-  const r=fs*(target ? .96 : 1.24);
+  const r=fs*(signalLock ? .64 : target ? .96 : 1.24);
   for (const sign of [-1,1]) {
     line(color,1.5,cx+sign*r*1.75,cy,cx+sign*r*.78,cy,cx+sign*r*.52,cy+r*.29);
     line(color,1.4,cx+sign*r*.55,cy-r*.64,cx+sign*r*.38,cy-r*.89);
   }
   ellipse(cx,cy,1.7,1.7,color,true);
-  if (ship.deep && !jump) hudLabel('DEEP SPACE — TAP WARP FOR NEW SYSTEM',cx,top+H*.108,fs,ice);
+  if (signalLock) hudLabel('ANOMALY SIGNAL · '+system.anomalySignal.ly+' LY · WARP LOCKED',cx,top+H*.108,fs,gold);
+  else if (ship.deep && !jump) hudLabel('DEEP SPACE — TAP WARP FOR NEW SYSTEM',cx,top+H*.108,fs,ice);
   else if (jump) hudLabel('PULSE JUMP',cx,top+H*.108,fs,cyan);
   else if (orbit && target===orbit) {
     telemetry(orbit);
-    const text=orbit.star ? 'CORONA ORBIT' : ship.skim>.9 ? 'ATMOSPHERE SKIM' : approach ? 'CLOSE APPROACH' : 'VIEWING ORBIT';
+    const text=orbit.star ? 'CORONA ORBIT' : ship.skim>.9 ? (orbit.anomalyType ? 'ORBITAL SKIM' : 'ATMOSPHERE SKIM') : approach ? 'CLOSE APPROACH' : 'VIEWING ORBIT';
     hudLabel(text,cx,top+H*.108,fs,badge(orbit).color);
     if (!orbit.found) {
       hudLabel('SCANNING  '+floor(orbit.scan*100)+'%',cx,cy+fs*2,fs,color);
@@ -1607,8 +1938,8 @@ function drawCockpit(dt) {
     ctx.scale(1-spring.z,1-spring.z);
     ctx.translate(-cx,-cy);
   }
-  const close=system.planets.reduce((a,b)=>a.ratio<b.ratio ? a : b);
-  canopy(warpTime ? cyan : close.ratio<4 ? biomes[close.type].color : badge(system.star).color);
+  const close=system.bodies.reduce((a,b)=>a.ratio<b.ratio ? a : b);
+  canopy(warpTime ? cyan : close.ratio<4 ? badge(close).color : badge(system.star).color);
   radar();
   instruments();
   ctx.restore();
@@ -1661,12 +1992,19 @@ function showSettings() {
   const speed=progress.swapHands ? 'left' : 'right', look=progress.swapHands ? 'right' : 'left';
   const guide='Hold '+speed+' for Pulse Drive. Drag '+look+' to look.';
   space.setAttribute('aria-label','Space flight. '+guide);
-  $('help').textContent=guide+' Aim at a diamond and hold Pulse or Space to jump. Stay on target in Viewing Orbit or Corona Orbit to scan. Release and hold again to skim a planet. Turn away to leave orbit. Arrow keys steer. HOLD stops the ship.';
+  $('help').textContent=guide+' Aim at a diamond and hold Pulse or Space to jump. Stay on target in Viewing Orbit or Corona Orbit to scan. Release and hold again to skim. Aim at a violet double diamond and tap WARP ✦ to follow a distant signal. Turn away to leave orbit. Arrow keys steer. HOLD stops the ship.';
 }
 function openLog() {
   if (!launched || warpTime || paused()) return;
   releaseAll();
   $('totals').textContent=progress.discovered+' SURVEYED · '+progress.systems+(progress.systems===1 ? ' SYSTEM' : ' SYSTEMS');
+  $('classes').textContent='Anomalies '+progress.anomalies.length+'/3';
+  for (const type of progress.anomalies) {
+    const chip=document.createElement('span');
+    chip.style.color=anomalies[type].color;
+    chip.textContent='✦ '+anomalies[type].name;
+    $('classes').append(chip);
+  }
   $('entries').replaceChildren(...progress.entries.map(e=>{
     const item=document.createElement('li'), info=document.createElement('div');
     const title=document.createElement('strong'), detail=document.createElement('small');
@@ -1676,12 +2014,12 @@ function openLog() {
     icon.setAttribute('viewBox','0 0 20 20');
     icon.setAttribute('aria-hidden','true');
     const path=document.createElementNS(icon.namespaceURI,'path');
-    path.setAttribute('d',e.star ? starIcon : biome.icon);
+    path.setAttribute('d',e.anomalyType ? anomalyIcon : e.star ? starIcon : biome.icon);
     path.setAttribute('stroke','currentColor');
     path.setAttribute('fill','none');
     icon.append(path);
-    title.textContent=e.name+' · '+(e.star ? e.spectralClass : e.biome);
-    detail.textContent=e.system+'  /  '+(e.star ? 'Surface '+e.temp+' · '+e.note : e.air ? e.temp+'°C · '+e.air+' · '+e.signal : 'Archived survey');
+    title.textContent=e.name+' · '+(e.anomalyType ? biome.name : e.star ? e.spectralClass : e.biome);
+    detail.textContent=e.system+'  /  '+(e.anomalyType ? e.summary : e.star ? 'Surface '+e.temp+' · '+e.note : e.air ? e.temp+'°C · '+e.air+' · '+e.signal : 'Archived survey');
     info.append(title,detail);
     item.append(icon,info);
     return item;
