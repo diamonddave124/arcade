@@ -42,6 +42,9 @@ svg { width:23px; height:23px; fill:currentColor }
 #info,#info *,#result,#result * { touch-action:pan-y }
 #info { z-index:2 }
 #result { text-align:center; width:min(380px,100% - 24px) }
+#result #cards button { flex-direction:column; padding:9px; margin-top:10px; transform:rotate(-1deg) }
+#result #cards button:nth-child(2) { background:#a12d14; color:white; transform:rotate(1deg) }
+#cards small { color:#f4ede1; font: bold 13px Arial; text-transform:none; letter-spacing:0; margin-top:3px }
 #result strong { font:900 2.4em Georgia,serif }
 #result nav { display:flex; align-items:center; justify-content:space-evenly }
 #result button,#result a,#close { position:relative; min-width:44px }
@@ -67,18 +70,21 @@ b { color:#a12d14; text-transform:uppercase }
 <section id="result" hidden aria-labelledby="outcome">
   <h2 id="outcome"></h2>
   <b id="round"></b>
+  <div id="cards" hidden></div>
+  <div id="summary">
   <div><strong id="earned"></strong></div>
   <div id="record"></div>
   <button id="again"></button>
   <nav><a href="../../">← Arcade</a><button id="guide">How to play</button></nav>
+  </div>
 </section>
 <div id="info" role="dialog" aria-modal="true" aria-labelledby="instructions" tabindex="-1" hidden>
 <h2 id="instructions">How to play</h2>
-<p><b>Win the canyon.</b> Clear two waves in each of three stages. Keep at least one heart. Each new stage repairs your rail and restores one heart.</p>
+<p><b>Win the canyon.</b> Clear two waves in each of three stages. Keep at least one heart. Each new stage repairs your rail and restores one heart. Pick one upgrade per stage clear.</p>
 <p><b>Tap to shoot.</b> Aim straight at a gunman, a red powder keg or a stick of dynamite. Kegs blast nearby enemies and cover. Shoot crates, rocks and saloon doors to leave enemies exposed.</p>
 <p><b>Quick draw.</b> Watch the arc above each hat. When it turns gold, tap the shooter before they fire for an instant kill, a shell back and extra Grit.</p>
-<p><b>Duck.</b> Hold the bottom rail to block fire. Each hit costs wood. Release to shoot. A broken rail offers no protection.</p>
-<p><b>Hot-load.</b> After six shots, tap above the rail as the pointer crosses gold. Your next two shots deal double damage. Miss or wait and you’ll load by hand.</p>
+<p><b>Duck.</b> Hold the bottom rail to block fire. Brace drains in cover and recovers while peeking. Each hit costs wood. Release to shoot. Dynamite costs one heart in cover, two in the open. A broken rail offers no protection.</p>
+<p><b>Hot-load.</b> Misses break your hit streak and speed up enemy draws. When empty, tap above the rail as the pointer crosses gold. Your next two shots deal double damage. Miss or wait and you’ll load by hand.</p>
 <p><b>Dead Eye.</b> Kills build Grit. When the eye fills, drag across up to six foes, kegs or airborne sticks. Release to fan-fire free shots. You have three seconds to paint.</p>
 <p><b>Stage 2.</b> Break a Shield-Hand’s cover, blast them or shoot when they lean out in gold. Snipers deal two damage. Shoot a Tosser’s stick in flight to blast its lane.</p>
 <p><b>Stage 3.</b> White-coated Duelists draw fast. Watch for crossfire and save your rail for overlapping shots.</p>
@@ -93,7 +99,7 @@ const $ = id => document.getElementById(id);
 const canvas = $('scene'), ctx = canvas.getContext('2d');
 const INK='#14110F', SAND='#C86D3B', RUST='#A85028', BONE='#F4EDE1',
       RED='#E03A24', GOLD='#F2B705', STEEL='#D8D2C5';
-const TAU=Math.PI*2, SPIN=1.45, HOT_START=.55, HOT_END=.76, MANUAL=1.25;
+const TAU=Math.PI*2, SPIN=.95, HOT_START=.48, HOT_END=.78, MANUAL=.35;
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n)), mix=(a,b,t)=>a+(b-a)*t;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const fmt=n=>'$'+n.toLocaleString('en-US');
@@ -119,6 +125,12 @@ const stages=[
     {duelist:[3,5], tosser:[1], sniper:[6], shield:[8], kegs:[7]},
     {duelist:[6,2], sniper:[0], tosser:[5], shield:[3], outlaw:[8], kegs:[4]}
   ]}
+];
+const upgrades=[
+  ['Long cylinder','+1 shell per cylinder',()=>run.capacity++],
+  ['Steady hands','Brace recovers 50% faster',()=>run.recovery*=1.5],
+  ['Eagle eye','+10 Grit per kill',()=>run.gritBonus+=10],
+  ['Black powder','25% wider blast radius',()=>run.radius*=1.25]
 ];
 let W,H,dpr,safe,grain,arena;
 let mode='title', run, input=null, foes=[], cover=[], kegs=[], sticks=[], effects=[];
@@ -218,7 +230,8 @@ function station(slot){
   const u=unit*(.86+.09*row);
   const offset=wide ? (row ? .2 : .1)+col*.2 : [.165,.5,.835][col]+[0,.027,-.018][row];
   const level=wide ? [.325,.68] : [.22,.475,.733];
-  return {x:x+w*offset,y:sky+depth*level[row]+u*[.12,-.17,.07,.16,-.1][col],u,row};
+  const slide=run.entry**3*unit*1.5;
+  return {x:x+w*offset+(offset<.5?-slide:slide),y:sky+depth*level[row]+u*[.12,-.17,.07,.16,-.1][col],u,row};
 }
 // All hit tests and artwork share CSS pixel positions, including after rotation.
 function positionOf(target){
@@ -233,7 +246,8 @@ function positionOf(target){
   return p;
 }
 function start(){
-  run={stage:1,wave:1,bounty:0,health:4,wood:6,grit:0,hot:0};
+  run={stage:1,wave:1,bounty:0,health:4,wood:6,grit:0,hot:0,streak:0,
+       brace:1,recovery:.32,capacity:6,gritBonus:0,radius:1};
   mode='play';
   wave();
   interfaceState();
@@ -241,11 +255,13 @@ function start(){
 function clearArena(){
   input=null;
   foes=[]; cover=[]; kegs=[]; sticks=[]; effects=[];
-  Object.assign(run,{fan:[],fanDelay:0,cooldown:0,reload:null,duck:false,hit:0,kick:0,transition:0});
+  Object.assign(run,{fan:[],fanDelay:0,cooldown:0,reload:null,duck:false,hit:0,kick:0,entry:0,banner:0});
 }
 function wave(){
   clearArena();
-  run.shells=6;
+  run.shells=run.capacity;
+  run.entry=1;
+  run.pace=1-.08*((run.stage-1)*2+run.wave-1);
   const plan=stages[run.stage-1].waves[run.wave-1];
   for(const slot of plan.kegs)kegs.push({slot,kind:'keg',hp:1});
   for(const [kind,slots] of Object.entries(plan)){
@@ -256,7 +272,7 @@ function wave(){
       cover.push(prop);
       const role=roles[kind];
       const delay=run.stage===3 ? Math.floor(foes.length/2)*.6 : foes.length*.55;
-      const duration=role.draw+delay;
+      const duration=(role.draw+(kind==='tosser'?0:delay))*run.pace;
       foes.push({kind,slot,prop,hp:role.hp,duration,draw:duration,hide:0});
     }
   }
@@ -271,21 +287,40 @@ function endGame(won){
   interfaceState();
 }
 function checkWave(){
-  if(foes.some(f=>f.hp>0))return;
-  if(run.wave===2 && run.stage===3){endGame(true);return}
+  if(foes.some(f=>f.hp) || sticks.some(s=>s.hp))return;
+  if(run.wave===1){
+    run.wave++;
+    wave();
+    run.banner=.86;
+    return;
+  }
+  if(run.stage===stages.length){endGame(true);return}
   clearArena();
-  run.transition=1.45;
+  mode='draft';
   fx('wave');
-  say(run.wave===2?'Stage clear':'Wave clear');
-}
-function advance(){
-  if(run.wave===2){
-    run.stage++;
-    run.wave=1;
-    run.wood=6;
-    run.health=Math.min(4,run.health+1);
-  }else run.wave++;
-  wave();
+  const cards=$('cards');
+  cards.replaceChildren();
+  for(const [name,detail,apply] of upgrades.slice(run.stage-1,run.stage+2)){
+    const card=document.createElement('button');
+    card.textContent=name;
+    const description=document.createElement('small');
+    description.textContent=detail;
+    card.append(description);
+    card.onclick=()=>{
+      if(mode!=='draft')return;
+      apply();
+      run.stage++;
+      run.wave=1;
+      run.wood=6;
+      run.health=Math.min(4,run.health+1);
+      mode='play';
+      wave();
+      interfaceState();
+    };
+    cards.append(card);
+  }
+  interfaceState();
+  cards.firstChild.focus({preventScroll:true});
 }
 function effect(type,p,color,text='',duration=.45){
   effects.push({type,x:p.x,y:p.y,color,text,duration,life:duration});
@@ -294,14 +329,15 @@ function feedback(text,color=GOLD){
   effect('text',{x:arena.cx,y:arena.rail-arena.unit*1.8},color,text,.85);
   say(text);
 }
-function damage(amount,from){
+function damage(amount,from,splash=false){
   if(from)effect('incoming',from,RED,'',.18);
-  if(run.duck && run.wood){
+  if(run.duck && run.wood && !splash){
     run.wood=Math.max(0,run.wood-amount);
     run.duck=run.wood>0;
     feedback(run.duck?'BLOCKED':'RAIL BROKEN',BONE);
     fx(run.duck?'clang':'break');
   }else{
+    if(splash && run.duck){amount=1;feedback('SPLASH −1',BONE)}
     run.health=Math.max(0,run.health-amount);
     run.hit=.28;
     fx('heart');
@@ -319,7 +355,7 @@ function enemyShot(f){
     damage(f.kind==='sniper'?2:1,positionOf(f));
   }
   f.hide=f.prop.hp ? .87 : 0;
-  f.draw=f.duration=roles[f.kind].draw;
+  f.draw=f.duration=roles[f.kind].draw*run.pace;
 }
 function breakCover(prop,amount){
   prop.hp=Math.max(0,prop.hp-amount);
@@ -333,9 +369,9 @@ function hitFoe(f,amount,crit=false){
   if(f.hp)return;
   const prize=roles[f.kind].bounty*(crit?2:1);
   run.bounty+=prize;
-  run.grit=Math.min(100,run.grit+(crit?50:15));
+  run.grit=Math.min(100,run.grit+run.gritBonus+(crit?50:15));
   if(crit){
-    run.shells=Math.min(6,run.shells+1);
+    run.shells=Math.min(run.capacity,run.shells+1);
     fx('wave');
   }
   effect('text',p,crit?GOLD:BONE,(crit?'QUICK! ':'+')+fmt(prize),.85);
@@ -351,7 +387,7 @@ function explode(target){
     const q=positionOf(t);
     const dx=(q.x-p.x)/(arena.w*(arena.wide ? .24 : .41));
     const dy=(q.y-p.y)/(arena.depth*(arena.wide ? .51 : .365));
-    return t.slot===target.slot || dx*dx+dy*dy<=1.05;
+    return t.slot===target.slot || dx*dx+dy*dy<=1.05*run.radius**2;
   };
   for(const prop of cover)if(prop.hp && near(prop))breakCover(prop,3);
   for(const f of foes)if(f.hp && near(f))hitFoe(f,3);
@@ -367,7 +403,15 @@ function resolveShot(target,p,fan=false){
   run.kick=.14;
   fx('shot');
   effect('shot',p,amount>1?GOLD:BONE,'',.14);
-  if(!target)effect('burst',p,BONE);
+  if(!fan && target)run.streak++;
+  if(!target){
+    run.streak=0;
+    for(const f of foes)if(f.hp && !drawing(f)){
+      f.draw=Math.max(roles[f.kind].gold,f.draw-.18);
+    }
+    effect('burst',p,BONE);
+    feedback('MISS • FASTER DRAW',RED);
+  }
   else if(target.kind==='stick'||target.kind==='keg')explode(target);
   else if(target.kind==='cover')breakCover(target,amount);
   else if(drawing(target))hitFoe(target,3,true);
@@ -376,7 +420,7 @@ function resolveShot(target,p,fan=false){
     fx('clang');
   }else hitFoe(target,amount);
   checkWave();
-  if(mode==='play' && !run.transition && !run.shells){
+  if(mode==='play' && !run.shells){
     run.reload={manual:false,elapsed:0};
     fx('load');
     say('Reload. Tap in gold.');
@@ -388,7 +432,7 @@ function tryLoad(){
   const t=r.elapsed/SPIN;
   if(t>=HOT_START && t<=HOT_END){
     run.reload=null;
-    run.shells=6;
+    run.shells=run.capacity;
     run.hot=2;
     feedback('HOT-LOAD ×2');
     fx('wave');
@@ -403,7 +447,7 @@ function updateReload(dt){
   r.elapsed+=dt;
   if(!r.manual && r.elapsed>=SPIN)tryLoad();
   else if(r.manual && r.elapsed>=MANUAL){
-    run.shells=6;
+    run.shells=run.capacity;
     run.reload=null;
     fx('wave');
   }
@@ -417,12 +461,14 @@ function releasePaint(){
   run.fanDelay=0;
 }
 function tick(dt){
+  if(mode!=='play')return;
   time+=dt;
-  if(run.transition){
-    run.transition-=dt;
-    if(run.transition<=0)advance();
-    return;
-  }
+  run.entry=Math.max(0,run.entry-dt/.23);
+  run.banner=Math.max(0,run.banner-dt);
+  if(run.duck){
+    run.brace=Math.max(0,run.brace-dt/2.4);
+    if(!run.brace){cancelInput();feedback('BRACE EMPTY',BONE)}
+  }else run.brace=Math.min(1,run.brace+dt*run.recovery);
   run.cooldown=Math.max(0,run.cooldown-dt);
   run.hit=Math.max(0,run.hit-dt);
   run.kick=Math.max(0,run.kick-dt);
@@ -433,20 +479,23 @@ function tick(dt){
     const next=run.fan.shift();
     run.fanDelay=.135;
     if(next.hp)resolveShot(next,positionOf(next),true);
-    if(mode!=='play'||run.transition)return;
+    if(mode!=='play')return;
   }
   // Real-time reload and paint limits, slowed enemy clocks and fuse travel.
   const slow=input?.marks?.length || run.fan.length;
   const world=dt*(slow ? .18 : 1);
+  let detonated=false;
   for(const stick of sticks){
     if(stick.hp && (stick.life-=world)<=0){
       stick.hp=0;
+      detonated=true;
       fx('keg');
-      damage(2);
+      damage(2,null,true);
       if(mode!=='play')return;
     }
   }
   sticks=sticks.filter(s=>s.hp);
+  if(detonated && !sticks.length && foes.every(f=>!f.hp)){checkWave();return}
   for(const f of foes){
     if(!f.hp)continue;
     if(!visible(f)){f.hide-=world;continue}
@@ -786,6 +835,10 @@ function bandit(f){
   ctx.beginPath();ctx.arc(0,-10,39,-2.46,-2.46+1.78*(gold?1:1-f.draw/f.duration));
   ctx.lineWidth=3;ctx.strokeStyle=gold?GOLD:BONE;ctx.stroke();
   if(gold)star(0,-49,9,GOLD,6);
+  else{
+    poly(INK,-16,-43,16,-44,15,-29,-15,-28);
+    label(f.draw.toFixed(1),0,-36,13,BONE);
+  }
   for(let i=0;i<f.hp;i++)disk((i-(f.hp-1)/2)*7,6,2.55,BONE);
   ctx.restore();
 }
@@ -838,7 +891,7 @@ function hud(){
     path(i<run.health?RED:'#553329','M0 9L-10 -2 -8 -9 -3 -10 0 -6 5 -10 10 -7 10 -2Z');
     ctx.restore();
   }
-  label('BOUNTY',side,-9,10,GOLD,'Arial',1);
+  label(run.streak>1?run.streak+' HITS':'BOUNTY',side,-9,10,GOLD,'Arial',1);
   label(fmt(run.bounty),side,9,17,BONE,'Georgia');
   ctx.restore();
   // One continuous wooden touch surface with the cylinder and eye on its ends.
@@ -857,20 +910,23 @@ function hud(){
   const z=Math.min(w/362,h/72,1.36);
   const edge=Math.min(w*.345,z*190);
   local(cx,rail+h*.54,z);
-  const state=run.duck?'IN COVER':run.wood?'HOLD TO DUCK':'RAIL BROKEN';
-  label(state,0,-7,15,BONE,'Georgia');
+  const state=run.duck?'IN COVER':!run.wood?'RAIL BROKEN':run.brace<.25?'RECOVER':'HOLD TO DUCK';
+  label(state,0,-15,15,BONE,'Georgia');
   for(let i=0;i<6;i++){
     const l=-50+i*17;
     poly(i<run.wood?GOLD:INK,l,7,l+14,7,l+13,14,l-1,14);
   }
+  label('BRACE',-38,23,9,BONE);
+  line(-15,23,50,23,INK,5);
+  line(-15,23,-15+65*run.brace,23,run.brace<.25?RED:GOLD,4);
   local(-edge/z-13,0,1,run.reload?time*8:0);
   disk(0,0,23,INK);arc(0,0,21,1,STEEL,2);disk(0,0,4,STEEL);
-  for(let i=0;i<6;i++){
-    const a=i*TAU/6;
+  for(let i=0;i<run.capacity;i++){
+    const a=i*TAU/run.capacity;
     disk(Math.sin(a)*13,-Math.cos(a)*13,5,i>=run.shells?'#51372a':i<run.hot?RED:GOLD);
   }
   ctx.restore();
-  label(run.hot?'×'+run.hot:run.shells+'/6',-edge/z+27,1,15,run.hot?GOLD:BONE,'Georgia');
+  label(run.hot?'×'+run.hot:run.shells+'/'+run.capacity,-edge/z+27,1,15,run.hot?GOLD:BONE,'Georgia');
   local(edge/z,0);
   const ready=run.grit===100;
   const color=ready?GOLD:BONE;
@@ -966,11 +1022,11 @@ function render(){
   actionArt();
   hud();
   if(run.reload)reloadArt();
-  if(run.transition){
-    local(arena.cx,arena.sky+arena.depth*.48,Math.min(arena.w/355,arena.depth/170,1.7),-.045);
-    poly(INK,-159,-43,158,-48,162,42,-158,48);
-    label(run.wave===2?'STAGE CLEAR':'WAVE CLEAR',0,-11,30,BONE,'Georgia');
-    label('BOUNTY   '+fmt(run.bounty),0,21,15,GOLD,'Arial',1);
+  if(run.banner){
+    const slide=Math.max(0,run.banner-.68)/.18;
+    local(arena.cx-slide*arena.w,arena.sky+14,Math.min(arena.w/350,1.15),-.025);
+    poly(GOLD,-80,-10,78,-12,81,10,-78,12);
+    label('WAVE CLEAR',0,0,14,INK,'Georgia',1);
     ctx.restore();
   }
   texture();
@@ -1010,7 +1066,14 @@ function interfaceState(){
   $('home').hidden=$('help').hidden=$('action').hidden=!titleScreen;
   $('pause').hidden=!playing;
   $('result').hidden=playing||titleScreen;
-  if(!$('result').hidden){
+  $('cards').hidden=mode!=='draft';
+  $('summary').hidden=mode==='draft';
+  if(mode==='draft'){
+    $('outcome').textContent='Stage '+run.stage+' clear';
+    $('round').textContent='Choose one upgrade';
+    $('result').scrollTop=0;
+    say('Stage clear. Choose one upgrade.');
+  }else if(!$('result').hidden){
     $('outcome').textContent=mode==='pause'?'Paused':mode==='won'?'Canyon cleared':'Game over';
     $('round').textContent='Stage '+run.stage+' · Wave '+run.wave+' · Bounty';
     $('earned').textContent=fmt(run.bounty);
@@ -1085,10 +1148,11 @@ function move(e){
   input.last=p;
 }
 canvas.addEventListener('pointerdown',e=>{
-  if(mode!=='play'||input||run.transition||run.fan.length||e.button!==0||!e.isPrimary)return;
+  if(mode!=='play'||input||run.fan.length||e.button!==0||!e.isPrimary)return;
   const p=pointer(e),duck=p.y>=arena.rail;
   if(duck){
     if(!run.wood){feedback('RAIL BROKEN',BONE);return}
+    if(run.brace<.25){feedback('RECOVER BRACE',BONE);return}
     run.duck=true;
   }else if(run.reload){tryLoad();return}
   else if(run.cooldown || p.y<arena.sky)return;
