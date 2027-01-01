@@ -214,6 +214,7 @@ const biomes = [
 const icons = biomes.map(b=>new Path2D(b.icon));
 const roots = ['VEL','OR','ZEN','LUM','SOL','NYX','KA','RIG','TAL','ION','ARC','LYR','VEG','HEL','NEB','SIR','DEL','AUR','CAL','EX'];
 const endings = ['A','IS','OS','ON','IA','US','A','EN','AR','EA'];
+let scale=.72, sampleTime=0, frames=0;
 let W,H,cx,cy,focal,dpr,layout,system,ship,orbit,target,nearest;
 let launched=false, lost=false, portrait=false, warpTime=0, clock=0, lastTime, hint=0;
 let stick=null, pulseId=null, jump=null, approach=false, brake=false, flash=0;
@@ -307,6 +308,7 @@ function updateSound() {
 }
 
 // === [SECTION 3: GAME LOOP & PHYSICS] ===
+const starLimit=star=>star.r*FLOOR;
 function generateSystem(seed,scanned=0) {
   const rand=randomSource(seed), first=seed===FIRST;
   const name=()=>choose(rand,roots)+choose(rand,endings);
@@ -331,6 +333,12 @@ function generateSystem(seed,scanned=0) {
     }
     const variation=first && i<3 || type===3 ? 0 : rand()*1.2;
     const r=[11,24,16,36,19,14][type]+variation;
+    // Reserve the full viewing shell plus a margin without consuming another seed draw.
+    const offset=add(pos,star.pos,-1), distanceToStar=length3(offset);
+    const clearance=starLimit(star)+(VIEW+.08)*r;
+    if (distanceToStar<clearance) {
+      for (let j=0;j<3;j++) pos[j]+=offset[j]*(clearance/distanceToStar-1);
+    }
     // Keep viewing shells disjoint, including systems with an inner gas giant.
     for (const other of planets) {
       const delta=add(pos,other.pos,-1), separation=length3(delta);
@@ -438,7 +446,7 @@ function pulseJump(dt) {
   j.elapsed+=dt;
   const t=j.elapsed>=JUMP_TIME-1e-8 ? 1 : j.elapsed/JUMP_TIME;
   ship.motion=j.direction;
-  ship.pos=add(j.start,j.direction,j.distance*ease(t));
+  ship.pos=clearStar(add(j.start,j.direction,j.distance*ease(t)));
   ship.speed=j.distance*6*t*(1-t)/JUMP_TIME;
   ship.power=ease(t*6)*ease((1-t)*5);
   // Ease the initial lock across the cone instead of snapping the view.
@@ -451,13 +459,24 @@ function pulseJump(dt) {
     sweep(180,54,.28);
   }
 }
+// Sweep the whole step. If it cuts the exclusion sphere, keep only the
+// component along the tangent plane at the ship's current position.
+function clearStar(next) {
+  const star=system.star, radius=starLimit(star);
+  const offset=add(ship.pos,star.pos,-1), step=add(next,ship.pos,-1);
+  const inward=-dot(offset,step);
+  if (inward<=0) return next;
+  const t=Math.min(1,inward/dot(step,step));
+  if (length3(add(offset,step,t))>radius) return next;
+  return add(next,offset,inward/dot(offset,offset));
+}
 // Rotate the radius vector, never reflect the velocity or reverse the nose.
 function glide(p,dt) {
   const angle=dt*(.038+.054*ship.air);
   const [x,y,z]=p.delta;
   const radial=[x*cos(angle)+z*sin(angle),y,z*cos(angle)-x*sin(angle)];
   const ratio=approach ? Math.max(FLOOR,p.ratio-dt*Math.min(.52,.08+1.6*(p.ratio-FLOOR))) : p.ratio;
-  const next=add(p.pos,unit(radial),-p.r*ratio);
+  const next=clearStar(add(p.pos,unit(radial),-p.r*ratio));
   const travel=add(next,ship.pos,-1);
   ship.speed=dt ? length3(travel)/dt : 0;
   ship.motion=unit(travel);
@@ -483,7 +502,7 @@ function cruise(dt,boost) {
     }
   }
   ship.speed=dt ? step/dt : 0;
-  ship.pos=add(ship.pos,ship.motion,step);
+  ship.pos=clearStar(add(ship.pos,ship.motion,step));
 }
 function fly(dt) {
   steer(dt);
@@ -554,6 +573,16 @@ function frame(now) {
   // Avoid rendering twice per frame on ProMotion screens. Idle at 30 Hz on the title.
   if (lastTime!==undefined && rawDt<(launched ? .014 : .031)) return;
   lastTime=now;
+  if (launched && rawDt>0) {
+    sampleTime+=rawDt;
+    frames++;
+    if (sampleTime>=1.5) {
+      const fps=frames/sampleTime;
+      const next=clamp(scale+(fps<52 ? -.11 : fps>58 ? .055 : 0),.50,.72);
+      if (next!==scale) { scale=next; sizeSpace(); }
+      frames=sampleTime=0;
+    }
+  }
   const dt=Math.min(rawDt,.25);
   // Substep slow frames so the timed drive and the collision guard agree.
   const steps=Math.ceil(dt*60);
@@ -576,7 +605,7 @@ precision highp sampler3D;
 out vec4 pixel;
 uniform sampler3D field;
 uniform vec2 u_res;
-uniform float horizon,pulse,skim,braking;
+uniform float pixelAspect,horizon,pulse,skim,braking;
 uniform mat3 camera;
 uniform float lens,time,seed,jump;
 uniform vec3 eye;
@@ -716,7 +745,7 @@ vec3 surface(vec3 n,vec3 d,vec3 l,vec4 data,bool satellite) {
 }
 void main() {
   vec2 uv=gl_FragCoord.xy/u_res-vec2(.5,horizon);
-  uv.x*=u_res.x/u_res.y;
+  uv.x*=u_res.x/u_res.y*pixelAspect;
   // Stereographic projection preserves circular limbs even at the canopy edges.
   vec2 q=uv/(2.*lens);
   vec3 d=camera*(vec3(2.*q,1.-dot(q,q))/(1.+dot(q,q)));
@@ -838,7 +867,7 @@ function initGL() {
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   uniforms={};
-  for (const name of ['camera','u_res','horizon','pulse','skim','braking','lens','time','eye','seed','jump','sun','count','body','detail','moon']) {
+  for (const name of ['camera','u_res','pixelAspect','horizon','pulse','skim','braking','lens','time','eye','seed','jump','sun','count','body','detail','moon']) {
     uniforms[name]=gl.getUniformLocation(program,name);
   }
   // One tileable scalar volume shared by atmosphere, nebula, clouds and terrain.
@@ -852,9 +881,10 @@ function initGL() {
   sizeSpace();
 }
 function sizeSpace() {
-  space.width=round(W);
-  space.height=round(H);
-  gl.viewport(0,0,space.width,space.height);
+  const width=Math.max(1,round(W*scale)), height=Math.max(1,round(H*scale));
+  if (space.width!==width) space.width=width;
+  if (space.height!==height) space.height=height;
+  gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
 }
 function moonOffset(p) {
   const a=clock*.096+p.phase;
@@ -889,6 +919,8 @@ function framing() {
 function drawSpace() {
   const u=uniforms, star=system.star;
   gl.uniform2f(u.u_res,gl.drawingBufferWidth,gl.drawingBufferHeight);
+  // Cancel the subpixel aspect error from rounding each scaled dimension.
+  gl.uniform1f(u.pixelAspect,(W/H)/(gl.drawingBufferWidth/gl.drawingBufferHeight));
   gl.uniform1f(u.horizon,1-cy/H);
   gl.uniform1f(u.pulse,ship.power);
   gl.uniform1f(u.skim,ship.skim);
@@ -921,15 +953,15 @@ function resize() {
   H=round(viewport?.height || innerHeight);
   Object.assign(document.body.style,{width:W+'px',height:H+'px'});
   cx=W*.5;
+  if (!portrait && H>W) releaseAll();
   portrait=H>W;
   document.body.classList.toggle('portrait',portrait);
   if (portrait && $('journal').open) closeLog();
   $('panel').inert=space.inert=portrait || lost;
   $('failure').inert=portrait;
-  releaseAll();
   dpr=clamp(round(devicePixelRatio||1),1,2);
-  cockpit.width=round(W*dpr);
-  cockpit.height=round(H*dpr);
+  if (cockpit.width!==W*dpr) cockpit.width=W*dpr;
+  if (cockpit.height!==H*dpr) cockpit.height=H*dpr;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   const css=getComputedStyle($('panel'));
   const left=parseFloat(css.paddingLeft), right=parseFloat(css.paddingRight);
