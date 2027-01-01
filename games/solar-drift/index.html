@@ -357,7 +357,7 @@ function generateSystem(seed,scanned=0) {
 }
 function face(delta) {
   ship.yaw=atan2(delta[0],delta[2]);
-  ship.pitch=atan2(delta[1],hypot(delta[0],delta[2]));
+  ship.pitch=clamp(atan2(delta[1],hypot(delta[0],delta[2])),-MAX_PITCH,MAX_PITCH);
 }
 function enterSystem() {
   system=generateSystem(progress.seed,progress.scanned);
