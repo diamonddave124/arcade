@@ -59,6 +59,7 @@ svg { display: block }
 }
 #ignite b { color: var(--cyan); font-size: 1.25em; letter-spacing: -.2em; padding-right: .2em }
 #launch:active #ignite { color: var(--cyan) }
+body.warping main { visibility: hidden }
 nav { position: absolute; inset: 0; pointer-events: none }
 nav button {
   position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -101,9 +102,7 @@ footer { font-size: clamp(11px,2.9vh,14px) }
 .message a { margin-top: 24px; color: white }
 #rotate { display: none }
 #rotate svg { width: 90px; margin-bottom: 20px }
-@media (orientation:portrait) and (max-aspect-ratio: 9999/10000) {
-  #rotate { display: grid }
-}
+body.portrait #rotate { display: grid }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 [hidden] { display: none !important }
 </style>
@@ -167,7 +166,7 @@ footer { font-size: clamp(11px,2.9vh,14px) }
 <dialog id="journal" role="dialog" aria-modal="true" aria-labelledby="journalTitle">
   <header><h2 id="journalTitle">SHIP LOG</h2><button id="close" aria-label="Close ship log">CLOSE ×</button></header>
   <div id="records" tabindex="0" role="region" aria-label="Flight guide and surveyed planets">
-    <p id="help">Drag on the left or use arrow keys to steer. Hold the right side or Space for Pulse Drive. Aim at a planet in orbit to survey it. HOLD stops the ship.</p>
+    <p id="help">Drag on the left or use arrow keys to steer. Aim at a diamond and hold right or Space to jump. Stay on target in Viewing Orbit to survey. Release and hold again for Close Approach. Turn away to leave orbit. HOLD stops the ship.</p>
     <ul id="entries"></ul>
   </div>
   <footer><span id="totals"></span><button id="invert" aria-pressed="false">INVERT Y · OFF</button></footer>
@@ -185,7 +184,8 @@ const $ = id => document.getElementById(id);
 const space = $('space'), cockpit = $('cockpit'), ctx = cockpit.getContext('2d');
 const gl = space.getContext('webgl2', {alpha:false, antialias:false, depth:false, stencil:false});
 const {sin,cos,round,floor,hypot,abs,sqrt,atan2} = Math;
-const TAU = 2*Math.PI, MAX_PITCH = Math.PI*.4, WARP_TIME = 1.4, FLOOR = 1.16;
+const TAU = 2*Math.PI, MAX_PITCH = Math.PI*.4, WARP_TIME = 1.4, VIEW = 3, FLOOR = 1.25;
+const JUMP_TIME = 2.5, LOCK = cos(Math.PI/9), EDGE = 610;
 const clamp = (x,a=0,b=1) => Math.max(a,Math.min(b,x));
 const mix = (a,b,t) => a+(b-a)*t;
 const ease = t => (t=clamp(t), t*t*(3-2*t));
@@ -214,9 +214,10 @@ const biomes = [
 const icons = biomes.map(b=>new Path2D(b.icon));
 const roots = ['VEL','OR','ZEN','LUM','SOL','NYX','KA','RIG','TAL','ION','ARC','LYR','VEG','HEL','NEB','SIR','DEL','AUR','CAL','EX'];
 const endings = ['A','IS','OS','ON','IA','US','A','EN','AR','EA'];
+let scale=.72, sampleTime=0, frames=0;
 let W,H,cx,cy,focal,dpr,layout,system,ship,orbit,target,nearest;
 let launched=false, lost=false, portrait=false, warpTime=0, clock=0, lastTime, hint=0;
-let stick=null, pulseId=null, scale=.72, sampleTime=0, frames=0;
+let stick=null, pulseId=null, jump=null, approach=false, brake=false, flash=0;
 const keys = new Set(), dust = [];
 const spring = {x:0,y:0,r:0,z:0};
 const velocity = {...spring};
@@ -255,7 +256,7 @@ const progress = readSave();
 function save() {
   try { localStorage.setItem(STORAGE,JSON.stringify(progress)); } catch { /* Session-only flight. */ }
 }
-let audio,master,engine,drive,level;
+let audio,master,engine,drive,level,wind;
 function unlock() {
   try {
     if (!audio) {
@@ -269,6 +270,16 @@ function unlock() {
       engine = audio.createOscillator();
       drive = audio.createOscillator();
       drive.type = 'triangle';
+      const noise=audio.createBufferSource(), filter=audio.createBiquadFilter();
+      noise.buffer=audio.createBuffer(1,audio.sampleRate,audio.sampleRate);
+      const samples=noise.buffer.getChannelData(0);
+      for (let i=0;i<samples.length;i++) samples[i]=Math.random()*2-1;
+      filter.frequency.value=260;
+      wind=audio.createGain();
+      wind.gain.value=0;
+      noise.connect(filter).connect(wind).connect(master);
+      noise.loop=true;
+      noise.start();
       for (const o of [engine,drive]) { o.connect(level); o.start(); }
     }
     if (audio.state!=='running' && !document.hidden) audio.resume().catch(()=>{});
@@ -289,17 +300,19 @@ function sweep(start,end,duration) {
 function updateSound() {
   if (!level) return;
   const t=audio.currentTime, warp=sin(Math.PI*warpTime/WARP_TIME);
-  const hz=58-23*ship.air+ship.power*(70-42*ship.air)+warp*120+sin(clock*2);
+  wind.gain.setTargetAtTime(paused() || ship.hold ? 0 : ship.skim*.42+ship.power*.72+warp,t,.08);
+  const hz=jump ? 42+ship.power*24 : 58-23*ship.air+ship.power*(70-42*ship.air)+warp*120+sin(clock*2);
   engine.frequency.setTargetAtTime(hz,t,.08);
   drive.frequency.setTargetAtTime(hz*2.014+ship.skim*5,t,.08);
-  level.gain.setTargetAtTime(paused() || !launched ? 0 : ship.hold ? .04 : .14+.09*ship.power,t,.06);
+  level.gain.setTargetAtTime(paused() || !launched ? 0 : ship.hold ? .04 : .14+.24*ship.power,t,.06);
 }
 
 // === [SECTION 3: GAME LOOP & PHYSICS] ===
+const starLimit=star=>star.r*FLOOR;
 function generateSystem(seed,scanned=0) {
   const rand=randomSource(seed), first=seed===FIRST;
   const name=()=>choose(rand,roots)+choose(rand,endings);
-  const star={pos:[-42+rand()*8,16+rand()*5,76], r:2.1+rand(), tint:rand()};
+  const star={pos:[-77+rand()*8,39+rand()*5,172], r:8.4+rand()*4, tint:rand()};
   const planets=[], types=biomes.map((_,i)=>i);
   const count=first ? 6 : 5+floor(rand()*2);
   for (let i=0;i<count;i++) {
@@ -308,16 +321,32 @@ function generateSystem(seed,scanned=0) {
     const biome=biomes[type];
     let label;
     do { label=name()+'-'+(1+floor(rand()*9)); } while (planets.some(p=>p.name===label));
-    const bearing=1.33+(i-3)*(TAU-2.66)/(count-4)+(rand()-.5)*.45;
-    const distance=175+rand()*112;
-    const pos=[[0,8,235],[-134,-21,215],[108,20,178]][i] ||
-      [sin(bearing)*distance,(rand()-.5)*140,cos(bearing)*distance];
+    // Keep the v4 random draw order so saved survey bits still match the named worlds.
+    const bearing=[0,0,0,-1.7,-.35,1.05][i]+(rand()-.5)*.26;
+    const distance=360+rand()*70;
+    const pos=[[0,8,235],[-209,-35,267],[164,40,194]][i] ||
+      add(star.pos,[sin(bearing)*distance,(rand()-.5)*140+(i===4 ? 86 : -114),-cos(bearing)*distance]);
     if (!first && i<3) {
       pos[0]+=(rand()-.5)*(i===0 ? 16 : 48);
       pos[1]+=(rand()-.5)*(i===0 ? 10 : 72);
       pos[2]+=rand()*35;
     }
-    const r=first && i<3 ? [13,26,29][i] : type===3 ? 31 : 16+rand()*10;
+    const variation=first && i<3 || type===3 ? 0 : rand()*1.2;
+    const r=[11,24,16,36,19,14][type]+variation;
+    // Reserve the full viewing shell plus a margin without consuming another seed draw.
+    const offset=add(pos,star.pos,-1), distanceToStar=length3(offset);
+    const clearance=starLimit(star)+(VIEW+.08)*r;
+    if (distanceToStar<clearance) {
+      for (let j=0;j<3;j++) pos[j]+=offset[j]*(clearance/distanceToStar-1);
+    }
+    // Keep viewing shells disjoint, including systems with an inner gas giant.
+    for (const other of planets) {
+      const delta=add(pos,other.pos,-1), separation=length3(delta);
+      const minimum=(r+other.r)*(VIEW+.08);
+      if (separation<minimum) {
+        for (let j=0;j<3;j++) pos[j]+=delta[j]*(minimum/separation-1);
+      }
+    }
     const found=!!(scanned & (1<<i));
     planets.push({i,pos,r,type,name:label,found,scan:found ? 1 : 0,
       phase:rand()*TAU, tilt:first && i===2 ? -.39 : (rand()-.5)*.92,
@@ -326,10 +355,17 @@ function generateSystem(seed,scanned=0) {
   }
   return {seed,star,planets,name:first ? 'VEGA-07' : name()+'-'+(1+floor(rand()*99))};
 }
+function face(delta) {
+  ship.yaw=atan2(delta[0],delta[2]);
+  ship.pitch=clamp(atan2(delta[1],hypot(delta[0],delta[2])),-MAX_PITCH,MAX_PITCH);
+}
 function enterSystem() {
   system=generateSystem(progress.seed,progress.scanned);
   ship={pos:[0,0,0],motion:[0,0,1],yaw:0,pitch:0,roll:0,turn:0,lift:0,power:0,speed:0,air:0,skim:0,hold:false};
-  orbit=target=nearest=null;
+  jump=orbit=target=nearest=null;
+  brake=approach=false;
+  face(system.planets[0].pos);
+  ship.deep=false;
   $('sector').textContent=system.name;
   $('hold').setAttribute('aria-pressed','false');
   camera();
@@ -343,23 +379,36 @@ function camera() {
   ship.up=add(up.map(x=>x*cos(b)),right,sin(b));
 }
 function locate() {
-  let range=Infinity, aim=Infinity;
+  let range=Infinity, aim=LOCK;
   nearest=target=null;
   for (const p of system.planets) {
     p.delta=add(p.pos,ship.pos,-1);
     p.distance=length3(p.delta);
     p.ratio=p.distance/p.r;
     const z=dot(p.delta,ship.forward);
-    const disc=p.r*p.r-(dot(p.delta,p.delta)-z*z);
-    if (disc>=0 && z>0 && z-sqrt(disc)<aim) {
-      aim=z-sqrt(disc);
+    p.alignment=z/p.distance;
+    p.blocked=obstructed(p);
+    if (p.blocked) continue;
+    if (p.alignment>aim) {
+      aim=p.alignment;
       target=p;
     }
-    if (!p.found && p.distance-p.r<range) {
+    // Prefer uncharted worlds, then rank by distance within the same group.
+    if (!nearest || (nearest.found && !p.found) ||
+        (nearest.found===p.found && p.distance-p.r<range)) {
       range=p.distance-p.r;
       nearest=p;
     }
   }
+}
+// A world behind a nearer globe cannot be locked through its surface.
+function obstructed(p) {
+  const direction=unit(p.delta);
+  return [...system.planets,system.star].some(body=>{
+    if (p===body) return false;
+    const delta=add(body.pos,ship.pos,-1), along=dot(direction,delta);
+    return along>0 && along<p.distance && length3(add(delta,direction,-along))<body.r*FLOOR;
+  });
 }
 function survey(p) {
   p.found=true;
@@ -375,7 +424,10 @@ function survey(p) {
 function warp() {
   if (!launched || paused() || warpTime) return;
   releaseAll();
+  jump=orbit=target=nearest=null;
+  brake=approach=false;
   warpTime=WARP_TIME;
+  document.body.classList.add('warping');
   hint=0;
   sweep(65,1240,1.35);
 }
@@ -387,47 +439,132 @@ function steer(dt) {
   ship.yaw=(ship.yaw+ship.turn*1.35*dt)%TAU;
   ship.pitch=clamp(ship.pitch+ship.lift*1.05*dt,-MAX_PITCH,MAX_PITCH);
   ship.roll=damp(ship.roll,.28*ship.turn,5,dt);
-  ship.power=damp(ship.power,!ship.hold && (pulseId!==null || keys.has('Space')) ? 1 : 0,4,dt);
+
   camera();
 }
-// Blend the inward component onto the local tangent. The nose always belongs to the pilot.
-function advance(body,ratio,dt) {
-  let direction=ship.forward;
-  const normal=unit(add(ship.pos,body.pos,-1)), radial=dot(direction,normal);
-  const planet=body!==system.star;
-  const air=planet ? ease((2.6-ratio)/1.2) : 0;
-  const glide=ease((1.36-ratio)/.20);
-  ship.air=damp(ship.air,air,7,dt);
-  ship.skim=damp(ship.skim,glide*Number(!ship.hold && radial<.1 && planet),8,dt);
-  const cruise=mix(20,78,ship.power);
-  const speed=mix(cruise,body.r*(.12+.16*ship.power),air);
-  ship.speed=ship.hold ? 0 : damp(ship.speed,speed,7,dt);
-  if (radial<0 && glide>0) {
-    let tangent=add(direction,normal,-radial);
-    if (length3(tangent)<.0001) tangent=ship.right;
-    tangent=unit(tangent);
-    const angle=Math.asin(clamp(-radial))*(1-glide);
-    direction=add(tangent.map(v=>v*cos(angle)),normal,-sin(angle));
-  }
-  ship.motion=direction;
-  const next=add(ship.pos,direction,ship.speed*dt);
-  const offset=add(next,body.pos,-1);
-  ship.pos=length3(offset)<FLOOR*body.r ? add(body.pos,unit(offset),FLOOR*body.r) : next;
+function startJump(p) {
+  const distance=p.distance-VIEW*p.r;
+  jump={planet:p,start:ship.pos,direction:unit(p.delta),distance,elapsed:0};
+  sweep(118,34,.55);
+  $('status').textContent='Pulse jump to '+p.name+'.';
 }
+function pulseJump(dt) {
+  const j=jump;
+  j.elapsed+=dt;
+  const t=j.elapsed>=JUMP_TIME-1e-8 ? 1 : j.elapsed/JUMP_TIME;
+  ship.motion=j.direction;
+  ship.pos=clearStar(add(j.start,j.direction,j.distance*ease(t)));
+  ship.speed=j.distance*6*t*(1-t)/JUMP_TIME;
+  ship.power=ease(t*6)*ease((1-t)*5);
+  // Ease the initial lock across the cone instead of snapping the view.
+  face(add(ship.forward,add(j.direction,ship.forward,-1),ease(t*8)));
+  camera();
+  if (t===1) {
+    jump=null;
+    flash=1;
+    sweep(180,54,.28);
+  }
+}
+// Sweep the whole step. If it cuts the exclusion sphere, keep only the
+// component along the tangent plane at the ship's current position.
+function clearStar(next) {
+  const star=system.star, radius=starLimit(star);
+  const offset=add(ship.pos,star.pos,-1), step=add(next,ship.pos,-1);
+  const inward=-dot(offset,step);
+  if (inward<=0) return next;
+  const t=Math.min(1,inward/dot(step,step));
+  if (length3(add(offset,step,t))>radius) return next;
+  return add(next,offset,inward/dot(offset,offset));
+}
+// Rotate the radius vector, never reflect the velocity or reverse the nose.
+function glide(p,dt) {
+  const angle=dt*(.038+.054*ship.air);
+  const [x,y,z]=p.delta;
+  const radial=[x*cos(angle)+z*sin(angle),y,z*cos(angle)-x*sin(angle)];
+  const ratio=approach ? Math.max(FLOOR,p.ratio-dt*Math.min(.52,.08+1.6*(p.ratio-FLOOR))) : p.ratio;
+  const next=clearStar(add(p.pos,unit(radial),-p.r*ratio));
+  const travel=add(next,ship.pos,-1);
+  ship.speed=dt ? length3(travel)/dt : 0;
+  ship.motion=unit(travel);
+  ship.pos=next;
+  ship.yaw+=angle;
+  camera();
+}
+function cruise(dt,boost) {
+  const speed=damp(Math.min(ship.speed,205),boost ? 205 : 24,boost ? 6 : 9,dt);
+  let step=speed*dt;
+  ship.motion=ship.forward;
+  for (const body of [...system.planets,system.star]) {
+    const delta=add(body.pos,ship.pos,-1), distance=length3(delta);
+    const inward=unit(delta), alignment=dot(ship.motion,inward);
+    if (alignment<=0) continue;
+    const gap=distance-body.r*(body===system.star ? FLOOR : VIEW);
+    if (gap<=.001 || alignment<.7 && gap<step) {
+      // Depart along the tangent even when the nose still points slightly inward.
+      const tangent=add(ship.motion,inward,-alignment);
+      ship.motion=length3(tangent)<.001 ? ship.right : unit(tangent);
+    } else {
+      step=Math.min(step,gap,(gap*3+.8)*dt);
+    }
+  }
+  ship.speed=dt ? step/dt : 0;
+  ship.pos=clearStar(add(ship.pos,ship.motion,step));
+}
+// Handle release edges synchronously, even between two physics steps.
+const pulseHeld=()=>pulseId!==null || keys.has('Space');
+function releasePulse() {
+  if (pulseHeld()) return;
+  jump=null;
+  brake=approach=false;
+}
+for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+  space.addEventListener(event,e=>{
+    if (e.pointerId===stick?.id) stick=null;
+    if (e.pointerId===pulseId) {
+      pulseId=null;
+      releasePulse();
+    }
+  });
+}
+window.addEventListener('keyup',e=>{
+  keys.delete(e.code);
+  if (e.code==='Space') releasePulse();
+});
+window.addEventListener('touchcancel',releasePointers);
+window.addEventListener('blur',releaseAll);
 function fly(dt) {
   steer(dt);
-  let closest=system.star, ratio=length3(add(ship.pos,closest.pos,-1))/closest.r;
-  for (const p of system.planets) {
-    if (p.ratio<ratio) { closest=p; ratio=p.ratio; }
-  }
-  advance(closest,ratio,dt);
   locate();
-  const zone=system.planets.find(p=>p.ratio<=2.6);
+  const pressed=pulseHeld();
+  if (!pressed) brake=false;
+  const facing=orbit && orbit.alignment>=Math.SQRT1_2;
+  // Turning away permits departure, but cannot substitute for releasing Pulse.
+  const thrust=pressed && !ship.hold && !(brake && facing);
+  approach=!!(thrust && facing);
+  const steering=(stick && hypot(stick.x,stick.y)>.4) || abs(ship.turn)+abs(ship.lift)>.45;
+  if (!thrust || steering) jump=null;
+  else if (!jump && !facing && target && target.ratio>VIEW+.001) startJump(target);
+  if (jump) pulseJump(dt);
+  else {
+    ship.power=damp(ship.power,thrust && !approach ? 1 : 0,7,dt);
+    if (ship.hold) ship.speed=0;
+    else if (facing || orbit && !thrust && orbit.alignment>0) glide(orbit,dt);
+    else cruise(dt,thrust);
+  }
+  locate();
+  const zone=jump ? null : system.planets.find(p=>p.ratio<=VIEW+.001);
+  // Both manual flight and completed jumps enter through this transition.
+  if (zone!==orbit) brake=!!zone && pressed;
   if (zone && zone!==orbit) {
-    $('status').textContent='Entered orbit of '+zone.name+'.';
+    $('status').textContent='Viewing orbit of '+zone.name+'.';
     sweep(220,390,.32);
   }
   orbit=zone;
+  ship.air=orbit ? ease((VIEW-orbit.ratio)/(VIEW-FLOOR)) : 0;
+  ship.skim=orbit ? ease((1.48-orbit.ratio)/.22) : 0;
+  const deep=length3(add(ship.pos,system.star.pos,-1))>EDGE;
+  if (deep && !ship.deep) $('status').textContent='Deep space. Tap Warp for a new system.';
+  ship.deep=deep;
   if (orbit && target===orbit && !orbit.found) {
     orbit.scan=Math.min(1,orbit.scan+dt/1.85);
     if (orbit.scan===1) survey(orbit);
@@ -442,11 +579,13 @@ function springs(dt) {
 }
 function update(dt) {
   clock+=dt;
+  flash=Math.max(0,flash-dt*4);
   if (!launched) return;
   hint=Math.max(0,hint-dt);
   if (warpTime) {
     const before=warpTime;
     warpTime=Math.max(0,warpTime-dt);
+    if (!warpTime) document.body.classList.remove('warping');
     if (before>WARP_TIME/2 && warpTime<=WARP_TIME/2) {
       progress.seed=(progress.seed+0x6d2b79f5)>>>0;
       progress.scanned=0;
@@ -465,20 +604,22 @@ function frame(now) {
   // Avoid rendering twice per frame on ProMotion screens. Idle at 30 Hz on the title.
   if (lastTime!==undefined && rawDt<(launched ? .014 : .031)) return;
   lastTime=now;
-  const dt=Math.min(rawDt,0.05);
   if (launched && rawDt>0) {
     sampleTime+=rawDt;
     frames++;
     if (sampleTime>=1.5) {
       const fps=frames/sampleTime;
-      const next=fps<52 ? Math.max(.5,scale-.11) : fps>58 ? Math.min(.72,scale+.055) : scale;
+      const next=clamp(scale+(fps<52 ? -.11 : fps>58 ? .055 : 0),.50,.72);
       if (next!==scale) { scale=next; sizeSpace(); }
       frames=sampleTime=0;
     }
   }
-  update(dt);
+  const dt=Math.min(rawDt,.25);
+  // Substep slow frames so the timed drive and the collision guard agree.
+  const steps=Math.ceil(dt*60);
+  for (let i=0;i<steps;i++) update(dt/steps);
   updateSound();
-  focal=Math.max(H*.99,W*.49)/(1+.085*ship.power);
+  focal=framing()/(1+.16*ship.power);
   drawSpace();
   drawCockpit(dt);
 }
@@ -494,14 +635,14 @@ precision highp float;
 precision highp sampler3D;
 out vec4 pixel;
 uniform sampler3D field;
-uniform vec2 size;
+uniform vec2 u_res;
+uniform float pixelAspect,horizon,pulse,skim,braking;
 uniform mat3 camera;
 uniform float lens,time,seed,jump;
 uniform vec3 eye;
 uniform vec4 sun,body[6],detail[6],moon[6];
 uniform int count;
 const vec3 cold=vec3(.19,.73,1.);
-const vec3 hot=vec3(1.,.29,.54);
 float noise3(vec3 p) { return textureLod(field,p/64.,0.).r; }
 float fbm(vec3 p) {
   float f=.5*noise3(p);
@@ -524,7 +665,7 @@ vec3 stars(vec3 ray,float cells,float depth) {
   vec2 uv=d.xy/abs(d.z)*cells;
   vec3 h=hash(vec3(floor(uv),cells*sign(d.z)));
   vec2 q=fract(uv)-.2-.6*h.xy;
-  float r=length(q)*size.y/cells;
+  float r=length(q)*u_res.y/cells;
   float light=exp(-r*r*3.8)*step(.958,h.z);
   if(h.z>.998) {
     light+=.66*exp(-r*.67)+.91*exp(-min(abs(q.x),abs(q.y))*78.-r*.46);
@@ -540,11 +681,11 @@ vec3 galaxy(vec3 d) {
   float mist=exp(-abs(w)*4.3);
   float clouds=smoothstep(.21,.83,billow*.54+veil*.46+.17*mist);
   float dust=fbm(p*5.7+veil*4.);
-  vec3 neb=mix(vec3(.055,.14,.55),vec3(.49,.054,.66),smoothstep(-.4,.46,d.x+veil-.5));
+  vec3 neb=mix(vec3(.055,.14,.55),vec3(.23,.08,.39),smoothstep(-.4,.46,d.x+veil-.5));
   neb=mix(neb,vec3(.06,.56,.89),smoothstep(.49,.75,billow)*.82);
-  vec3 col=vec3(.012,.013,.073)+neb*(.09+mist*1.19)*clouds*clouds;
+  vec3 col=vec3(.005,.009,.036)+neb*(.052+mist*.68)*clouds*clouds;
   float strand=exp(-abs(w+.065*(dust-.5))*18.);
-  col+=mix(vec3(.24,.37,1.),vec3(1.,.16,.55),veil)*strand*clouds*(.19+dust*.77);
+  col+=mix(vec3(.24,.37,1.),vec3(1.,.16,.55),veil)*strand*clouds*(.06+dust*.29);
   col*=.55+.74*smoothstep(.29,.66,dust);
   col+=stars(d,129.,2700.)*.59+stars(d,66.,960.)+stars(d,28.,320.)*1.52;
   return col;
@@ -569,7 +710,7 @@ vec3 ringAxis(float tilt) { return normalize(vec3(sin(tilt),cos(tilt),-.26)); }
 float bands(float u) {
   float f=noise3(vec3(u*65.,1.,7.));
   float fine=sin(145.*u)*.07+sin(76.*u)*.08;
-  return (.55+f*.39+fine)*smoothstep(1.23,1.33,u)*(1.-smoothstep(2.02,2.07,u))*
+  return (.55+f*.39+fine)*smoothstep(1.23,1.33,u)*(1.-smoothstep(1.98,2.07,u))*
     (1.-.89*smoothstep(1.74,1.76,u)*(1.-smoothstep(1.81,1.82,u)))*
     (1.-.7*smoothstep(1.93,1.94,u)*(1.-smoothstep(1.96,1.97,u)));
 }
@@ -634,8 +775,11 @@ vec3 surface(vec3 n,vec3 d,vec3 l,vec4 data,bool satellite) {
   return col;
 }
 void main() {
-  vec2 uv=(gl_FragCoord.xy-.5*size)/size.y;
-  vec3 d=camera*normalize(vec3(uv,lens));
+  vec2 uv=gl_FragCoord.xy/u_res-vec2(.5,horizon);
+  uv.x*=u_res.x/u_res.y*pixelAspect;
+  // Stereographic projection preserves circular limbs even at the canopy edges.
+  vec2 q=uv/(2.*lens);
+  vec3 d=camera*(vec3(2.*q,1.-dot(q,q))/(1.+dot(q,q)));
   float closest=hit(d,sun);
   int index=-1;
   bool satellite=false;
@@ -675,7 +819,7 @@ void main() {
     col=surface(n,d,normalize(sun.xyz-d*closest),detail[index],satellite);
     // Fractional coverage in a one-pixel band just inside the analytic limb.
     float cosine=dot(n,d);
-    float edge=.5*cosine*cosine*sphere.w*lens*size.y/max(.001,closest);
+    float edge=.5*cosine*cosine*sphere.w*lens*u_res.y/max(.001,closest);
     if(edge<.72) {
       vec3 haze=tint(int(detail[index].x))*(satellite ? .03 : .19);
       col=mix(galaxy(d)+haze,col,smoothstep(-.38,.72,edge));
@@ -687,6 +831,10 @@ void main() {
     col=galaxy(d);
   }
   col+=glow;
+  if(skim>0.) {
+    float ripple=sin(uv.y*160.+time*7.+noise3(d*14.+time)*11.);
+    col+=cold*skim*(.04+.028*ripple)*smoothstep(.12,.64,length(uv));
+  }
   if(ring>=0 && ringT>0. && ringT<closest) {
     vec4 s=body[ring];
     vec3 offset=d*ringT-s.xyz;
@@ -707,18 +855,29 @@ void main() {
     vec2 q=vec2(dot(delta,camera[0]),dot(delta,camera[1]));
     float flare=exp(-abs(q.y)*540.-abs(q.x)*6.);
     vec3 fire=mix(vec3(1.,.39,.16),vec3(1.,.65,.37),seed);
-    col+=fire*(.43*exp(-r*.19)+1.9*exp(-r*.86)+flare*.9);
+    col+=fire*(.16*exp(-r*.29)+1.38*exp(-r*1.03)+flare*.78);
     col+=vec3(1.,.91,.57)*exp(-abs(r-1.)*4.);
   }
-  if(jump>0.) {
+  float stretch=max(pulse,smoothstep(0.,.26,jump));
+  if(stretch>0.) {
     float r=length(uv);
     float angle=atan(uv.y,uv.x);
-    float ray=hash(vec3(floor(angle*90.),0.,1.)).x;
-    float dash=smoothstep(.68,1.,fract(ray*4.-time*2.7+r*.86));
-    vec3 tunnel=mix(cold,hot,ray)*(.36+dash*2.)*smoothstep(.015,.48,r);
-    col=mix(col,tunnel,smoothstep(0.,.79,jump));
-    col+=vec3(.76,.9,1.)*pow(jump,18.)/(.4+r);
+    float spoke=angle*81.;
+    vec3 h=hash(vec3(floor(spoke),3.,7.));
+    float dash=fract(h.x+time*(.74+h.y)-log(.02+r)*.48);
+    float line=exp(-abs(fract(spoke)-.5)*8.)*smoothstep(.64,1.,dash);
+    col+=mix(cold,vec3(1.),h.z)*line*stretch*3.4*smoothstep(.06,.55,r);
+    if(jump>0.) {
+      float warp=smoothstep(.2,.54,jump);
+      vec3 tube=vec3(cos(angle+r*1.7),sin(angle+r*1.7),log(r+.03)-time*4.);
+      float mist=fbm(tube*vec3(6.,6.,1.2));
+      vec3 vortex=mix(vec3(.006,.027,.19),cold,pow(mist,3.)*3.);
+      vortex+=cold*(.035+mist*.1)/(.045+r)+vec3(.84,.96,1.)*exp(-r*12.);
+      col=mix(col,vortex+line*vec3(.6,.94,1.),warp);
+      col+=vec3(.82,.95,1.)*smoothstep(.77,1.,jump)*1.45;
+    }
   }
+  col+=vec3(.36,.65,.82)*braking*.38;
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
   col=pow(max(col,vec3(0.)),vec3(.91));
   pixel=vec4(floor(col*97.+grain)/97.,1.);
@@ -739,7 +898,7 @@ function initGL() {
   if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   uniforms={};
-  for (const name of ['camera','size','lens','time','eye','seed','jump','sun','count','body','detail','moon']) {
+  for (const name of ['camera','u_res','pixelAspect','horizon','pulse','skim','braking','lens','time','eye','seed','jump','sun','count','body','detail','moon']) {
     uniforms[name]=gl.getUniformLocation(program,name);
   }
   // One tileable scalar volume shared by atmosphere, nebula, clouds and terrain.
@@ -753,27 +912,63 @@ function initGL() {
   sizeSpace();
 }
 function sizeSpace() {
-  space.width=round(W*scale);
-  space.height=round(H*scale);
-  gl.viewport(0,0,space.width,space.height);
+  const width=Math.max(1,round(W*scale)), height=Math.max(1,round(H*scale));
+  if (space.width!==width) space.width=width;
+  if (space.height!==height) space.height=height;
+  gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
+}
+function moonOffset(p) {
+  const a=clock*.096+p.phase;
+  return [1.72*cos(a),.57*sin(a+.6),1.52*sin(a)];
+}
+// Bound the projected ring and satellite in the windshield at viewing distance.
+// Blend out on descent so the surface can fill the view during a skim.
+function framing() {
+  const base=H*.86, p=jump?.planet || target;
+  if (!p || p.ratio>5 || p.ratio<2) return base;
+  const axis=unit(p.delta), center=axis.map(v=>v*VIEW);
+  const up=unit(add(ship.up,axis,-dot(ship.up,axis)));
+  let extent=2/(sqrt(VIEW*VIEW-1)+VIEW); // Projected radius divided by focal length.
+  function include(offset,r=0) {
+    const v=add(center,offset);
+    const depth=sqrt(dot(v,v)-r*r)+dot(v,axis);
+    extent=Math.max(extent,2*(abs(dot(v,up))+r)/depth);
+  }
+  if (p.moon) include(moonOffset(p),.17);
+  if (p.type===3) {
+    const s=sin(p.tilt), c=cos(p.tilt);
+    const axisX=[c,-s,0], axisZ=unit([.26*s,.26*c,1]);
+    for (let i=0;i<32;i++) {
+      const a=TAU*i/32;
+      include(add(axisX.map(v=>v*2.07*cos(a)),axisZ,2.07*sin(a)));
+    }
+  }
+  const fit=(cy-layout.top-.123*H)/extent;
+  const weight=ease((5-p.ratio)/2)*ease(p.ratio-2)*ease((p.alignment-LOCK)/(1-LOCK));
+  return mix(base,Math.min(base,fit),weight);
 }
 function drawSpace() {
   const u=uniforms, star=system.star;
-  gl.uniform2f(u.size,space.width,space.height);
+  gl.uniform2f(u.u_res,gl.drawingBufferWidth,gl.drawingBufferHeight);
+  // Cancel the subpixel aspect error from rounding each scaled dimension.
+  gl.uniform1f(u.pixelAspect,(W/H)/(gl.drawingBufferWidth/gl.drawingBufferHeight));
+  gl.uniform1f(u.horizon,1-cy/H);
+  gl.uniform1f(u.pulse,ship.power);
+  gl.uniform1f(u.skim,ship.skim);
+  gl.uniform1f(u.braking,flash);
   gl.uniform1f(u.lens,focal/H);
   gl.uniform1f(u.time,clock);
   gl.uniform1f(u.seed,star.tint);
-  gl.uniform1f(u.jump,sin(Math.PI*warpTime/WARP_TIME));
+  gl.uniform1f(u.jump,warpTime ? 1-warpTime/WARP_TIME : 0);
   gl.uniform3fv(u.eye,ship.pos);
   gl.uniform4f(u.sun,...add(star.pos,ship.pos,-1),star.r);
   gl.uniformMatrix3fv(u.camera,false,[...ship.right,...ship.up,...ship.forward]);
   gl.uniform1i(u.count,system.planets.length);
   for (const p of system.planets) {
-    const i=p.i*4, a=clock*.096+p.phase, r=p.r;
+    const i=p.i*4, r=p.r;
     bodies.set([...p.delta,r],i);
     details.set([p.type,p.phase,p.tilt,Number(p.clouds)],i);
-    moons.set([p.delta[0]+r*2.55*cos(a),p.delta[1]+r*1.22*sin(a+.6),
-      p.delta[2]+r*2.25*sin(a),p.moon ? r*.17 : 0],i);
+    moons.set([...add(p.delta,moonOffset(p),r),p.moon ? r*.17 : 0],i);
   }
   gl.uniform4fv(u.body,bodies);
   gl.uniform4fv(u.detail,details);
@@ -784,22 +979,28 @@ function drawSpace() {
 
 // Instruments and touch targets use CSS pixels. Only the transparent overlay uses device DPR.
 function resize() {
-  W=document.body.clientWidth;
-  H=document.body.clientHeight;
-  cx=W*.5; cy=H*.5;
+  const viewport=window.visualViewport;
+  W=round(viewport?.width || innerWidth);
+  H=round(viewport?.height || innerHeight);
+  Object.assign(document.body.style,{width:W+'px',height:H+'px'});
+  cx=W*.5;
+  if (!portrait && H>W) releaseAll();
   portrait=H>W;
+  document.body.classList.toggle('portrait',portrait);
   if (portrait && $('journal').open) closeLog();
-  releaseAll();
-  dpr=Math.min(devicePixelRatio||1,2);
-  cockpit.width=round(W*dpr);
-  cockpit.height=round(H*dpr);
+  $('panel').inert=space.inert=portrait || lost;
+  $('failure').inert=portrait;
+  dpr=clamp(round(devicePixelRatio||1),1,2);
+  if (cockpit.width!==W*dpr) cockpit.width=W*dpr;
+  if (cockpit.height!==H*dpr) cockpit.height=H*dpr;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   const css=getComputedStyle($('panel'));
   const left=parseFloat(css.paddingLeft), right=parseFloat(css.paddingRight);
   const top=parseFloat(css.paddingTop), bottom=parseFloat(css.paddingBottom);
   const span=W-2*Math.max(left,right);
   const bh=clamp(H*.128,44,76), bw=clamp(span*.082,44,116);
-  const by=H-bottom-bh-Math.max(4,.022*H);
+  const by=H-bottom-bh-Math.max(10,.03*H);
+  cy=round((top+by)*.5);
   const edge=Math.max(left,right)+span*.054;
   const mid=by+bh*.5, inner=edge+2*bw+4;
   const radar=Math.min(H*.195,(cx-inner)*.44);
@@ -841,14 +1042,14 @@ function label(str,x,y,size,color=ice,align='center') {
   ctx.textBaseline='middle';
   ctx.fillText(str,round(x),round(y));
 }
-function project(delta) {
-  const z=dot(delta,ship.forward), k=focal/Math.max(.01,z);
-  return {x:cx+dot(delta,ship.right)*k,y:cy-dot(delta,ship.up)*k,z};
+function project(delta,radius=0) {
+  const z=dot(delta,ship.forward);
+  const k=2*focal/Math.max(.001,sqrt(Math.max(0,dot(delta,delta)-radius*radius))+z);
+  return {x:cx+dot(delta,ship.right)*k,y:cy-dot(delta,ship.up)*k,z,radius:radius*k};
 }
 function motes(dt) {
-  const rush=sin(Math.PI*warpTime/WARP_TIME), power=ship.power+2*rush;
-  if (!launched || ship.hold && !rush) return;
-  const count=120+floor(rush*200), speed=ship.speed*.27+rush*36;
+  if (!launched || ship.hold) return;
+  const power=ship.power, count=120, speed=Math.min(38,ship.speed*.16);
   // Keep the particles fixed in space between frames, including during turns.
   for (let i=0;i<count;i++) {
     const m=dust[i] ||= {};
@@ -857,7 +1058,7 @@ function motes(dt) {
       const x=(Math.random()-.5)*W*z/focal, y=(Math.random()-.5)*H*z/focal;
       m.pos=add(add(ship.right.map(v=>v*x),ship.up,y),ship.forward,z);
     }
-    m.pos=add(m.pos,rush ? ship.forward : ship.motion,-speed*dt);
+    m.pos=add(m.pos,ship.motion,-speed*dt);
     const {x,y,z}=project(m.pos);
     m.x=x; m.y=y; m.z=z;
     if (z<.5) continue;
@@ -959,17 +1160,17 @@ function instruments() {
   if (width<42) return;
   const fs=clamp(Math.min(width*.139,bh*.235),9,16);
   const count=system.planets.filter(p=>p.found).length;
-  const mode=warpTime ? 'WARP' : ship.hold ? 'HOLD' : ship.skim>.3 ? 'SKIM' :
-    orbit ? 'ORBIT' : ship.power>.25 ? 'PULSE' : 'CRUISE';
+  const mode=ship.hold ? 'HOLD' : jump ? 'JUMP' : ship.skim>.9 ? 'SKIM' :
+    approach ? 'GLIDE' : ship.power>.25 ? 'PULSE' : orbit ? 'ORBIT' : 'CRUISE';
   for (let side=0;side<2;side++) {
     const x=side ? W-inner-width*.5 : inner+width*.5;
     const color=side ? gold : ship.power>.25 ? pink : cyan;
     const s=width*.36;
     label(side ? 'SURVEY' : mode,x,mid-bh*.29,fs,color);
-    label(side ? count+' / '+system.planets.length : round(ship.speed*10)+' m/s',x,mid+bh*.02,fs*1.4);
+    label(side ? count+' / '+system.planets.length : round(ship.speed*10)+' m/s',x,mid+bh*.02,fs*1.28);
     for (let j=0;j<12;j++) {
       const px=x-s+2*s*j/12;
-      const active=j<12*(side ? count/system.planets.length : ship.speed/78);
+      const active=j<12*(side ? count/system.planets.length : ship.speed/205);
       line(active ? color : '#343c65',Math.max(2,s*.11),px,mid+bh*.27,px-1,mid+bh*.37);
     }
   }
@@ -1003,12 +1204,44 @@ function hudLabel(str,x,y,size,color) {
   ctx.strokeText(str,round(x),round(y));
   label(str,x,y,size,color);
 }
+function markers(fs) {
+  const {left,right,top,by}=layout;
+  const margin=Math.max(left,right,W*.09)+fs*4.9;
+  const high=top+fs*4.8, low=by-fs*3.3;
+  const labels=[];
+  for (const p of system.planets) {
+    if (p.blocked) continue;
+    const {x,y,z,radius}=project(p.delta,p.r);
+    const color=p.found ? gold : cyan;
+    if (z<=0 || x<margin || x>W-margin || y<high || y>low) {
+      if (nearest!==p) continue;
+      const dx=dot(p.delta,ship.right), dy=-dot(p.delta,ship.up);
+      const side=dx<0 ? -1 : 1;
+      const scale=Math.max(.001,abs(dx)/(cx-margin),dy/(low-cy),-dy/(cy-high));
+      const horizontal=z<=0 || abs(dx)/scale>=cx-margin-1;
+      const arrow=horizontal ? side<0 ? '◀' : '▶' : dy<0 ? '▲' : '▼';
+      hudLabel(side<0 ? arrow+' '+p.name : p.name+' '+arrow,
+        horizontal ? cx+side*(cx-margin) : cx+dx/scale,cy+dy/scale,fs,color);
+      continue;
+    }
+    const r=fs*(target===p ? .86 : .58);
+    for (const [stroke,w] of [['#050a20c9',3],[color,1.3]]) {
+      line(stroke,w,x,y-r,x+r,y,x,y+r,x-r,y,x,y-r);
+    }
+    let ly=clamp(y+Math.max(radius,r)+fs*1.3,high,low);
+    if (target===p) ly=Math.max(ly,cy+3*fs);
+    while (ly>high && labels.some(q=>abs(q.x-x)<fs*10 && abs(q.y-ly)<fs*1.2)) ly-=fs*1.3;
+    labels.push({x,y:ly});
+    hudLabel(p.name+' · '+round((p.distance-p.r)*10)+' M',x,ly,fs*.92,color);
+  }
+}
 function guidance() {
-  const {top,left,right}=layout, fs=clamp(H*.03,11,17);
+  const {top}=layout, fs=clamp(H*.03,11,17);
   const color=target ? target.found ? gold : cyan : ice;
   ctx.save();
   ctx.shadowColor='#020518';
   ctx.shadowBlur=4;
+  markers(fs);
   // Heading scale and nose sight.
   for (let i=-10;i<=10;i++) {
     const offset=i-(ship.yaw*36/TAU%1), x=cx+offset*fs;
@@ -1022,50 +1255,32 @@ function guidance() {
     line(color,1.4,cx+sign*r*.55,cy-r*.64,cx+sign*r*.38,cy-r*.89);
   }
   ellipse(cx,cy,1.7,1.7,color,true);
-  if (orbit) {
+  if (ship.deep && !jump) hudLabel('DEEP SPACE — TAP WARP FOR NEW SYSTEM',cx,top+H*.108,fs,ice);
+  else if (jump) hudLabel('PULSE JUMP',cx,top+H*.108,fs,cyan);
+  else if (orbit && target===orbit) {
     telemetry(orbit);
-    const text=ship.skim>.35 ? 'ATMOSPHERE SKIM' : 'ORBITAL CRUISE';
+    const text=ship.skim>.9 ? 'ATMOSPHERE SKIM' : approach ? 'CLOSE APPROACH' : 'VIEWING ORBIT';
     hudLabel(text,cx,top+H*.108,fs,biomes[orbit.type].color);
-  }
-  if (target) {
-    const scan=orbit===target && !target.found;
-    const text=target.found ? target.name+'  /  SURVEYED' :
-      scan ? 'SCANNING  '+floor(target.scan*100)+'%' : target.name+'  ·  '+round((target.distance-target.r)*10)+' M';
-    const y=cy+(orbit ? fs*2.36 : H*.124);
-    hudLabel(text,cx,y,fs,color);
-    if (scan) {
-      line('#112542',3,cx-56,cy+fs*3.3,cx+56,cy+fs*3.3);
-      line(color,3,cx-56,cy+fs*3.3,cx-56+112*target.scan,cy+fs*3.3);
-      const y=cy+(target.scan-.5)*H*.41;
-      line(cyan+'a6',1,cx-H*.21,y,cx+H*.21,y);
+    if (!orbit.found) {
+      hudLabel('SCANNING  '+floor(orbit.scan*100)+'%',cx,cy+fs*2,fs,color);
+      line('#112542',3,cx-56,cy+fs*2.9,cx+56,cy+fs*2.9);
+      line(color,3,cx-56,cy+fs*2.9,cx-56+112*orbit.scan,cy+fs*2.9);
     }
   }
-  if (nearest && nearest!==target) {
-    const q=project(nearest.delta), dx=q.x-cx || .01,dy=q.y-cy;
-    const w=cx-Math.max(left,right)-W*.08;
-    const scale=Math.max(abs(dx)/w,abs(dy)/(dy<0 ? H*.33 : H*.21));
-    if (q.z<=0 || scale>1) {
-      ctx.save();
-      ctx.translate(cx+dx/scale,cy+dy/scale);
-      ctx.rotate(atan2(dy,dx));
-      for (const i of [0,-6]) line(cyan,2,i-5,-7,i+1,0,i-5,7);
-      ctx.restore();
-    }
-  }
-  if (hint>0 && !orbit && !stick && pulseId===null) {
+  if (hint>0 && !orbit && !stick && pulseId===null && !keys.has('Space')) {
     ctx.globalAlpha=clamp(hint);
     hudLabel('DRAG TO STEER',W*.255,H*.69,fs,ice);
     hudLabel('HOLD FOR PULSE',W*.745,H*.69,fs,ice);
   }
   ctx.restore();
   if (stick) {
-    ellipse(stick.ox,stick.oy,stick.r,stick.r,'#78faff28',true);
-    ellipse(stick.ox,stick.oy,stick.r,stick.r,'#78faff99',false,1.5);
-    ellipse(stick.ox+stick.x*stick.r,stick.oy-stick.y*stick.r,10,10,'#a4ffffbe',true);
+    ellipse(stick.ox,stick.oy,stick.r,stick.r,'#78faff55',false,1);
+    ellipse(stick.ox+stick.x*stick.r,stick.oy-stick.y*stick.r,4,4,'#a4ffff8c');
   }
 }
 function drawCockpit(dt) {
   ctx.clearRect(0,0,W,H);
+  if (warpTime) return;
   motes(dt);
   ctx.save();
   const rumble=ship.skim*1.4;
@@ -1083,10 +1298,17 @@ function drawCockpit(dt) {
 
 
 // === [SECTION 5: TOUCH INPUT & UI] ===
-function releaseAll() {
+function releasePointers() {
+  for (const id of [stick?.id,pulseId]) {
+    if (id!=null && space.hasPointerCapture(id)) space.releasePointerCapture(id);
+  }
   stick=pulseId=null;
+  releasePulse();
+}
+function releaseAll() {
   keys.clear();
-  if (ship) ship.power=0;
+  releasePointers();
+  if (ship) ship.power=ship.turn=ship.lift=0;
 }
 function launch() {
   if (launched || paused()) return;
@@ -1110,7 +1332,7 @@ function toggleHold() {
   if (!launched || paused() || warpTime) return;
   ship.hold=!ship.hold;
   $('hold').setAttribute('aria-pressed',String(ship.hold));
-  if (ship.hold) ship.speed=0;
+  if (ship.hold) { releaseAll(); ship.speed=0; }
 }
 function showInvert() {
   $('invert').setAttribute('aria-pressed',String(progress.invertY));
@@ -1148,7 +1370,7 @@ function openLog() {
 function closeLog() {
   $('journal').close();
   $('log').setAttribute('aria-expanded','false');
-  $('log').focus({preventScroll:true});
+  if (!portrait) $('log').focus({preventScroll:true});
   lastTime=undefined;
 }
 $('launch').addEventListener('click',launch);
@@ -1169,7 +1391,7 @@ space.addEventListener('pointerdown',e=>{
   unlock();
   if (e.clientX<cx) {
     if (stick) return;
-    stick={id:e.pointerId,ox:e.clientX,oy:e.clientY,x:0,y:0,r:clamp(H*.14,38,86)};
+    stick={id:e.pointerId,ox:e.clientX,oy:e.clientY,x:0,y:0,r:clamp(H*.058,18,32)};
   } else {
     if (pulseId!==null) return;
     pulseId=e.pointerId;
@@ -1183,13 +1405,6 @@ space.addEventListener('pointermove',e=>{
   stick.x=x/radius;
   stick.y=y/radius;
 });
-for (const event of ['pointerup','lostpointercapture']) {
-  space.addEventListener(event,e=>{
-    if (e.pointerId===stick?.id) stick=null;
-    if (e.pointerId===pulseId) pulseId=null;
-  });
-}
-for (const event of ['pointercancel','touchcancel','blur']) window.addEventListener(event,releaseAll);
 window.addEventListener('keydown',e=>{
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if ($('journal').open) {
@@ -1211,7 +1426,6 @@ window.addEventListener('keydown',e=>{
     keys.add(e.code);
   }
 });
-window.addEventListener('keyup',e=>keys.delete(e.code));
 for (const event of ['gesturestart','gesturechange','gestureend','contextmenu']) {
   document.addEventListener(event,e=>e.preventDefault(),{passive:false});
 }
@@ -1227,13 +1441,17 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('pageshow',()=>{ if (launched) unlock(); });
 window.addEventListener('resize',resize);
-window.addEventListener('orientationchange',()=>requestAnimationFrame(resize));
+window.addEventListener('orientationchange',()=>{
+  resize();
+  requestAnimationFrame(resize);
+  setTimeout(resize,300);
+});
 window.visualViewport?.addEventListener('resize',resize);
 function unavailable(message) {
   lost=true;
   $('reason').textContent=message;
   $('failure').hidden=false;
-  $('panel').inert=true;
+  $('panel').inert=space.inert=true;
   releaseAll();
   updateSound();
 }
@@ -1247,7 +1465,7 @@ function restore() {
     initGL();
     lost=false;
     $('failure').hidden=true;
-    $('panel').inert=false;
+    $('panel').inert=space.inert=portrait;
     lastTime=undefined;
   } catch (error) {
     console.error(error);
