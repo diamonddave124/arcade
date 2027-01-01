@@ -1466,6 +1466,8 @@ function markers(fs) {
   if (card && !card.found) reserve(cx,cy+fs*2.4,fs*6,fs);
   const minX=Math.max(left,W*.09), maxX=W-Math.max(right,W*.09);
   const overlaps=(q,x,y,w,h)=>abs(q.x-x)<q.w+w && abs(q.y-y)<q.h+h;
+  const fits=(x,y,w,h)=>x-w>=minX && x+w<=maxX && y>=high && y<=low &&
+    !occupied.some(q=>overlaps(q,x,y,w,h));
   const visible=[];
   let edge=null,guideBox=null;
   for (const p of system.bodies) {
@@ -1477,8 +1479,7 @@ function markers(fs) {
       if (p===target || (!edge && p===nearest)) edge={p,z,color};
     } else visible.push({p,x,y,radius,color});
   }
-  if (edge) {
-    const {p,z,color}=edge;
+  function drawGuide({p,z,color}) {
     const dx=dot(p.delta,ship.right), dy=-dot(p.delta,ship.up);
     const side=dx<0 ? -1 : 1;
     const scale=Math.max(.001,abs(dx)/(cx-margin),dy/(low-cy),-dy/(cy-high));
@@ -1491,17 +1492,26 @@ function markers(fs) {
     const ax=clamp(horizontal ? cx+side*(cx-margin) : cx+dx/scale,minX+half,maxX-half);
     const ceiling=card && ax-half<bounds.x+bounds.w ? Math.min(low,bounds.y-fs) : low;
     const ay=clamp(cy+dy/scale,high,ceiling);
+    if (p!==target) {
+      // Slide along the same edge, or omit the unlocked guide for this frame.
+      for (const step of [0,1,-1,2,-2,3,-3]) {
+        const x=horizontal ? ax : ax+step*fs*2;
+        const y=horizontal ? ay+step*fs*2 : ay;
+        if (!fits(x,y,half,fs*.7)) continue;
+        hudLabel(guide,x,y,fs,color);
+        break;
+      }
+      return;
+    }
     hudLabel(guide,ax,ay,fs,color);
     guideBox={x:ax,y:ay,w:half,h:fs*.7};
     occupied.push(guideBox);
   }
+  if (edge && edge.p===target) drawGuide(edge);
   for (const {p,x,y,radius,color} of visible) {
     const r=fs*(target===p ? .86 : .58);
     const pad=r*(p.star ? 1.6 : 1)+3;
-    if (guideBox && overlaps(guideBox,x,y,pad,pad)) {
-      if (p===target && p!==card) labels.push({p,x,y,offset:pad,color});
-      continue;
-    }
+    if (p!==target && guideBox && overlaps(guideBox,x,y,pad,pad)) continue;
     if (p.star) {
       line(color,1.4,x,y-r*1.6,x+r*1.6,y,x,y+r*1.6,x-r*1.6,y,x,y-r*1.6);
     }
@@ -1519,12 +1529,11 @@ function markers(fs) {
     const half=ctx.measureText(text).width/2+5;
     const lx=clamp(x,minX+half,maxX-half);
     const base=clamp(Math.max(y+offset,p===target ? cy+3*fs : high),high,low);
-    const fits=(px,py)=>px-half>=minX && px+half<=maxX && py>=high && py<=low &&
-      !occupied.some(q=>overlaps(q,px,py,half,fs*.68));
+    const labelFits=(px,py)=>fits(px,py,half,fs*.68);
     let px=lx, py;
     for (const step of [0,1,-1,2,-2,3,-3]) {
       const ly=base+step*fs*1.45;
-      if (fits(lx,ly)) { py=ly; break; }
+      if (labelFits(lx,ly)) { py=ly; break; }
     }
     if (py===undefined) {
       if (p!==target) continue;
@@ -1533,14 +1542,15 @@ function markers(fs) {
       for (let col=minX+half+fs;col<maxX-half;col+=fs) columns.push(col);
       search: for (const col of columns) {
         for (let row=low;row>=high;row-=fs) {
-          if (fits(col,row)) { px=col; py=row; break search; }
+          if (labelFits(col,row)) { px=col; py=row; break search; }
         }
       }
     }
-    if (py===undefined || !fits(px,py)) continue;
+    if (py===undefined || !labelFits(px,py)) continue;
     reserve(px,py,half,fs*.68);
     hudLabel(text,px,py,size,color);
   }
+  if (edge && edge.p!==target) drawGuide(edge);
 }
 function guidance() {
   const {top}=layout, fs=clamp(H*.03,11,17);
