@@ -1,3 +1,5 @@
+import { multiplier } from './oaths.js';
+
 // Permanent purchases change draft eligibility or presentation only.
 export const vault = { dying:60, quicksilver:80, crown:100, tithe:120 };
 export const palettes = {
@@ -60,11 +62,12 @@ export function tally(sim, win, run) {
   if (run?.risk) total.altar = 1;
   return total;
 }
-export function payout(sv, total, grace) {
+export function payout(sv, total, grace, heat = 0) {
   const base = 5 + 20*total.stripped + 2*(total.parries+total.perfects) + 10*total.rounds;
   const done = sv.bounties.filter(id => total[id] >= goals[id][1]);
   const bonus = done.length * 12;
-  const earned = Math.round(base*(grace ? 1 : 1.2)) + bonus;
+  const reward = Math.round(base*(grace ? 1 : 1.2)) + bonus;
+  const earned = Math.round(reward * multiplier(grace ? 0 : heat));
   sv.embers += earned;
   sv.bounties = fill(sv.bounties.filter(id => !done.includes(id)),sv.bounties);
   return { earned, bonus, done };

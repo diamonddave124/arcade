@@ -193,7 +193,7 @@ function offer() {
 }
 function roundEnd(win) {
   run.endRound(sim,win,sv);
-  if (run.stage === 'results') run.payout = payout(sv,run.total,run.grace);
+  if (run.stage === 'results') run.payout = payout(sv,run.total,run.grace,run.heat);
   save();
   audio.ambient(.45);
   if (run.stage !== 'results') return offer();
@@ -867,7 +867,7 @@ function startSim() {
     const { ink, hot } = palettes[sv.palette];
     sim.kit = { ...sim.kit, ink, hot };
   }
-  runHud.innerHTML = run ? `<span></span><br>${icons(run)}` : '';
+  runHud.innerHTML = run ? `<span></span>${run.heat ? ` <b>HEAT ${run.heat}</b>` : ''}<br>${icons(run)}` : '';
   ui.setSkills(sim.aspect);
   trail.clear();
   trail.set(chipA.set(sim.kit.ink), chipB.set(sim.kit.hot));

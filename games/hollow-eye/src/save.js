@@ -1,3 +1,4 @@
+import { loadOaths } from './oaths.js';
 import { BOSS } from './data.js';
 import { bossOf } from './duel.js';
 import { aspectOf } from './aspects.js';
@@ -34,6 +35,7 @@ export function loadSave() {
   // Discovery keys are additive. Older builds still own their page entries.
   unlockWings(sv);
   loadProgress(sv);
+  loadOaths(sv);
   return sv;
 }
 export function saveGame(sv) {

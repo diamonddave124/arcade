@@ -1,3 +1,4 @@
+import { curses, modifiers, toggleGrace, selectOaths } from '../src/oaths.js';
 import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
 import { ASPECTS } from '../src/aspects.js';
@@ -199,4 +200,60 @@ assert.deepEqual(legacy.gauntlet,{completed:1});
 assert.equal(assisted.grade,undefined);
 assert.equal(legacy.bestGrade,'S');
 assert.deepEqual(legacy.lay.heavy,[2,3,4,.8]);
+assert.equal(legacy.bestHeat,undefined);
+const ids = curses.map(([id])=>id);
+assert.deepEqual([...new Set(Array.from({length:64},(_,mask)=>
+  modifiers(ids.filter((_,i)=>mask & (1<<i))).heat))].sort((a,b)=>a-b),
+  [0,1,2,3,4,5,6,7,8,9,10]);
+const oathSave = {weapon:'sword',selectedAspect:'warden',grace:true};
+selectOaths(oathSave,ids);
+assert.deepEqual(oathSave.activeOaths,[]);
+oathSave.gauntlet = {completed:1};
+selectOaths(oathSave,ids);
+assert.equal(oathSave.grace,false);
+toggleGrace(oathSave);
+assert.deepEqual(oathSave.activeOaths,[]);
+oathSave.activeOaths = ids;
+const hot = new Gauntlet(oathSave);
+assert.equal(hot.grace,0);
+assert.deepEqual(hot.mods,{heat:10,timing:.82,cards:2,speed:1.12,heal:.5,damage:1.15,stagger:.78,surge:.82});
+const heated = setup('warden',[]);
+hot.enter(heated);
+assert.equal(heated.bossRate,1.12);
+assert.equal(heated.incoming,1.15);
+heated.p.surge = 0;
+heated.addSurge(1);
+assert.equal(heated.p.surge,.82);
+heated.p.od = 1;
+heated.boons.restore(1);
+assert.equal(heated.p.od,1+.82*heated.powerTime/5);
+heated.p.od = 0;
+heated.tryAction("guard");
+assert.equal(heated.p.win,.235*.82);
+heated.b.state = "stagger";
+heated.stepBoss(3.91);
+assert.equal(heated.b.state,"idle");
+heated.p.hp = 10;
+hot.endRound(heated,true,oathSave);
+assert.equal(hot.hp,10+heated.p.maxHp/8);
+for (const stage of ['second','greed','final']) {
+  hot.stage = stage;
+  const hand = hot.draft();
+  assert.equal(new Set(hand).size,2);
+  assert.equal(hand,hot.draft());
+  hot.choose(hand[0]);
+}
+hot.round = 3;
+hot.endRound(heated,false,oathSave);
+assert.equal(oathSave.bestHeat,undefined);
+hot.endRound(heated,true,oathSave);
+assert.equal(oathSave.bestHeat,10);
+assert.deepEqual(oathSave.bestHeatByWeapon,{sword:10});
+for (const practice of [null,{speed:1}]) {
+  heated.practice = practice;
+  heated.reset();
+  assert.deepEqual(heated.oaths,modifiers());
+  assert.equal(heated.incoming,1);
+  assert.equal(heated.bossRate,1);
+}
 console.log('PASS: 24 Boons + Glass Vow, 15 pairs, depth, cooldown, drafts, endurance, GRACE and legacy records');
