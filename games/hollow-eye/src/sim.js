@@ -576,8 +576,7 @@ export class Sim {
     dmg *= this.incoming;
     this.s.damageTaken += Math.min(dmg, p.hp - (this.practice ? 1 : 0));
     p.hp -= dmg;
-    if (this.boons && p.hp > 0 && p.hp < .25*p.maxHp && p.hp+dmg >= .25*p.maxHp)
-      this.boons.emit('lowHP');
+    if (p.hp > 0 && p.hp <= .25*p.maxHp) this.boons?.emit('lowHP');
   }
   // Returns what happened when something strikes the player.
   strike(id, dmg, sx, sz, parry, string = null) {

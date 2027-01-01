@@ -53,7 +53,7 @@ export const boons = {
     b.stamina(40);
     b.hit('ring',145,22);
   }),
-  dying: card('Dying Ember','♢','Below 25% HP · shield +2 Surge once','lowHP', b => {
+  dying: card('Dying Ember','♢','At ≤25% HP · shield +2 Surge once','lowHP', b => {
     b.sim.p.inv = 1.5;
     b.restore(2);
     b.sim.emit('boon','shield');
@@ -98,6 +98,7 @@ export class BoonBus {
   }
   proc(id, apply = boons[id].apply) {
     if (!this.owned.has(id) || this.sim.time + 1e-9 < this.ready[id]) return;
+    // Dying Ember stays spent until Gauntlet.enter installs the next round's bus.
     this.ready[id] = this.sim.time + (id === 'dying' ? Infinity : id === 'tithe' ? 4 : .15);
     apply(this);
   }

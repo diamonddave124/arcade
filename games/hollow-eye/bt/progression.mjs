@@ -144,20 +144,44 @@ function pool(unlocks) {
 }
 assert.deepEqual(pool([]),[]);
 assert.deepEqual(pool(Object.keys(vault)),Object.keys(vault));
-const low = fight('dying');
-for (let round=0;round<2;round++) {
-  low.p.hp=100;
-  low.p.surge=0;
-  low.takeDamage(75);
-  assert.equal(low.p.surge,0);
-  low.takeDamage(1);
-  assert.equal(low.p.surge,2);
-  assert.ok(low.p.inv>0);
-  low.time+=6;
-  low.p.hp=40;
-  low.takeDamage(20);
-  assert.equal(low.p.surge,2);
-  low.boons = new BoonBus(low,['dying']);
+const emberRun = new Gauntlet(sv,()=>0);
+emberRun.owned = ['dying'];
+const low = new Sim(()=>{});
+emberRun.enter(low);
+low.p.surge = 0;
+low.takeDamage(.75*low.p.maxHp);
+assert.equal(low.p.hp,.25*low.p.maxHp);
+assert.equal(low.p.surge,2,'Dying Ember triggers at exactly 25% HP');
+assert.ok(low.p.inv>0);
+low.time += 6;
+low.takeDamage(1);
+assert.equal(low.p.surge,2,'Dying Ember is spent for Round 1');
+
+emberRun.endRound(low,true,sv);
+assert.equal(emberRun.round,2);
+// The normal round-clear heal lifts HP above 25%. Seed a low carryover
+// to exercise the first hit from below the threshold through round entry.
+emberRun.hp = .2*low.p.maxHp;
+low.reset();
+emberRun.enter(low);
+assert.ok(low.p.hp < .25*low.p.maxHp);
+low.p.surge = 0;
+low.takeDamage(1);
+assert.equal(low.p.surge,2,'Dying Ember resets and triggers from low HP in Round 2');
+assert.ok(low.p.inv>0);
+low.time += 6;
+low.takeDamage(1);
+assert.equal(low.p.surge,2,'Dying Ember is spent for Round 2');
+
+for (const excess of [0,1]) {
+  // Use a fresh Round 2 entry so a spent proc cannot mask a lethal trigger.
+  const lethal = new Sim(()=>{});
+  emberRun.enter(lethal);
+  lethal.p.surge = 0;
+  lethal.takeDamage(lethal.p.hp+excess);
+  assert.ok(lethal.p.hp<=0);
+  assert.equal(lethal.p.surge,0,'Lethal damage never grants Surge');
+  assert.equal(lethal.p.inv,0,'Lethal damage never grants the shield');
 }
 const heavy = fight('tithe','double','fault');
 heavy.p.hp=50;
