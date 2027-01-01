@@ -30,14 +30,22 @@ svg { width:23px; height:23px; fill:currentColor }
 #help { gap:9px; font-size:13px; letter-spacing:.14em; text-shadow:1px 2px #14110f }
 #help span { border:2px solid; width:19px; height:19px; line-height:16px; border-radius:50%; letter-spacing:0 }
 #help:hover { color:#f2b705 }
-#info { position:absolute; inset:0; background:#0e0a08bb; display:grid; place-items:center; padding:calc(env(safe-area-inset-top) + 6px) 12px calc(env(safe-area-inset-bottom) + 6px) }
+#info {
+  --room:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+  position:absolute; inset:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 12px)
+                           calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 12px);
+  max-height:var(--room); background:#0e0a08bb; box-shadow:0 0 0 100vmax #0e0a08bb;
+  display:grid; grid-template-rows:minmax(0,1fr); place-items:center;
+}
+#info article { max-height:var(--room); overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain }
+#info article, #info article * { touch-action:pan-y }
 article { background:#f4ede1; color:#14110f; width:min(416px,100%); padding:2em; font:bold clamp(13px,min(3.8vw,2.22dvh),16px)/1.35 Arial,sans-serif; clip-path:polygon(1% 1%,98% 0,100% 98%,4% 100%,0 96%) }
 h2 { font:900 1.7em Georgia,serif; margin:0 0 .65em; text-align:center; text-transform:uppercase }
 p { margin:.8em 0 }
 b { color:#a12d14; text-transform:uppercase }
 #close { position:relative; width:100%; background:#14110f; color:#f2b705; margin-top:1.4em }
 @media(max-height:530px) and (orientation:landscape) {
-  article { width:min(94vw,800px); padding:1.4em; font-size:min(3.6dvh,14px) }
+  article { width:min(100%,800px); padding:1.4em; font-size:clamp(13px,3.6dvh,14px) }
   article div { columns:2; column-gap:2em }
   p { break-inside:avoid; margin:0 0 .5em }
   #close { margin-top:.5em }
@@ -415,7 +423,6 @@ function impact(e){
     effects.push({kind:'score',x:f.x,y:f.y,text:'+'+fmt(value),life:.8,total:.8});
     run.chain=Math.max(run.chain,shot.kills);record(shot.kills);
   }
-  if(foes.every(f=>f.dead)) wave();
 }
 function finishShot(){
   const {kills,bank,counter}=shot, good=bank||kills>=2;
@@ -430,6 +437,7 @@ function finishShot(){
     banner(high?'HIGH NOON':'HIGH NOON ENDED');
   }else if(result) banner(result);
   run.high=high;shot=null;
+  if(mode==='play' && foes.every(f=>f.dead)) wave();
 }
 function tick(dt){
   if(mode!=='play')return;
@@ -458,12 +466,12 @@ function tick(dt){
   }
   if(shot){
     shot.t+=dt;
-    while(shot && shot.t>=.03 && freeze<=0){
+    while(shot.i<shot.path.length && shot.t>=.03 && freeze<=0){
       shot.t-=.03;
       const e=shot.path[shot.i++];
       trail.points.push(e.b);impact(e);
-      if(shot.i===shot.path.length)finishShot();
     }
+    if(shot.i===shot.path.length && freeze<=0)finishShot();
   }else{
     if(trail && (trail.life-=dt)<=0)trail=null;
     run.invuln=Math.max(0,run.invuln-world);
@@ -815,7 +823,7 @@ function preview(){
 function actionArt(){
   if(trail){
     const pts=trail.points.slice();
-    if(shot){
+    if(shot && shot.i<shot.path.length){
       const e=shot.path[shot.i];
       pts.push(point(e.a,direction(e.a,e.b),dist(e.a,e.b)*Math.min(1,shot.t/.03)));
     }
@@ -1012,6 +1020,7 @@ function pause(){
 }
 function instructions(open){
   $('info').hidden=!open;
+  if(open)$('info').querySelector('article').scrollTop=0;
   for(const id of ['home','action','help','mute'])$(id).inert=open;
   $(open?'close':'help').focus({preventScroll:true});
 }
@@ -1053,7 +1062,10 @@ canvas.addEventListener('pointerup',e=>{
 });
 for(const event of ['pointercancel','lostpointercapture'])
   canvas.addEventListener(event,e=>{if(aim?.id===e.pointerId)aim=null});
-for(const event of ['gesturestart','gesturechange','gestureend','dblclick','contextmenu','touchmove'])
+document.addEventListener('touchmove',e=>{
+  if(e.touches.length!==1 || !e.target.closest('#info article'))e.preventDefault();
+},{passive:false});
+for(const event of ['gesturestart','gesturechange','gestureend','dblclick','contextmenu'])
   document.addEventListener(event,e=>e.preventDefault(),{passive:false});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
