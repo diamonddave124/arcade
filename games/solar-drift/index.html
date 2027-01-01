@@ -898,6 +898,10 @@ vec3 corona(vec3 d,vec2 uv,vec4 s,vec3 hue,float closest,bool pulsar) {
   }
   return col;
 }
+float ringVisibility(vec3 offset,vec3 lightDir,float radius) {
+  if(dot(offset,lightDir)>=0.) return 1.;
+  return smoothstep(.982,1.012,length(cross(offset,lightDir))/radius);
+}
 vec3 scene(vec2 uv) {
   // Stereographic projection preserves circular limbs even at the canopy edges.
   vec2 q=uv/(2.*lens);
@@ -962,11 +966,16 @@ vec3 scene(vec2 uv) {
     vec3 offset=d*ringT-s.xyz;
     float u=length(offset)/s.w;
     if(u>1.23 && u<2.07) {
-      vec3 l=normalize(sun.xyz-d*ringT);
-      float shadow=dot(offset,l)<0. ? smoothstep(.982,1.012,length(cross(offset,l))/s.w) : 1.;
+      vec3 point=d*ringT;
+      float primary=ringVisibility(offset,normalize(sun.xyz-point),s.w);
+      vec3 light=lightHue*primary;
+      if(binary) {
+        float secondaryLight=ringVisibility(offset,normalize(companion.xyz-point),s.w);
+        light=light*vec3(.78,.65,.42)+vec3(.23,.42,.67)*secondaryLight;
+      }
       float a=bands(u);
       vec3 rock=mix(vec3(.63,.26,.35),vec3(1.24,.9,.59),a);
-      rock*=lightHue*(.055+.945*shadow);
+      rock*=.055*lightHue+.945*light;
       col=mix(col,rock,clamp(a,0.,1.));
     }
   }
@@ -1206,25 +1215,27 @@ function motes(dt) {
     m.x=x; m.y=y; m.z=z;
     if (z<.5) continue;
     const streak=Math.min(.6,(.023+power*1.18)/z);
-    ctx.globalAlpha=clamp((.65+.37*power)*(1-z/18));
-    if (close && i%2===0) {
+    const spark=close && i%2===0;
+    const flicker=spark ? .89+.48*sin(clock*2.1+i*7) : close ? .49 : 1;
+    const opacity=clamp((.65+.37*power)*(1-z/18)*flicker);
+    if (opacity<=0) continue;
+    ctx.globalAlpha=opacity;
+    if (spark) {
       const size=clamp(11/z,.65,3.4), color=biomes[type].color;
-      ctx.globalAlpha*=.89+.48*sin(clock*2.1+i*7);
       if (haze) {
-        ctx.globalAlpha*=.17;
+        ctx.globalAlpha=opacity*.17;
         ellipse(x,y,size*6,size,color,true);
         ellipse(x,y,size*3,size*.54,ice,true);
       } else if (type===0) {
-        ctx.globalAlpha*=.36;
+        ctx.globalAlpha=opacity*.36;
         ellipse(x,y,size*2,size*2,color,true);
-        ctx.globalAlpha*=2.5;
+        ctx.globalAlpha=opacity*.9;
         line('#ffcb78',size,x,y,x-.35*size,y+1.6*size);
       } else {
         line(color,.9,x-size*1.5,y,x+size*1.5,y);
         line(ice,1,x,y-size,x,y+size);
       }
     } else {
-      if (close) ctx.globalAlpha*=.49;
       line(i%4 ? '#c5eaff' : cyan,1,x,y,x+(cx-x)*streak,y+(cy-y)*streak+.7);
     }
   }
@@ -1459,6 +1470,10 @@ function markers(fs) {
     const {x,y,z,radius}=project(p.delta,p.r);
     const color=p.star ? badge(p).color : p.found ? gold : cyan;
     if (z<=0 || x<margin || x>W-margin || y<high || y>low) {
+      if (p===target) {
+        if (p!==card) labels.push({p,x,y,offset:0,color});
+        continue;
+      }
       if (nearest!==p) continue;
       const dx=dot(p.delta,ship.right), dy=-dot(p.delta,ship.up);
       const side=dx<0 ? -1 : 1;
@@ -1493,14 +1508,27 @@ function markers(fs) {
     const half=ctx.measureText(text).width/2+5;
     const lx=clamp(x,Math.max(left,W*.09)+half,W-Math.max(right,W*.09)-half);
     const base=clamp(Math.max(y+offset,p===target ? cy+3*fs : high),high,low);
-    // Keep labels near their own diamond. Drop distant names if all slots are full.
+    const fits=(px,py)=>py>=high && py<=low &&
+      !occupied.some(q=>abs(q.x-px)<q.w+half && abs(q.y-py)<q.h+fs*.68);
+    let px=lx, py;
     for (const step of [0,1,-1,2,-2,3,-3]) {
       const ly=base+step*fs*1.45;
-      if (ly<high || ly>low || occupied.some(q=>abs(q.x-lx)<q.w+half && abs(q.y-ly)<q.h+fs*.68)) continue;
-      reserve(lx,ly,half,fs*.68);
-      hudLabel(text,lx,ly,size,color);
-      break;
+      if (fits(lx,ly)) { py=ly; break; }
     }
+    if (py===undefined) {
+      if (p!==target) continue;
+      // The lock is placed first. Search beyond its local slots before
+      // reserving a last-resort readout below the sight on tiny screens.
+      px=cx;
+      py=clamp(cy+3*fs,high,low);
+      search: for (const col of [lx,cx,margin+half,W-margin-half]) {
+        for (let row=low;row>=high;row-=fs) {
+          if (fits(col,row)) { px=col; py=row; break search; }
+        }
+      }
+    }
+    reserve(px,py,half,fs*.68);
+    hudLabel(text,px,py,size,color);
   }
 }
 function guidance() {
