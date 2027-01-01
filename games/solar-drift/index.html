@@ -108,7 +108,7 @@ body.portrait #rotate { display: grid }
 </style>
 </head>
 <body>
-<canvas id="space" aria-label="Space flight. Hold left for Pulse Drive. Drag right to look."></canvas>
+<canvas id="space" aria-label="Space flight. Hold right for Pulse Drive. Drag left to look."></canvas>
 <canvas id="cockpit" aria-hidden="true"></canvas>
 <div id="status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <main id="panel">
@@ -220,7 +220,7 @@ const spectra = [
     fire:[1,.54,.085],light:[1.18,1,.79],void:[.006,.018,.069],dust:[1,.47,.095]},
   {name:'O-Class Blue Hypergiant',short:'O-CLASS',r:43,color:'#66eaff',temp:'41,000 K',note:'Supersonic stellar wind',
     fire:[.08,.76,1],light:[.72,1.09,1.37],void:[.004,.013,.085],dust:[.07,.51,1]},
-  {name:'M-Class Red Supergiant',short:'M-CLASS',r:55,color:'#ff9164',temp:'3,420 K',note:'Carbon-rich outer shells',
+  {name:'M-Class Red Supergiant',short:'M-CLASS',r:92,color:'#ff9164',temp:'3,420 K',note:'Carbon-rich outer shells',
     fire:[1,.21,.036],light:[1.39,.78,.57],void:[.058,.007,.022],dust:[.89,.18,.064]},
   {name:'Neutron Pulsar',short:'PULSAR',r:20,color:'#adccff',temp:'960,000 K',note:'Twin magnetic polar jets',
     fire:[.47,.75,1],light:[.82,.9,1.42],void:[.018,.006,.085],dust:[.35,.22,1]},
@@ -341,7 +341,10 @@ function generateSystem(seed,scanned=0,legacyMap=false) {
   // Undo the seed step modulo 2^32 so consecutive warps visit all five spectra.
   const sequence=Math.imul(seed-FIRST,3696798301)>>>0;
   const kind=sequence%spectra.length, spec=spectra[kind];
-  const star={star:true,i:6,kind,r:spec.r,pos:[-365-rand()*25,88+rand()*22,420+rand()*24],
+  // Backlight the arrival world without crowding its viewing shell.
+  const red=kind===2;
+  const star={star:true,i:6,kind,r:spec.r,
+    pos:[(red ? -490 : -395)-rand()*25,88+rand()*22,(red ? 530 : 475)+rand()*24],
     tint:rand(),temp:spec.temp,note:spec.note,found:!!(scanned&64),scan:scanned&64 ? 1 : 0};
   const planets=[], types=biomes.map((_,i)=>i);
   const count=first ? 6 : legacyMap ? 5+floor(rand()*2) : 4+floor(rand()*3);
@@ -383,9 +386,9 @@ function face(delta) {
   ship.yaw=atan2(delta[0],delta[2]);
   ship.pitch=clamp(atan2(delta[1],hypot(delta[0],delta[2])),-MAX_PITCH,MAX_PITCH);
 }
-function enterSystem() {
+function enterSystem(idle=false) {
   system=generateSystem(progress.seed,progress.scanned,progress.legacyMap);
-  ship={pos:[0,0,0],motion:[0,0,1],yaw:0,pitch:0,roll:0,turn:0,lift:0,power:0,speed:0,air:0,skim:0,hold:false};
+  ship={idle,departing:false,pos:[0,0,0],motion:[0,0,1],yaw:0,pitch:0,roll:0,turn:0,lift:0,power:0,speed:0,air:0,skim:0,hold:false};
   jump=orbit=target=nearest=null;
   brake=approach=false;
   face(system.planets[0].pos);
@@ -453,7 +456,9 @@ function warp() {
   jump=orbit=target=nearest=null;
   brake=approach=false;
   warpTime=WARP_TIME;
-  flash=ship.skim=ship.air=ship.speed=0;
+  flash=ship.skim=ship.air=ship.speed=ship.roll=0;
+  camera();
+  for (const k in spring) spring[k]=velocity[k]=0;
   hint=0;
   sweep(75,1180,CHARGE+.12);
 }
@@ -564,6 +569,8 @@ function fly(dt) {
   locate();
   const pressed=pulseHeld();
   if (!pressed) brake=false;
+  if (pressed || ship.turn || ship.lift) ship.idle=false;
+  ship.departing=false;
   const facing=orbit && orbit.alignment>=Math.SQRT1_2 && (!target || target===orbit);
   // Turning away permits departure, but cannot substitute for releasing Pulse.
   const thrust=pressed && !ship.hold && !(facing && (brake || orbit.star));
@@ -574,9 +581,12 @@ function fly(dt) {
   if (jump) pulseJump(dt);
   else {
     ship.power=damp(ship.power,thrust && !approach ? 1 : 0,7,dt);
-    if (ship.hold) ship.speed=0;
+    if (ship.hold || ship.idle) ship.speed=0;
     else if (facing || orbit && !thrust && orbit.alignment>0) glide(orbit,dt);
-    else cruise(dt,thrust);
+    else {
+      ship.departing=!!orbit;
+      cruise(dt,thrust);
+    }
   }
   locate();
   const zone=jump ? null : system.bodies.find(p=>p.ratio<=VIEW+.001);
@@ -598,7 +608,7 @@ function fly(dt) {
   }
 }
 function springs(dt) {
-  const goal={x:-ship.turn*H*.018,y:ship.lift*H*.016,r:-ship.turn*.024,z:ship.power*.024+warpPower()*.021};
+  const goal={x:-ship.turn*H*.018,y:ship.lift*H*.016,r:-ship.turn*.024,z:ship.power*.024};
   for (const k in goal) {
     velocity[k]+=((goal[k]-spring[k])*160-19*velocity[k])*dt;
     spring[k]+=velocity[k]*dt;
@@ -610,19 +620,20 @@ function update(dt) {
   if (!launched) return;
   hint=Math.max(0,hint-dt);
   if (warpTime) {
-    const before=warpTime;
     warpTime=warpTime<=dt+1e-8 ? 0 : warpTime-dt;
-    if (before>ARRIVAL && warpTime<=ARRIVAL) {
-      sweep(155,31,ARRIVAL+.18);
+    if (!warpTime) {
+      sweep(144,29,.84);
       progress.seed=(progress.seed+WARP_STEP)>>>0;
       progress.legacyMap=false;
       progress.scanned=0;
       progress.systems++;
-      enterSystem();
+      enterSystem(true);
       save();
       $('status').textContent='Warped to the '+system.name+' system.';
     }
-  } else fly(dt);
+    return;
+  }
+  fly(dt);
   springs(dt);
 }
 function frame(now) {
@@ -752,8 +763,34 @@ float bands(float u) {
     (1.-.89*smoothstep(1.74,1.76,u)*(1.-smoothstep(1.81,1.82,u)))*
     (1.-.7*smoothstep(1.93,1.94,u)*(1.-smoothstep(1.96,1.97,u)));
 }
-vec3 surface(vec3 n,vec3 d,vec3 l,vec4 data,bool satellite) {
+// Direct light from each disk is evaluated separately, including ring shadows.
+float sunlight(vec3 n,vec3 l,vec3 axis,bool ringed) {
+  float mu=dot(n,l);
+  float diffuse=smoothstep(-.035,.085,mu)*(.16+.97*max(0.,mu));
+  float slope=dot(l,axis);
+  if(ringed && abs(slope)>.0001) {
+    float t=-dot(n,axis)/slope;
+    if(t>0.) diffuse*=1.-.88*bands(length(n+t*l));
+  }
+  return diffuse;
+}
+vec3 surface(vec3 n,vec3 d,vec3 point,vec4 data,bool satellite) {
   int k=int(data.x);
+  vec3 l=normalize(sun.xyz-point);
+  vec3 axis=ringAxis(data.z);
+  bool ringed=k==3 && !satellite;
+  float mu=dot(n,l);
+  vec3 shine=reflect(d,n);
+  vec3 direct=lightHue*sunlight(n,l,axis,ringed);
+  vec3 spec=direct*pow(max(0.,dot(shine,l)),58.);
+  if(kind==4) {
+    vec3 l2=normalize(companion.xyz-point);
+    vec3 blue=vec3(.23,.42,.67)*sunlight(n,l2,axis,ringed);
+    direct=direct*vec3(.78,.65,.42)+blue;
+    spec=spec*vec3(.78,.65,.42)+blue*pow(max(0.,dot(shine,l2)),58.);
+    mu=max(mu,dot(n,l2));
+  }
+  float night=1.-smoothstep(-.24,-.035,mu);
   vec3 v=n;
   v.xy=turn(data.z)*v.xy;
   v.xz=turn(time*.026+data.y)*v.xz;
@@ -761,55 +798,68 @@ vec3 surface(vec3 n,vec3 d,vec3 l,vec4 data,bool satellite) {
   float g=fbm(v*19.+f*2.5);
   float h=f+.26*(g-.5);
   vec3 land,emission=vec3(0.);
-  vec3 atmosphere=tint(k);
-  float light=dot(n,l);
-  float rim=clamp(1.+dot(n,d),0.,1.);
-  float clouds=0.;
+  float gloss=0.;
   if(satellite) {
-    land=mix(vec3(.2,.14,.33),vec3(.92,.78,.87),smoothstep(.3,.68,h));
-    atmosphere=vec3(.32,.24,.51);
+    float pits=noise3(v*14.+f);
+    land=mix(vec3(.17,.15,.2),vec3(.96,.88,.77),smoothstep(.23,.72,h));
+    land*=.66+.34*smoothstep(.22,.38,pits)+.25*exp(-abs(pits-.39)*34.);
   } else if(k==0) {
-    float lava=exp(-abs(h-.49)*55.);
-    land=mix(vec3(.17,.038,.13),vec3(.56,.15,.12),g);
-    emission=vec3(1.,.18,.016)*lava*1.8+vec3(1.,.7,.2)*pow(lava,5.);
+    // Broken basalt plates. A narrow hot core inside a broader red afterglow.
+    float fault=abs(f-.51+.14*(g-.5));
+    float heat=smoothstep(.32,.58,g+.06*sin(time*1.7+f*20.));
+    land=mix(vec3(.075,.052,.068),vec3(.38,.3,.29),g*g*1.55);
+    land+=vec3(.34,.072,.015)*exp(-fault*115.);
+    emission=heat*(vec3(1.,.13,.014)*exp(-fault*49.)+vec3(1.,.74,.2)*exp(-fault*200.));
   } else if(k==1) {
-    land=mix(vec3(.018,.05,.43),vec3(.01,.81,.98),smoothstep(.3,.57,h));
-    land=mix(land,vec3(.21,.91,.62),smoothstep(.56,.58,h));
-    land=mix(land,vec3(.013,.38,.36),smoothstep(.58,.66,h));
-    land+=vec3(.65,.84,1.)*pow(max(0.,dot(reflect(d,n),l)),32.);
+    float shore=smoothstep(.57,.59,h);
+    land=mix(vec3(.008,.049,.24),vec3(.025,.68,.74),smoothstep(.34,.58,h));
+    land=mix(land,mix(vec3(.94,.81,.5),vec3(.08,.42,.24),smoothstep(.58,.64,h)),shore);
+    gloss=.86*(1.-shore);
+    float tide=abs(h-.416-.03*sin(12.*v.y+time*.4));
+    emission=vec3(.018,.64,.91)*exp(-tide*41.)*smoothstep(.29,.74,g);
   } else if(k==2) {
-    float facet=floor(9.*h)/9.;
-    land=mix(vec3(.15,.07,.54),vec3(.41,.78,1.),smoothstep(.2,.56,facet));
-    land=mix(land,vec3(.96,1.,1.),smoothstep(.43,.65,h+abs(v.y)*.12));
-    emission=vec3(.11,.42,.78)*exp(-abs(h-.45)*95.);
-  } else if(k==3) {
-    float lat=dot(n,ringAxis(data.z))+.065*(f-.5)+.028*(g-.5);
-    float stream=fbm(vec3(lat*17.,v.x*.6+data.y,v.z*.8));
-    float band=stream+.1*sin(lat*35.+3.*f)+.04*sin(lat*112.+g*5.);
-    land=mix(vec3(.36,.09,.35),vec3(1.,.39,.24),smoothstep(.21,.53,band));
-    land=mix(land,vec3(1.,.86,.58),smoothstep(.48,.72,band));
-    vec3 axis=ringAxis(data.z);
-    float t=-dot(n,axis)/dot(l,axis);
-    if(t>0.) land*=1.-.53*bands(length(n+t*l));
-  } else if(k==4) {
-    land=mix(vec3(.04,.066,.29),vec3(.024,.67,.43),smoothstep(.38,.49,h));
-    land=mix(land,vec3(.78,1.,.26),smoothstep(.49,.69,h));
-    emission=vec3(.08,.93,.62)*pow(g,5.)*.82;
+    float facet=abs(noise3(v*9.+f)-.48);
+    land=mix(vec3(.24,.29,.61),vec3(.89,.98,1.),smoothstep(.02,.36,facet+h-.37));
+    gloss=.59+.37*g;
+    float polar=abs(v.y)-.78+.18*(f-.5)+.023*sin(v.x*15.+time*.62);
+    emission=mix(vec3(.14,.92,.66),vec3(.58,.19,1.),smoothstep(-.02,.066,polar))
+      *exp(-abs(polar)*25.)*(.17+.53*g);
+  } else if(k==3 || k==5) {
+    float lat=dot(n,axis)+(ringed ? .09 : .42)*(f-.5)+.046*(g-.5);
+    float jet=fbm(vec3(lat*19.,v.x*.9+data.y,v.z*1.3+time*.02));
+    float band=jet+.1*sin(lat*35.+3.*f)+.04*sin(lat*112.+g*5.);
+    if(ringed) {
+      land=mix(vec3(.32,.086,.092),vec3(.94,.46,.23),smoothstep(.22,.54,band));
+      land=mix(land,vec3(1.,.9,.71),smoothstep(.51,.71,band));
+    } else {
+      float vapor=fbm(v*4.+vec3(f,jet,g)*3.);
+      land=mix(vec3(.19,.15,.046),vec3(.83,.96,.086),smoothstep(.33,.66,vapor+.36*(jet-.5)));
+      land+=vec3(.16,.14,.22)*smoothstep(.5,.65,band);
+    }
+    // Localized bursts illuminate a small pocket of the cloud deck.
+    float storm=noise3(v*5.+data.y);
+    float flash=smoothstep(.89,.995,sin(time*4.7+data.y+v.y*8.+v.z*1.4));
+    emission=vec3(.62,.76,1.)*flash*smoothstep(.63,.89,storm)*(.2+1.4*exp(-abs(band-.52)*65.));
   } else {
-    float storm=fbm(v*5.+vec3(f,g,h)*3.);
-    land=mix(vec3(.21,.06,.32),vec3(.79,1.,.06),smoothstep(.32,.61,storm));
-    emission=vec3(.48,.77,.08)*smoothstep(.53,.69,storm);
+    float ridge=1.-abs(2.*g-1.);
+    land=mix(vec3(.012,.11,.105),vec3(.057,.54,.22),smoothstep(.36,.54,f));
+    land=mix(land,vec3(.84,.83,.29),smoothstep(.55,.83,f+.15*ridge));
   }
   if(data.w>.5 && !satellite) {
     v.xz=turn(time*.019)*v.xz;
-    clouds=smoothstep(.51,.67,fbm(v*vec3(7.,13.,7.)+g*.94));
-    land=mix(land,vec3(.95,.97,1.),clouds*.93);
+    float cloud=.72*smoothstep(.48,.7,fbm(v*vec3(7.,15.,7.)+f*.94));
+    land=mix(land,vec3(.98,.98,1.),cloud);
+    gloss*=1.-cloud;
+    emission*=1.-.55*cloud;
   }
-  float day=smoothstep(-.14,.23,light);
-  float diffuse=day*(.25+.86*max(0.,light));
-  vec3 col=land*(vec3(.15,.13,.21)+diffuse*lightHue)+emission;
-  col+=vec3(.035,.018,.094)*(1.-day);
-  col+=atmosphere*(.19+.81*day)*(.5*pow(rim,2.8)+.79*pow(rim,9.));
+  // Faint, cool skylight picks out rough terrain at night without filling the terminator.
+  vec3 sky=vec3(.026,.041,.073)*(.3+.85*g+.32*n.y);
+  vec3 col=land*(sky+direct)+spec*gloss+emission*night;
+  if(!satellite) {
+    float rim=clamp(1.+dot(n,d),0.,1.);
+    float scatter=.026+smoothstep(-.28,.53,mu);
+    col+=mix(tint(k),lightHue,.32)*scatter*(.47*pow(rim,3.)+.96*pow(rim,10.));
+  }
   return col;
 }
 // Advect the two scales of granulation at different rates across the photosphere.
@@ -818,8 +868,9 @@ vec3 plasma(vec3 n,vec3 hue) {
   float cells=fbm(n*7.+vec3(0.,time*.29,0.));
   float foam=fbm(n*39.+cells*4.-time*.52);
   float hot=smoothstep(.27,.72,.56*cells+.44*foam);
-  vec3 base=mix(hue*hue*.62,hue*1.16,hot);
-  return base+vec3(1.,.95,.84)*(.07+.39*hot*hot)+hue*.16*foam;
+  float grain=smoothstep(.34,.7,noise3(n*85.+foam*3.-time*.45));
+  vec3 base=mix(hue*hue*.8,hue*1.54,hot);
+  return base+vec3(1.,.94,.82)*(.12+.69*hot*hot+.2*grain);
 }
 vec3 corona(vec3 d,vec2 uv,vec4 s,vec3 hue,float closest,bool pulsar) {
   float dist=length(s.xyz);
@@ -829,13 +880,15 @@ vec3 corona(vec3 d,vec2 uv,vec4 s,vec3 hue,float closest,bool pulsar) {
   vec2 offset=uv-2.*lens*local.xy/max(.001,1.+local.z);
   float r=length(cross(axis,d))*dist/s.w;
   float alt=max(0.,r-1.);
-  float flare=exp(-abs(offset.y)*365.-abs(offset.x)*6.);
-  vec3 col=hue*(.56*flare+.095*exp(-alt*.82));
+  float flare=exp(-abs(offset.y)*min(420.,u_res.y)-abs(offset.x)*4.8);
+  vec3 col=mix(hue,vec3(1.),.48)*flare*.99;
+  col+=hue*(.12*exp(-alt*.54)+.35*exp(-alt*1.95)+.49*exp(-alt*9.))*smoothstep(.85,1.,r);
+  col+=hue*.21*exp(-abs(offset.y)*52.-abs(offset.x)*6.);
   if(r>.92 && r<3.6) {
     vec2 arc=normalize(offset);
     arc=turn(time*.18-alt*.96)*arc;
     float wisps=fbm(vec3(arc*6.,alt*1.6+time*.42));
-    col+=hue*(.16+wisps*wisps)*exp(-alt*3.6)*smoothstep(.92,1.,r);
+    col+=hue*(.12+1.7*wisps*wisps)*exp(-alt*3.4)*smoothstep(.92,1.,r);
     col+=mix(hue,vec3(1.),.36)*exp(-abs(1.-r)*52.)*.57;
   }
   if(pulsar) {
@@ -873,7 +926,7 @@ vec3 scene(vec2 uv) {
       float alt=length(perp)/s.w-1.;
       if(alt>0. && alt<.48) {
         float lit=max(0.,dot(normalize(perp),normalize(sun.xyz-s.xyz)));
-        glow+=tint(int(detail[i].x))*(.18+.69*lit)*(.66*exp(-alt*34.)+.12*exp(-alt*6.));
+        glow+=tint(int(detail[i].x))*(.025+1.14*lit)*(.79*exp(-alt*31.)+.13*exp(-alt*7.));
       }
     }
     if(detail[i].x==3.) {
@@ -889,13 +942,12 @@ vec3 scene(vec2 uv) {
   if(index>=0) {
     vec4 sphere=satellite ? moon[index] : body[index];
     vec3 n=normalize(d*closest-sphere.xyz);
-    col=surface(n,d,normalize(sun.xyz-d*closest),detail[index],satellite);
+    col=surface(n,d,d*closest,detail[index],satellite);
     // Fractional coverage in a one-pixel band just inside the analytic limb.
     float cosine=dot(n,d);
     float edge=.5*cosine*cosine*sphere.w*lens*u_res.y/max(.001,closest);
     if(edge<.72) {
-      vec3 haze=tint(int(detail[index].x))*(satellite ? .03 : .19);
-      col=mix(galaxy(d)+haze,col,smoothstep(-.38,.72,edge));
+      col=mix(galaxy(d),col,smoothstep(-.38,.72,edge));
     }
   } else if(closest<1e6) {
     vec4 disk=secondary ? companion : sun;
@@ -911,10 +963,10 @@ vec3 scene(vec2 uv) {
     float u=length(offset)/s.w;
     if(u>1.23 && u<2.07) {
       vec3 l=normalize(sun.xyz-d*ringT);
-      float shadow=dot(offset,l)<0. ? smoothstep(.94,1.03,length(cross(offset,l))/s.w) : 1.;
+      float shadow=dot(offset,l)<0. ? smoothstep(.982,1.012,length(cross(offset,l))/s.w) : 1.;
       float a=bands(u);
       vec3 rock=mix(vec3(.63,.26,.35),vec3(1.24,.9,.59),a);
-      rock=mix(vec3(.28,.14,.38),rock,shadow);
+      rock*=lightHue*(.055+.945*shadow);
       col=mix(col,rock,clamp(a,0.,1.));
     }
   }
@@ -937,6 +989,10 @@ void main() {
   uv.x*=u_res.x/u_res.y*pixelAspect;
   // Skip all terrain and volume sampling during the full-speed flyby.
   vec3 col=vec3(.004,.014,.05)+cold*(.05+.43*exp(-length(uv)*6.));
+  if(warp>0.) {
+    float fan=length(uv*vec2(2.9,15.));
+    col+=vec3(.43,.69,1.)*(.44*exp(-fan)+.48*exp(-length(uv)*21.));
+  }
   if(warp<1.) col=mix(scene(uv),col,smoothstep(.24,1.,warp));
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
   col=pow(max(col,vec3(0.)),vec3(.91));
@@ -978,9 +1034,12 @@ function sizeSpace() {
   if (space.height!==height) space.height=height;
   gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
 }
+const MOON_RADIUS=.295;
 function moonOffset(p) {
-  const a=clock*.096+p.phase;
-  return [1.72*cos(a),.57*sin(a+.6),1.52*sin(a)];
+  const a=clock*.081+p.phase;
+  // Stay outside the skim floor (and the gas giant's rings), wholly inside VIEW.
+  const radius=p.type===3 ? 2.43 : 1.62;
+  return [radius*cos(a),radius*.36*sin(a),radius*sqrt(1-.36**2)*sin(a)];
 }
 // Bound the projected ring and satellite in the windshield at viewing distance.
 // Blend out on descent so the surface can fill the view during a skim.
@@ -995,7 +1054,7 @@ function framing() {
     const depth=sqrt(dot(v,v)-r*r)+dot(v,axis);
     extent=Math.max(extent,2*(abs(dot(v,up))+r)/depth);
   }
-  if (p.moon) include(moonOffset(p),.17);
+  if (p.moon) include(moonOffset(p),MOON_RADIUS);
   if (p.type===3) {
     const s=sin(p.tilt), c=cos(p.tilt);
     const axisX=[c,-s,0], axisZ=unit([.26*s,.26*c,1]);
@@ -1019,7 +1078,9 @@ function drawSpace() {
   gl.uniform1f(u.lens,focal/H);
   gl.uniform1f(u.time,clock);
   gl.uniform1f(u.seed,star.tint);
-  gl.uniform1f(u.warp,warpPower());
+  // Keep the old system fully obscured through deceleration. Reveal the
+  // destination in a single frame with the bass hit and unblurred stars.
+  gl.uniform1f(u.warp,warpTime ? ease((WARP_TIME-warpTime)/CHARGE) : 0);
   const spec=badge(star);
   gl.uniform1i(u.kind,star.kind);
   gl.uniform3fv(u.fire,spec.fire);
@@ -1040,7 +1101,7 @@ function drawSpace() {
     const i=p.i*4, r=p.r;
     bodies.set([...p.delta,r],i);
     details.set([p.type,p.phase,p.tilt,Number(p.clouds)],i);
-    moons.set([...add(p.delta,moonOffset(p),r),p.moon ? r*.17 : 0],i);
+    moons.set([...add(p.delta,moonOffset(p),r),p.moon ? r*MOON_RADIUS : 0],i);
   }
   gl.uniform4fv(u.body,bodies);
   gl.uniform4fv(u.detail,details);
@@ -1107,8 +1168,9 @@ function ellipse(x,y,w,h,color,fill=false,width=1) {
   if (fill) { ctx.fillStyle=color; ctx.fill(); }
   else { ctx.lineWidth=width; ctx.strokeStyle=color; ctx.stroke(); }
 }
+const hudFont=size=>'bold '+round(size)+'px ui-monospace, "Courier New", monospace';
 function label(str,x,y,size,color=ice,align='center') {
-  ctx.font='bold '+round(size)+'px ui-monospace, "Courier New", monospace';
+  ctx.font=hudFont(size);
   ctx.fillStyle=color;
   ctx.textAlign=align;
   ctx.textBaseline='middle';
@@ -1120,8 +1182,11 @@ function project(delta,radius=0) {
   return {x:cx+dot(delta,ship.right)*k,y:cy-dot(delta,ship.up)*k,z,radius:radius*k};
 }
 function motes(dt) {
-  if (!launched || ship.hold) return;
+  if (!launched || ship.idle || ship.hold && !ship.air) return;
   const power=ship.power, count=120, speed=Math.min(38,ship.speed*.16);
+  const close=orbit && !orbit.star && (approach || ship.air>0);
+  const type=close ? orbit.type : -1;
+  const haze=type===1 || type===4 || type===5;
   // Keep the particles fixed in space between frames, including during turns.
   for (let i=0;i<count;i++) {
     const m=dust[i] ||= {};
@@ -1131,18 +1196,41 @@ function motes(dt) {
       m.pos=add(add(ship.right.map(v=>v*x),ship.up,y),ship.forward,z);
     }
     m.pos=add(m.pos,ship.motion,-speed*dt);
+    if (close) {
+      // Local currents keep depth cues alive even when hovering in HOLD.
+      m.pos[0]+=cos(i*4.3+clock*.36)*dt*.44;
+      m.pos[1]+=(type===0 ? .54 : sin(i+clock*.5)*.29)*dt;
+      m.pos=add(m.pos,ship.forward,-dt*(.33+.18*sin(i)));
+    }
     const {x,y,z}=project(m.pos);
     m.x=x; m.y=y; m.z=z;
     if (z<.5) continue;
     const streak=Math.min(.6,(.023+power*1.18)/z);
     ctx.globalAlpha=clamp((.65+.37*power)*(1-z/18));
-    const ember=ship.skim>.12 && i%3===0;
-    line(ember ? '#ffb47b' : i%4 ? '#c5eaff' : cyan,ember ? 1.45 : 1,
-      x,y,x+(cx-x)*streak,y+(cy-y)*streak+.7);
+    if (close && i%2===0) {
+      const size=clamp(11/z,.65,3.4), color=biomes[type].color;
+      ctx.globalAlpha*=.89+.48*sin(clock*2.1+i*7);
+      if (haze) {
+        ctx.globalAlpha*=.17;
+        ellipse(x,y,size*6,size,color,true);
+        ellipse(x,y,size*3,size*.54,ice,true);
+      } else if (type===0) {
+        ctx.globalAlpha*=.36;
+        ellipse(x,y,size*2,size*2,color,true);
+        ctx.globalAlpha*=2.5;
+        line('#ffcb78',size,x,y,x-.35*size,y+1.6*size);
+      } else {
+        line(color,.9,x-size*1.5,y,x+size*1.5,y);
+        line(ice,1,x,y-size,x,y+size);
+      }
+    } else {
+      if (close) ctx.globalAlpha*=.49;
+      line(i%4 ? '#c5eaff' : cyan,1,x,y,x+(cx-x)*streak,y+(cy-y)*streak+.7);
+    }
   }
   ctx.globalAlpha=1;
 }
-// Three layers of camera-space stars. Project both ends of each exposure
+// Camera-space stars. Project both ends of each exposure
 // through the same stereographic lens as the planets, recycling only behind us.
 const stream=[];
 function flyby() {
@@ -1154,13 +1242,14 @@ function flyby() {
     const rand=randomSource(1717);
     for (let i=0;i<420;i++) {
       const a=TAU*rand(), layer=i%3;
-      const r=.38+rand()**.82*20;
-      stream.push({x:cos(a)*r,y:sin(a)*r,r,z:rand()*60,speed:48+layer*35,
-        shutter:.033+rand()*.063,batch:layer*2+Number(rand()>.86)});
+      const distant=i%4===0;
+      const r=.38+rand()**.82*(distant ? 14 : 20);
+      stream.push({x:cos(a)*r,y:sin(a)*r,r,z:rand()*60,speed:distant ? 19 : 48+layer*35,
+        shutter:.033+rand()*.063,batch:distant ? 6 : layer*2+Number(rand()>.86)});
     }
   }
-  // Two colors per depth layer, with separate trails and white tips.
-  const batches=Array.from({length:6},()=>({trail:new Path2D(),tip:new Path2D()}));
+  // Reserve one dim, slow background batch within the same streak budget.
+  const batches=Array.from({length:7},()=>({trail:new Path2D(),tip:new Path2D()}));
   let visible=0;
   for (const m of stream) {
     // Let the tail cross the eye plane before recycling a streak.
@@ -1185,6 +1274,13 @@ function flyby() {
   ctx.save();
   ctx.globalCompositeOperation='lighter';
   batches.forEach(({trail,tip},i)=>{
+    if (i===6) {
+      ctx.globalAlpha=power*.5;
+      ctx.lineWidth=.8;
+      ctx.strokeStyle='#b7e6ff';
+      ctx.stroke(trail);
+      return;
+    }
     const width=.72+floor(i/2)*.42, hot=i%2;
     ctx.globalAlpha=power*.24;
     ctx.lineWidth=width*3;
@@ -1295,27 +1391,35 @@ function instruments() {
   if (width<42) return;
   const fs=clamp(Math.min(width*.139,bh*.235),9,16);
   const count=system.bodies.filter(p=>p.found).length;
-  const mode=warpTime ? 'WARP' : ship.hold ? 'HOLD' : jump ? 'JUMP' : ship.skim>.9 ? 'SKIM' :
-    approach ? 'GLIDE' : ship.power>.25 ? 'PULSE' : orbit ? 'ORBIT' : 'CRUISE';
+  const inOrbit=orbit && !ship.departing;
+  const mode=warpTime ? 'WARP' : ship.hold ? 'HOLD' : jump ? 'JUMP' : ship.idle ? 'IDLE' :
+    inOrbit && ship.skim>.9 ? 'SKIM' : approach ? 'GLIDE' : ship.power>.25 ? 'PULSE' : inOrbit ? 'ORBIT' : 'CRUISE';
+  const power=warpPower();
+  const speed=warpTime ? (1+power*(7.4+1.2*(1-warpTime/WARP_TIME))).toFixed(1)+' c'
+    : round(ship.speed*10)+' m/s';
   for (let side=0;side<2;side++) {
     const x=side ? W-inner-width*.5 : inner+width*.5;
     const color=side ? gold : ship.power>.25 ? pink : cyan;
     const s=width*.36;
     label(side ? 'SURVEY' : mode,x,mid-bh*.29,fs,color);
-    label(side ? count+' / '+system.bodies.length : round(ship.speed*10)+' m/s',x,mid+bh*.02,fs*1.28);
+    label(side ? count+' / '+system.bodies.length : speed,x,mid+bh*.02,fs*1.28);
     for (let j=0;j<12;j++) {
       const px=x-s+2*s*j/12;
-      const active=j<12*(side ? count/system.bodies.length : ship.speed/205);
+      const active=j<12*(side ? count/system.bodies.length : warpTime ? power : ship.speed/205);
       line(active ? color : '#343c65',Math.max(2,s*.11),px,mid+bh*.27,px-1,mid+bh*.37);
     }
   }
 }
+function cardBounds() {
+  const scale=clamp(Math.min(H*.029,(layout.span*.43-10)/19),9,17)/11;
+  const w=205*scale,h=61*scale;
+  return {x:layout.left+W*.063,y:layout.by-layout.bh*.43-h,w,h,scale};
+}
 function telemetry(p) {
-  const b=badge(p), fs=clamp(Math.min(H*.029,(layout.span*.43-10)/19),9,17);
-  const x=layout.left+W*.063,y=layout.by-layout.bh*.43-61*fs/11;
+  const b=badge(p), {x,y,scale}=cardBounds();
   ctx.save();
   ctx.translate(x,y);
-  ctx.scale(fs/11,fs/11);
+  ctx.scale(scale,scale);
   polygon('#050d26dc',0,0,196,0,205,9,205,61,0,61);
   line(b.color,2,0,0,0,61);
   ctx.save();
@@ -1331,7 +1435,7 @@ function telemetry(p) {
   ctx.restore();
 }
 function hudLabel(str,x,y,size,color) {
-  ctx.font='bold '+round(size)+'px ui-monospace, "Courier New", monospace';
+  ctx.font=hudFont(size);
   ctx.textAlign='center';
   ctx.textBaseline='middle';
   ctx.lineWidth=3;
@@ -1343,7 +1447,13 @@ function markers(fs) {
   const {left,right,top,by}=layout;
   const margin=Math.max(left,right,W*.09)+fs*4.9;
   const high=top+fs*4.8, low=by-fs*3.3;
-  const labels=[];
+  const card=orbit && target===orbit && !ship.deep && !jump ? orbit : null;
+  const bounds=cardBounds(), labels=[], occupied=[];
+  function reserve(x,y,w,h) { occupied.push({x,y,w,h}); }
+  if (card) reserve(bounds.x+bounds.w/2,bounds.y+bounds.h/2,bounds.w/2,bounds.h/2);
+  reserve(cx,cy,fs*2,fs*1.3);
+  if (card && !card.found) reserve(cx,cy+fs*2.4,fs*6,fs);
+  // Reserve the diamonds and edge guide before placing any names.
   for (const p of system.bodies) {
     if (p.blocked) continue;
     const {x,y,z,radius}=project(p.delta,p.r);
@@ -1357,10 +1467,11 @@ function markers(fs) {
       const arrow=horizontal ? side<0 ? '◀' : '▶' : dy<0 ? '▲' : '▼';
       const ax=horizontal ? cx+side*(cx-margin) : cx+dx/scale;
       // Keep the edge guide above the lower-left orbit telemetry.
-      const ay=orbit && target===orbit && ax<left+W*.063+fs*23
-        ? Math.min(cy+dy/scale,by-layout.bh*.43-fs*6.6) : cy+dy/scale;
-      hudLabel(side<0 ? arrow+' '+p.name : p.name+' '+arrow,
-        ax,ay,fs,color);
+      const ay=card && ax<bounds.x+bounds.w+fs*5
+        ? Math.min(cy+dy/scale,bounds.y-fs) : cy+dy/scale;
+      const guide=side<0 ? arrow+' '+p.name : p.name+' '+arrow;
+      hudLabel(guide,ax,ay,fs,color);
+      reserve(ax,ay,ctx.measureText(guide).width/2+4,fs*.7);
       continue;
     }
     const r=fs*(target===p ? .86 : .58);
@@ -1370,14 +1481,26 @@ function markers(fs) {
     for (const [stroke,w] of [['#050a20c9',3],[color,1.3]]) {
       line(stroke,w,x,y-r,x+r,y,x,y+r,x-r,y,x,y-r);
     }
-    let ly=clamp(y+Math.max(radius,r)+fs*1.3,high,low);
-    if (target===p) ly=Math.max(ly,cy+3*fs);
+    const pad=r*(p.star ? 1.6 : 1)+3;
+    reserve(x,y,pad,pad);
+    if (p!==card) labels.push({p,x,y,offset:Math.max(radius,r)+fs*1.3,color});
+  }
+  labels.sort((a,b)=>Number(b.p===target)-Number(a.p===target) || a.p.distance-b.p.distance);
+  const size=round(fs*.92);
+  ctx.font=hudFont(size);
+  for (const {p,x,y,offset,color} of labels) {
     const text=p.name+' · '+(p.star ? badge(p).short+' · ' : '')+round((p.distance-p.r)*10)+' M';
-    const half=text.length*fs*.29;
+    const half=ctx.measureText(text).width/2+5;
     const lx=clamp(x,Math.max(left,W*.09)+half,W-Math.max(right,W*.09)-half);
-    while (ly>high && labels.some(q=>abs(q.x-lx)<q.half+half && abs(q.y-ly)<fs*1.2)) ly-=fs*1.3;
-    labels.push({x:lx,y:ly,half});
-    hudLabel(text,lx,ly,fs*.92,color);
+    const base=clamp(Math.max(y+offset,p===target ? cy+3*fs : high),high,low);
+    // Keep labels near their own diamond. Drop distant names if all slots are full.
+    for (const step of [0,1,-1,2,-2,3,-3]) {
+      const ly=base+step*fs*1.45;
+      if (ly<high || ly>low || occupied.some(q=>abs(q.x-lx)<q.w+half && abs(q.y-ly)<q.h+fs*.68)) continue;
+      reserve(lx,ly,half,fs*.68);
+      hudLabel(text,lx,ly,size,color);
+      break;
+    }
   }
 }
 function guidance() {
@@ -1414,7 +1537,7 @@ function guidance() {
   }
   if (hint>0 && !orbit && !stick && pulseId===null && !keys.has('Space')) {
     ctx.globalAlpha=clamp(hint);
-    const x=W*(progress.swapHands ? .745 : .255);
+    const x=W*(progress.swapHands ? .255 : .745);
     hudLabel('HOLD FOR PULSE',x,H*.69,fs,ice);
     hudLabel('DRAG TO LOOK',W-x,H*.69,fs,ice);
   }
@@ -1429,10 +1552,12 @@ function drawCockpit(dt) {
   if (!warpTime) motes(dt);
   flyby();
   ctx.save();
-  ctx.translate(cx+spring.x,cy+spring.y);
-  ctx.rotate(spring.r);
-  ctx.scale(1-spring.z,1-spring.z);
-  ctx.translate(-cx,-cy);
+  if (!warpTime && !orbit) {
+    ctx.translate(cx+spring.x,cy+spring.y);
+    ctx.rotate(spring.r);
+    ctx.scale(1-spring.z,1-spring.z);
+    ctx.translate(-cx,-cy);
+  }
   const close=system.planets.reduce((a,b)=>a.ratio<b.ratio ? a : b);
   canopy(warpTime ? cyan : close.ratio<4 ? biomes[close.type].color : badge(system.star).color);
   radar();
@@ -1484,7 +1609,7 @@ function showSettings() {
     $(id).setAttribute('aria-pressed',String(on));
     $(id).textContent=name+' · '+(on ? 'ON' : 'OFF');
   }
-  const speed=progress.swapHands ? 'right' : 'left', look=progress.swapHands ? 'left' : 'right';
+  const speed=progress.swapHands ? 'left' : 'right', look=progress.swapHands ? 'right' : 'left';
   const guide='Hold '+speed+' for Pulse Drive. Drag '+look+' to look.';
   space.setAttribute('aria-label','Space flight. '+guide);
   $('help').textContent=guide+' Aim at a diamond and hold Pulse or Space to jump. Stay on target in Viewing Orbit or Corona Orbit to scan. Release and hold again to skim a planet. Turn away to leave orbit. Arrow keys steer. HOLD stops the ship.';
@@ -1545,7 +1670,7 @@ space.addEventListener('pointerdown',e=>{
   if (!launched || paused() || warpTime || e.button!==0) return;
   e.preventDefault();
   unlock();
-  if ((e.clientX<cx)===progress.swapHands) {
+  if ((e.clientX<cx)!==progress.swapHands) {
     if (stick) return;
     stick={id:e.pointerId,ox:e.clientX,oy:e.clientY,x:0,y:0,r:clamp(H*.058,18,32)};
   } else {
