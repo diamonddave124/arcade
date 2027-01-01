@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { BoonBus, duos } from '../src/boons.js';
 import { Gauntlet } from '../src/gauntlet.js';
+import { draft as renderDraft } from '../src/gauntlet-ui.js';
 import { loadProgress, purchase, payout, tally, vault } from '../src/progression.js';
 import { loadSave, saveGame } from '../src/save.js';
 import { Sim } from '../src/sim.js';
@@ -35,6 +36,13 @@ for (let seed=0;seed<16;seed++) {
 }
 assert.deepEqual(orders,new Set(['hollow-eye,veiled-blade,marrow-sting','veiled-blade,hollow-eye,marrow-sting']));
 
+function draftMarkup(run) {
+  let markup;
+  const noop = () => {};
+  renderDraft({screen: html => { markup = html; },tap: noop},run,noop,noop,noop);
+  return markup;
+}
+
 // Two eligible Duos compete for one slot in a fully unlocked GREED pool.
 const positions = new Set();
 for (let seed=1;seed<=128;seed++) {
@@ -52,10 +60,21 @@ for (let seed=1;seed<=128;seed++) {
   assert.deepEqual(run.offered,new Set(greed));
   positions.add(greed.indexOf('storm'));
 
+  const savedState = state;
+  const screen = draftMarkup(run);
+  assert.ok(screen.includes('data-pick="storm"'), 'GREED still shows its original Duo after dealing');
+  assert.equal(draftMarkup(run),screen,'reopening GREED preserves all cards in order');
+  assert.equal(state,savedState,'rendering a dealt hand does not roll again');
+  assert.deepEqual(run.offered,new Set(greed));
+
   run.choose(greed.find(id=>id!=='storm'));
   run.stage = 'final';
   const final = run.draft();
   assert.ok(final.includes('chain') && !final.includes('storm'));
+  assert.deepEqual(run.offered,new Set([...greed,...final]));
+  const capstone = draftMarkup(run);
+  assert.ok(capstone.includes('data-pick="chain"'));
+  assert.equal(draftMarkup(run),capstone);
   assert.deepEqual(run.offered,new Set([...greed,...final]));
 }
 assert.equal(positions.size,3);
@@ -81,8 +100,10 @@ for (const [id,a,b,event] of pairs) {
     for (const owned of [[a],[b],[a,b]]) {
       const r = Object.assign(new Gauntlet(sv),{stage,owned});
       const eligible = owned.length===2 && ['second','greed','final'].includes(stage);
-      assert.equal(r.draft().includes(id),eligible);
-      assert.ok(!r.draft().includes(id));
+      const hand = r.draft();
+      assert.equal(hand.includes(id),eligible);
+      assert.deepEqual(r.draft(),hand);
+      if (eligible) assert.ok(r.offered.has(id));
     }
   }
   const s = fight(a,b,id);

@@ -18,6 +18,7 @@ function shuffle(list, rng) {
 }
 
 export class Gauntlet {
+  #hand;
   constructor(sv, rng = Math.random) {
     const [eye, blade, sting] = encounters;
     this.rng = rng;
@@ -46,6 +47,10 @@ export class Gauntlet {
     }
   }
   draft() {
+    // Reopening the screen keeps the same cards and offer history.
+    return this.#hand ??= Object.freeze(this.#dealDraft());
+  }
+  #dealDraft() {
     const deal = list => shuffle(list,this.rng);
     if (this.stage === 'opening') return deal(primers).slice(0,3);
     if (this.stage === 'altar') return ['mend','greed','vow'];
@@ -70,6 +75,7 @@ export class Gauntlet {
     return cards;
   }
   choose(id) {
+    this.#hand = undefined;
     if (id === 'vow' || id === 'greed') this.risk = true;
     if (id === 'greed') { this.stage = 'greed'; return; }
     if (id === 'mend') {
@@ -88,6 +94,7 @@ export class Gauntlet {
     if (this.owned.includes('vow')) s.incoming *= 1.2;
   }
   endRound(s, win, sv) {
+    this.#hand = undefined;
     tally(s,win,this);
     this.seconds += s.time;
     this.hits += s.s.hits;
