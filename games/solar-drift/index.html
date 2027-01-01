@@ -362,7 +362,8 @@ function face(delta) {
 function enterSystem() {
   system=generateSystem(progress.seed,progress.scanned);
   ship={pos:[0,0,0],motion:[0,0,1],yaw:0,pitch:0,roll:0,turn:0,lift:0,power:0,speed:0,air:0,skim:0,hold:false};
-  orbit=target=nearest=null;
+  jump=orbit=target=nearest=null;
+  brake=approach=false;
   face(system.planets[0].pos);
   ship.deep=false;
   $('sector').textContent=system.name;
@@ -386,11 +387,15 @@ function locate() {
     p.ratio=p.distance/p.r;
     const z=dot(p.delta,ship.forward);
     p.alignment=z/p.distance;
-    if (p.alignment>aim && !obstructed(p)) {
+    p.blocked=obstructed(p);
+    if (p.blocked) continue;
+    if (p.alignment>aim) {
       aim=p.alignment;
       target=p;
     }
-    if (!p.found && p.distance-p.r<range) {
+    // Prefer uncharted worlds, then rank by distance within the same group.
+    if (!nearest || (nearest.found && !p.found) ||
+        (nearest.found===p.found && p.distance-p.r<range)) {
       range=p.distance-p.r;
       nearest=p;
     }
@@ -419,6 +424,8 @@ function survey(p) {
 function warp() {
   if (!launched || paused() || warpTime) return;
   releaseAll();
+  jump=orbit=target=nearest=null;
+  brake=approach=false;
   warpTime=WARP_TIME;
   document.body.classList.add('warping');
   hint=0;
@@ -503,10 +510,32 @@ function cruise(dt,boost) {
   ship.speed=dt ? step/dt : 0;
   ship.pos=clearStar(add(ship.pos,ship.motion,step));
 }
+// Handle release edges synchronously, even between two physics steps.
+const pulseHeld=()=>pulseId!==null || keys.has('Space');
+function releasePulse() {
+  if (pulseHeld()) return;
+  jump=null;
+  brake=approach=false;
+}
+for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+  space.addEventListener(event,e=>{
+    if (e.pointerId===stick?.id) stick=null;
+    if (e.pointerId===pulseId) {
+      pulseId=null;
+      releasePulse();
+    }
+  });
+}
+window.addEventListener('keyup',e=>{
+  keys.delete(e.code);
+  if (e.code==='Space') releasePulse();
+});
+window.addEventListener('touchcancel',releasePointers);
+window.addEventListener('blur',releaseAll);
 function fly(dt) {
   steer(dt);
   locate();
-  const pressed=pulseId!==null || keys.has('Space');
+  const pressed=pulseHeld();
   if (!pressed) brake=false;
   const facing=orbit && orbit.alignment>=Math.SQRT1_2;
   // Turning away permits departure, but cannot substitute for releasing Pulse.
@@ -1181,7 +1210,7 @@ function markers(fs) {
   const high=top+fs*4.8, low=by-fs*3.3;
   const labels=[];
   for (const p of system.planets) {
-    if (obstructed(p)) continue;
+    if (p.blocked) continue;
     const {x,y,z,radius}=project(p.delta,p.r);
     const color=p.found ? gold : cyan;
     if (z<=0 || x<margin || x>W-margin || y<high || y>low) {
@@ -1192,7 +1221,7 @@ function markers(fs) {
       const horizontal=z<=0 || abs(dx)/scale>=cx-margin-1;
       const arrow=horizontal ? side<0 ? '◀' : '▶' : dy<0 ? '▲' : '▼';
       hudLabel(side<0 ? arrow+' '+p.name : p.name+' '+arrow,
-        horizontal ? cx+side*(cx-margin) : cx+dx/scale,cy+dy/scale,fs,cyan);
+        horizontal ? cx+side*(cx-margin) : cx+dx/scale,cy+dy/scale,fs,color);
       continue;
     }
     const r=fs*(target===p ? .86 : .58);
@@ -1269,13 +1298,16 @@ function drawCockpit(dt) {
 
 
 // === [SECTION 5: TOUCH INPUT & UI] ===
-function releaseAll() {
+function releasePointers() {
   for (const id of [stick?.id,pulseId]) {
     if (id!=null && space.hasPointerCapture(id)) space.releasePointerCapture(id);
   }
-  stick=pulseId=jump=null;
-  brake=approach=false;
+  stick=pulseId=null;
+  releasePulse();
+}
+function releaseAll() {
   keys.clear();
+  releasePointers();
   if (ship) ship.power=ship.turn=ship.lift=0;
 }
 function launch() {
@@ -1373,21 +1405,6 @@ space.addEventListener('pointermove',e=>{
   stick.x=x/radius;
   stick.y=y/radius;
 });
-function releasePulse() {
-  if (pulseId!==null || keys.has('Space')) return;
-  jump=null;
-  brake=approach=false;
-}
-for (const event of ['pointerup','lostpointercapture']) {
-  space.addEventListener(event,e=>{
-    if (e.pointerId===stick?.id) stick=null;
-    if (e.pointerId===pulseId) {
-      pulseId=null;
-      releasePulse();
-    }
-  });
-}
-for (const event of ['pointercancel','touchcancel','blur']) window.addEventListener(event,releaseAll);
 window.addEventListener('keydown',e=>{
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if ($('journal').open) {
@@ -1408,10 +1425,6 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();
     keys.add(e.code);
   }
-});
-window.addEventListener('keyup',e=>{
-  keys.delete(e.code);
-  if (e.code==='Space') releasePulse();
 });
 for (const event of ['gesturestart','gesturechange','gestureend','contextmenu']) {
   document.addEventListener(event,e=>e.preventDefault(),{passive:false});
