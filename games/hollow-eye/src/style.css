@@ -245,7 +245,7 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .pager .on{background:var(--accent);border-color:var(--accent);box-shadow:0 0 9px var(--accent)}
 
 /* Four aligned rows share a label gutter and a separate footer. */
-.loadout{display:grid;height:calc(376*var(--u));max-height:100%;grid-template-rows:.84fr repeat(3,1fr) auto auto;gap:calc(6*var(--u))}
+.loadout{display:grid;height:calc(410*var(--u));max-height:100%;grid-template-rows:.84fr repeat(3,1fr) auto auto auto;gap:calc(4*var(--u))}
 .choices,.kit{display:flex;gap:calc(7*var(--u));align-items:center}
 .choices>span{width:10%;font:700 max(10px,calc(12*var(--u))) var(--cond);text-transform:uppercase;letter-spacing:.06em;color:#e4dbd1}
 .choices .card{min-width:0;min-height:0;align-self:stretch;justify-content:center;padding:2px calc(10*var(--u));margin:0;background:#0a0a11b3;border-color:#f8e8ce45}
@@ -344,13 +344,13 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .gauntlet small{letter-spacing:.1em;text-transform:uppercase;color:#f1cd8c}
 .gauntlet h2{font:700 calc(38*var(--u))/1.25 "Cormorant Garamond",serif}
 .gauntlet footer{justify-content:space-between}
-.draft{display:grid;grid-template-columns:repeat(3,1fr);gap:calc(10*var(--u));margin:calc(13*var(--u)) 0}
+.draft{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(10*var(--u));margin:calc(13*var(--u)) 0}
 .draft button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(7*var(--u));height:calc(164*var(--u));
  border:1px solid #ac895b;box-shadow:inset 0 0 0 3px #100d11,inset 0 0 0 4px #ffe7b632;
  background:radial-gradient(ellipse at 50% 0,#5c3925aa,transparent 68%),#16121c;color:#ffdf9c;white-space:nowrap}
 .draft i{font:calc(40*var(--u))/1 serif;text-shadow:0 0 16px currentColor}
-.draft b{font:700 calc(25*var(--u))/1.1 "Cormorant Garamond",serif}
-.draft span{font:500 calc(14*var(--u))/1.3 var(--cond);color:#fff6ec}
+.draft b{font:700 calc(23*var(--u))/1.1 "Cormorant Garamond",serif}
+.draft span{white-space:normal;max-width:95%;font:500 calc(14*var(--u))/1.3 var(--cond);color:#fff6ec}
 .draft em{font:700 calc(12*var(--u))/1.6 system-ui;letter-spacing:.1em;min-height:1.6em}
 .draft em:not(:empty){padding:0 1em;border-radius:2em;color:#acfff7;background:#175251;box-shadow:0 0 12px #4cefd77a}
 .draft [data-pick=vow]{color:#ff8974;border-color:#e35e53}
@@ -365,3 +365,38 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
   padding:calc(10*var(--u)) calc(16*var(--u));margin-bottom:calc(12*var(--u));background:#08070a99;
   font:500 max(12px,calc(16*var(--u)))/1.3 var(--cond);color:#eee4d9}
 .owned dt{color:#ffdb94;font-weight:700}
+
+.bounties,.payout,.vault header{display:flex;align-items:center;justify-content:space-between;gap:.45em}
+.bounties,.payout,.vault{font:500 max(10px,calc(13*var(--u)))/1.2 var(--cond)}
+.bounties,.payout{color:#ffecca;background:linear-gradient(90deg,#74390d55,#140d16aa);text-align:center}
+.bounties b,.payout b,.vault header>b,.vault strong{color:#ffcd74;white-space:nowrap}
+.bounties span{flex:1;border-left:1px solid var(--line);padding:0 .25em}
+.payout{padding:.35em .6em}
+.gauntlet .payout{margin-top:1em}
+.bounties button,.vault div button{border:1px solid #ca9852;background:#241720;color:#ffdf9c;font:inherit}
+.bounties button{min-height:40px;padding:0 .75em;font-weight:700;background:linear-gradient(115deg,#773417,#241720)}
+.vault{grid-template-rows:auto auto 1fr auto 1fr;gap:.6em;background:radial-gradient(ellipse at top,#39202b,#100e15 75%)}
+.vault h2,.vault div b{font:700 calc(20*var(--u))/1 "Cormorant Garamond",serif}
+.vault h2{font-size:calc(32*var(--u))}
+.vault h3{font-size:1em;letter-spacing:.12em;text-transform:uppercase;color:#edd5b3}
+.vault>div{display:grid;grid-template-columns:repeat(4,1fr);gap:.7em}
+.vault div button{display:flex;flex-direction:column;align-items:center;justify-content:space-around;padding:.4em}
+.vault div button:disabled{border-color:#806953;color:#e6dbce;opacity:1}
+.vault button:disabled strong{color:#c5ad96}
+.vault div span{width:100%;color:#f6efdf}
+.vault i{display:block;height:.6em;margin:0 15%;border-radius:1em}
+.vault button:enabled:active,.bounties button:active{background:#653719}
+.draft [data-type=DUO]{border:2px solid #ffda76;background:radial-gradient(ellipse at top,#70410d,#211716);box-shadow:inset 0 0 0 3px #25160c,inset 0 0 0 4px #efad49,0 0 12px #ffba4244}
+.draft [data-type=DUO] em{color:#291807;background:#ffdb76;box-shadow:0 0 12px #ffc75266}
+.draft [data-type=VAULT] em{color:#ffe1bd;background:#843622;box-shadow:none}
+.owned small{color:#f4ba59}
+
+#oaths{white-space:normal;padding-inline:.45em;flex-shrink:0}
+.bounties button,.oaths button{min-width:0;overflow-wrap:anywhere}
+#oaths:disabled{color:#e1cdb7;background:#241c23;border-color:#806953;opacity:1}
+.oaths{grid-template-rows:auto 1fr auto}
+.oaths>div{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:1fr 1fr}
+.oaths button[aria-pressed=true]{background:#682733;border-color:#ffcf79;box-shadow:inset 0 0 12px #ff883a55}
+.oaths header button{min-height:40px}
+.draft.pair{grid-template-columns:repeat(2,1fr)}
+#runHud b{border-radius:1em;background:#49141ce6;color:#ffda90;padding:.1em .6em;font-size:.85em}

@@ -46,6 +46,18 @@ a[href="./games/hollow-eye/"]::before {
   border-radius: 50%; background: url("./games/hollow-eye/assets/eye.jpg") center / cover;
   box-shadow: 0 0 20px #e82848aa;
 }
+a[href="./games/brass-bone/"] {
+  background: radial-gradient(circle at 50% 32%, #f2b705 0 31px, transparent 32px),
+              linear-gradient(172deg, #e78740, #c24825 62%, #211612 62%);
+  border-color: #bb6336; color: #f4ede1; text-transform: uppercase;
+  font: 900 23px/.98 Georgia, serif; text-shadow: 2px 3px #14110f; padding: 20px 8px;
+}
+a[href="./games/brass-bone/"]::before {
+  content: ""; width: 76px; height: 53px; justify-self: center; margin-bottom: 4px;
+  background: #14110f; transform: rotate(-6deg);
+  clip-path: polygon(0 39%,26% 43%,32% 5%,49% 11%,68% 3%,74% 42%,100% 30%,91% 54%,67% 62%,62% 83%,83% 100%,15% 100%,39% 81%,33% 62%,8% 56%);
+}
+a[href="./games/brass-bone/"]::after { color: #f2b705 }
 a small {
   position: absolute; top: 9px; right: 10px; padding: 3px 7px; border-radius: 12px;
   background: #160d1ac9; border: 1px solid #ffdfc340; color: #efd2c1; font-size: 9px;
@@ -80,7 +92,8 @@ a::after { content: "▶  Tap to play"; margin-top: 12px; color: #91ffdf; font: 
   // Register each games/[slug]/index.html here as { slug: 'orbit', title: 'Orbit' }.
   const games = [
     { slug: 'solar-drift', title: 'Solar Drift' },
-    { slug: 'hollow-eye', title: 'The Hollow Eye', orientation: 'Landscape' }
+    { slug: 'hollow-eye', title: 'The Hollow Eye', orientation: 'Landscape' },
+    { slug: 'brass-bone', title: 'Brass & Bone', orientation: 'Portrait' }
   ];
   if (games.length) {
     document.getElementById('count').textContent = games.length === 1 ? '1 game' : games.length + ' games';

@@ -14,10 +14,11 @@ with sync_playwright() as pw:
     page.route('http://localhost/**', lambda r: r.fulfill(path=bundle, content_type='text/html'))
     page.route('**/manifest.webmanifest', lambda r: r.fulfill(path=bundle.with_name('manifest.webmanifest'), content_type='application/manifest+json'))
     page.add_init_script("""window.__manual=1; window.__guardTime=0;
+        let seed=12345; Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
         Object.defineProperty(navigator,'standalone',{value:true});
         Object.defineProperties(screen,{width:{get:()=>innerHeight},height:{get:()=>innerWidth}});
         localStorage.setItem('hollow-eye-1',JSON.stringify({lvl:4,wins:1,best:88,bestRank:'A',
-          selectedAspect:'breaker',selectedBoss:'veiled-blade',weapon:'hammer',lay:{s1:[98,164,50,.75]}}))""")
+          embers:500,bounties:['parries','perfects','combos'],selectedAspect:'breaker',selectedBoss:'veiled-blade',weapon:'hammer',lay:{s1:[98,164,50,.75]}}))""")
     page.goto('http://localhost/')
     page.wait_for_function('window.__g', timeout=90000)
     js = page.evaluate
@@ -50,6 +51,15 @@ with sync_playwright() as pw:
             assert x>=last and r<=w-inset and y>=0 and b<=h and overflow<=1 and ok, result
             last=r
 
+    def safe(selector):
+        bad = page.eval_on_selector_all(selector, """els=>els.filter(el=>{
+          const r=el.getBoundingClientRect(), side=innerWidth===852?59:0;
+          return r.left<side || r.right>innerWidth-side || r.top<0 ||
+            r.bottom>innerHeight-(side?21:0) || el.scrollWidth>el.clientWidth+1 ||
+            el.scrollHeight>el.clientHeight+1;
+        }).map(el=>[el.outerHTML.slice(0,100),el.getBoundingClientRect(),el.scrollHeight])""")
+        assert not bad, bad
+
     def full_screen():
         w,h = js('[innerWidth,innerHeight]')
         for sel in ['html','body','#stage','#c','#screen','.veil']:
@@ -64,6 +74,8 @@ with sync_playwright() as pw:
         assert js("""[...document.querySelectorAll('.owned dt')].length===G.run.owned.length &&
           [...document.querySelectorAll('.owned dt,.owned dd')].every(e=>e.textContent.trim() &&
             e.scrollWidth<=e.clientWidth && e.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(e).lineHeight)))""")
+        if js('G.run.round')>1:
+            assert ('VAULT' if js("G.run.owned.includes('dying')") else 'DUO') in page.inner_text('.owned')
         if js('G.run.round')==3:
             assert 'Aftershock' in page.inner_text('.owned') and 'CHARGE raises magma spikes' in page.inner_text('.owned')
         box = page.locator('.runPause').bounding_box()
@@ -75,14 +87,16 @@ with sync_playwright() as pw:
 
     def pick(stage, selector='[data-pick]'):
         assert js('G.run.stage') == stage, errors
-        assert page.locator('[data-pick]').count()==3
+        assert page.locator('[data-pick]').count()==(2 if i%2 and stage in ['second','greed','final'] else 3)
         bounds('[data-pick]')
         full_screen()
         card = page.locator(selector).first
         box = card.bounding_box()
         card.tap()
         assert page.locator('.chosen').count()==1
-        if stage=='second':
+        if selector=='[data-pick=greed]':
+            page.wait_for_selector('[data-pick=chain]')
+        elif stage=='second':
             x,y = box['x']+box['width']/2,box['y']+box['height']/2
             page.touchscreen.tap(x,y)
             page.wait_for_selector('[data-pick=vow]')
@@ -144,10 +158,62 @@ with sync_playwright() as pw:
           G.press('light'); step(1); G.release('light'); step(38);
         }""")
 
+    def owned(selector):
+        page.eval_on_selector(selector, """el=>{
+          const r=el.getBoundingClientRect();
+          const send=(type,pointerId)=>el.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId,
+            pointerType:'touch',clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+          for(const event of ['pointercancel','resize','orientationchange']){
+            send('pointerdown',6);
+            if(event==='pointercancel') send(event,6);
+            else window.dispatchEvent(new Event(event));
+            send('pointerup',6);
+          }
+          send('pointerdown',7); send('pointerdown',8); send('pointerup',8);
+          if(!el.isConnected) throw Error('wrong pointer activated '+el.outerHTML);
+          send('pointerup',7);
+        }""")
+
+    def check_oaths(active):
+        safe('#oaths')
+        owned('#oaths')
+        owned('[data-oath=clear]')
+        assert js('!G.sv.activeOaths.length')
+        owned('[data-oath=close]')
+        if not active:
+            return
+        owned('#grace')
+        assert js('G.sv.grace')
+        owned('#oaths')
+        for id in ['razor','scarcity','haste','frail','relentless','drought']:
+            owned(f'[data-oath={id}]')
+        safe('.oaths,.oaths header,.oaths>div,.oaths button,.oaths span')
+        assert 'GRACE turned off' in page.inner_text('.oaths')
+        assert js('!G.sv.grace && G.sv.activeOaths.length===6')
+        owned('[data-oath=close]')
+        owned('#grace')
+        assert js('G.sv.grace && !G.sv.activeOaths.length')
+        owned('#oaths')
+        owned('[data-oath=scarcity]')
+        owned('[data-oath=close]')
+        assert 'HEAT 1' in page.inner_text('#oaths')
+
     bounds('.home footer button')
     page.tap('#prep')
     bounds('.loadout footer button')
     assert page.get_attribute('#grace','aria-pressed')=='false'
+    for w,h in [(852,393),(568,320)]:
+        page.set_viewport_size(dict(width=w,height=h))
+        js(f'shape({w})')
+        assert page.locator('#oaths').is_disabled()
+        safe('.loadout,.bounties,#oaths')
+    page.tap('#fg')
+    js("G.fight(true); s.s.parries=4; s.strike('cut',999,0,0,false); step(180)")
+    assert 'Defeat' in page.inner_text('.results')
+    assert 'Bounty +12' in page.inner_text('.payout') and js('G.sv.embers>512')
+    assert js("!G.sv.bounties.includes('parries') && new Set(G.sv.bounties).size===3")
+    safe('.payout,.results footer button')
+    page.tap('#pp')
     page.tap('#grace')
     page.tap('#fg')
     js('G.fight(true)')
@@ -158,20 +224,64 @@ with sync_playwright() as pw:
     assert js('G.sv.wins===2 && !Object.keys(G.sv.bladeBests).length && G.sv.best===88')
     page.tap('#pp')
     page.tap('#grace')
+    assert page.locator('.bounties span').count()==3
+    safe('.loadout,.choices button,.bounties,.loadout footer button')
+    page.tap('[data-vault=open]')
+    safe('.vault,.vault button')
+    assert page.locator('[data-vault=dying]').is_enabled()
+    js("""const target=document.querySelector('[data-vault=dying]');
+        const rect=target.getBoundingClientRect();
+        for(const [type,pointerId] of [['pointerdown',41],['pointerup',42],['pointercancel',41],['pointerup',41]])
+          target.dispatchEvent(new PointerEvent(type,{bubbles:true,isPrimary:true,button:0,pointerId,
+            clientX:rect.left+10,clientY:rect.top+10}))""")
+    assert js('G.sv.vaultUnlocks.length===0')
+    before=js('G.sv.embers')
+    page.tap('[data-vault=dying]')
+    assert page.locator('[data-vault=dying]').is_disabled()
+    page.tap('[data-vault=obsidian]')
+    assert js("JSON.parse(localStorage.getItem('hollow-eye-1')).palette==='obsidian' && G.sv.embers")==before-140
+    page.tap('[data-vault=close]')
+    js('window.random=Math.random; Math.random=()=>.999')
     page.tap('#gauntlet')
+    js('Math.random=random')
+    # Warm both encounter orders before comparing complete runs across a palette swap.
     samples=[]
-    for i,w in enumerate([568,852,852]):
+    warm=set()
+    for i,w in enumerate([568,568,852,852]):
         page.set_viewport_size(dict(width=w,height=320 if w==568 else 393))
         js('shape('+str(w)+')')
-        if i==1:
+        if i==2:
             page.set_viewport_size(dict(width=393,height=852))
             js('G.layout()')
             full_screen()
             page.set_viewport_size(dict(width=852,height=393))
             js("""Object.defineProperties(visualViewport,{
               offsetTop:{value:15},height:{value:378}}); shape(852)""")
-        pick('opening')
-        for n,boss in enumerate(['hollow-eye','veiled-blade','marrow-sting'],1):
+        if i:
+            page.tap('#leaveRun')
+            page.tap('#prep')
+            safe('.loadout,.choices button,.bounties,.loadout footer button')
+            check_oaths(i%2)
+            page.tap('[data-vault=open]')
+            safe('.vault,.vault button')
+            palette=['obsidian','crimson','celestial','standard'][i]
+            page.tap(f'[data-vault={palette}]')
+            page.tap('[data-vault=close]')
+            js('Math.random=()=>.25' if i%2 else 'Math.random=()=>.999')
+            page.tap('#gauntlet')
+            js('Math.random=random; G.run.rng=()=>.999' if i%2 else 'Math.random=random; G.run.rng=()=>1/7')
+        pick('opening','[data-pick=fault]')
+        if i%2:
+            assert page.inner_text('#runHud b')=='HEAT 1'
+            safe('#runHud b')
+        if i<3:
+            assert js('s.kit.ink')==[0xcd831e,0xda123b,0x84caff][i]
+        else:
+            assert js("G.sv.palette==='standard' && s.kit.ink!==0x84caff")
+        order=js('G.run.order.map(b=>b.id)')
+        assert sorted(order[:2])==['hollow-eye','veiled-blade'] and order[2]=='marrow-sting'
+        assert order[0]==('hollow-eye' if i%2 else 'veiled-blade')
+        for n,boss in enumerate(order,1):
             assert js('s.boss')==boss and js("G.mode==='fight' && s.boons.owned.size>0"), errors
             assert page.inner_text('#big')==f'ROUND {n} / 3'
             pause_build(w)
@@ -187,6 +297,10 @@ with sync_playwright() as pw:
             frames.extend(js(f'frame({k})') for k in [10,14,8,14])
             print(i+1,boss,max(f[0] for f in frames),frames[-1][1:],flush=True)
             samples.extend(frames)
+            if i==1 and n==3:
+                warm.add(tuple(frames[-1][1:]))
+            if i>=2:
+                warm.update(tuple(f[1:]) for f in frames)
             defeat_boss()
             assert js("G.mode==='finisher' && !s.running && s.b.hp===0")
             hp = js('s.p.hp')
@@ -197,11 +311,25 @@ with sync_playwright() as pw:
             full_screen()
             if n==1:
                 assert page.locator('.draft em:not(:empty)').count()>=1
-                pick('second','.draft button:has(em:not(:empty))')
-                pick('altar','[data-pick=vow]')
+                if i==2:
+                    assert page.inner_text('[data-pick=dying] em')=='VAULT'
+                    pick('second','[data-pick=dying]')
+                    pick('altar','[data-pick=vow]')
+                else:
+                    pick('second','[data-pick=double]')
+                    pick('altar','[data-pick=greed]')
+                    assert page.inner_text('[data-pick=chain] em')=='DUO'
+                    safe('.draft button,.draft b,.draft span')
+                    pick('greed','[data-pick=chain]')
+                    if i%2:
+                        js('G.run.rng=()=>.75')  # Drop Wake, keep Aftershock for the pause check.
             elif n==2:
-                assert page.locator('[data-pick=after],[data-pick=wake]').count()==2
+                assert page.locator('[data-pick=after],[data-pick=wake]').count()==2-i%2
                 pick('final','[data-pick=after]')
+        safe('.gauntlet,.payout,.gauntlet footer button')
+        assert 'Embers' in page.inner_text('.payout')
+        if i%2:
+            assert 'HEAT 1 · +10% EMBERS' in page.inner_text('.gauntlet')
         assert 'Gauntlet Mastery' in page.inner_text('.gauntlet')
         assert js('G.sv.gauntlet.completed')==i+1
         page.tap('#againRun')
@@ -216,7 +344,6 @@ with sync_playwright() as pw:
        s.p.flasks===3 && G.sv.lay.s1.join()==='98,164,50,0.75' && G.sv.best===88""")
     assert not errors, errors
     peak=max(f[0] for f in samples)
-    warm={tuple(f[1:]) for f in samples[-24:]}
     print('peak',peak,'warm',warm)
     assert peak<=430 and len(warm)==1
     browser.close()
