@@ -1,3 +1,4 @@
+import { multiplier } from '../src/oaths.js';
 import assert from 'node:assert/strict';
 import { BoonBus, duos } from '../src/boons.js';
 import { Gauntlet } from '../src/gauntlet.js';
@@ -12,6 +13,24 @@ const key = 'hollow-eye-1', storage = new Map([[key,JSON.stringify(legacy)]]);
 globalThis.localStorage = { getItem:k=>storage.get(k), setItem:(k,v)=>storage.set(k,v) };
 const sv = loadSave();
 for (const [k,v] of Object.entries(legacy)) assert.deepEqual(sv[k],v);
+assert.deepEqual(sv.activeOaths,[]);
+assert.equal(sv.bestHeat,0);
+assert.deepEqual(sv.bestHeatByWeapon,{});
+saveGame({...sv,grace:true,activeOaths:['haste','haste','bad'],bestHeat:33,bestHeatByWeapon:{hammer:4}});
+const restored = loadSave();
+assert.deepEqual(restored.activeOaths,['haste']);
+assert.equal(restored.grace,false);
+assert.equal(restored.bestHeat,10);
+assert.deepEqual(restored.bestHeatByWeapon,{hammer:4});
+saveGame(sv);
+for (let heat=0;heat<=10;heat++) {
+  assert.equal(multiplier(heat),1+.1*heat);
+  for (const rounds of [0,3]) {
+    const total = {rounds,stripped:rounds||.5,parries:0,perfects:0};
+    const earn = h => payout({...sv},total,false,h).earned;
+    assert.equal(earn(heat),Math.round(earn(0)*multiplier(heat)));
+  }
+}
 assert.equal(sv.embers,0);
 assert.equal(sv.palette,'standard');
 assert.deepEqual(sv.vaultUnlocks,[]);

@@ -390,3 +390,13 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:none}
 .draft [data-type=DUO] em{color:#291807;background:#ffdb76;box-shadow:0 0 12px #ffc75266}
 .draft [data-type=VAULT] em{color:#ffe1bd;background:#843622;box-shadow:none}
 .owned small{color:#f4ba59}
+
+#oaths{white-space:normal;padding-inline:.45em;flex-shrink:0}
+.bounties button,.oaths button{min-width:0;overflow-wrap:anywhere}
+#oaths:disabled{color:#e1cdb7;background:#241c23;border-color:#806953;opacity:1}
+.oaths{grid-template-rows:auto 1fr auto}
+.oaths>div{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:1fr 1fr}
+.oaths button[aria-pressed=true]{background:#682733;border-color:#ffcf79;box-shadow:inset 0 0 12px #ff883a55}
+.oaths header button{min-height:40px}
+.draft.pair{grid-template-columns:repeat(2,1fr)}
+#runHud b{border-radius:1em;background:#49141ce6;color:#ffda90;padding:.1em .6em;font-size:.85em}

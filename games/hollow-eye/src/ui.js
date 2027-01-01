@@ -1,5 +1,6 @@
+import { toggleGrace } from './oaths.js';
 import { goals, vault, palettes, purchase } from './progression.js';
-import { banner, special } from './gauntlet-ui.js';
+import { banner, special, oathDrawer, oathTrigger } from './gauntlet-ui.js';
 import { boons } from './boons.js';
 import { reduction } from './gauntlet.js';
 import { STING } from './sting.js';
@@ -212,7 +213,7 @@ export class UI {
         ${sv.looks.length > 1 ? `<span class="lk">${WINGS[sv.look][0]} wings ${sv.looks.map(l => `<button class="sw${sv.look === l ? ' on' : ''}" data-l="${l}" aria-pressed="${sv.look === l}" aria-label="${WINGS[l][0]} wings"><i style="background:${WINGS[l][1]}"></i></button>`).join('')}</span>` :
         `<span>Level ${sv.lvl}${next ? ' · New look at ' + next : ' · Full power'}</span>`}</div>
       <div class="bounties"><button data-vault="open">Ember Vault · ${sv.embers}</button>
-        <b>Bounties</b>${sv.bounties.map(id => `<span>${goals[id][0]}</span>`).join('')}</div>
+        ${oathTrigger(sv)}${sv.bounties.map(id => `<span>${goals[id][0]}</span>`).join('')}</div>
       <footer><button class="b s" id="bk">Back</button><button class="b s" id="pr">Practice</button>
         <button class="b s" id="ed">Edit Controls</button>${tutorial(sv)}${tryAspect}
         <button class="b s" id="grace" aria-pressed="${!!sv.grace}" aria-label="Grace · extra flask and damage reduction">GRACE<br>${sv.grace ? '−'+reduction(sv)+'%' : 'OFF'}</button>
@@ -252,7 +253,8 @@ export class UI {
     this.tap('[data-t]', b => { if (+b.dataset.t <= sv.tierMax) { sv.tier = +b.dataset.t; refresh(); } });
     this.tap('[data-l]', b => { sv.look = b.dataset.l; refresh(); });
     this.tap('#tutorial', () => this.app.trial());
-    this.tap('#grace', () => { sv.grace = !sv.grace; refresh(); });
+    on.guardedTap('#oaths', () => oathDrawer($('.loadout'),sv,on,() => this.prepare(sv,stage,on)));
+    on.guardedTap('#grace', () => { toggleGrace(sv); refresh(); });
     this.tap('#gauntlet',on.gauntlet);
     this.tap('#tryAspect', () => this.app.trial(selected.id));
     this.tap('#bk', on.back); this.tap('#pr', on.practice); this.tap('#ed', on.edit); this.tap('#fg', on.fight);

@@ -1,3 +1,4 @@
+import { modifiers } from './oaths.js';
 import { takePortal, prepareSwing, surgeHit, signature } from './surge.js';
 import { STING, stingGap, stingHP, stepSting, stingMoves } from './sting.js';
 import { BLADE, bossOf, duelGap, separateDuel, bladeReach, deflect, stepDuel, duelMultiplier, encounter, hammerHeavy, heavyPosture } from './duel.js';
@@ -14,6 +15,7 @@ export class Sim {
   reset(firstTime = false) {
     this.boons = null;
     this.grace = this.practice ? 0 : this.stats.grace || 0;
+    this.oaths = modifiers();
     this.incoming = 1 - this.grace / 100;
     this.boss = bossOf(this.stats.boss);
     this.duel = this.boss === BLADE;
@@ -43,8 +45,12 @@ export class Sim {
   get tempo() { return this.practice ? this.practice.speed : B.phases[this.b.phase].tempo * this.tier.tempo; }
   get powerTime() { return this.aspect === 'weaver' ? P.overdrive.phaseTime : P.overdrive.time; }
   get bossRate() {
-    if (this.slowT > 0) return .28;
-    return this.aspect === 'weaver' && this.p.od > 0 && this.b.state === 'idle' ? P.phase.speed : 1;
+    // Attack, recovery and cadence share this clock. Breaks have their own duration.
+    const {state,readyUntil} = this.b;
+    const speed = this.time < readyUntil || state === 'stagger' || state === 'trans' ||
+      state === 'finish' || state === 'dead' ? 1 : this.oaths.speed;
+    if (this.slowT > 0) return .28 * speed;
+    return this.aspect === 'weaver' && this.p.od > 0 && this.b.state === 'idle' ? P.phase.speed * speed : speed;
   }
   get rate() { return this.p.od > 0 ? P.overdrive.rate : 1; }
   dist() { return Math.hypot(this.p.x - this.b.x, this.p.z - this.b.z); }
@@ -175,7 +181,7 @@ export class Sim {
     p.stDelay = P.regenDelay;
     return true;
   }
-  addSurge(n, fixed = false) { const p = this.p, was = Math.floor(p.surge); if (p.od > 0) return; p.surge = Math.min(5, p.surge + n * (fixed ? 1 : 1 + this.stats.foc * LEVEL.foc)); if (Math.floor(p.surge) > was) this.emit('pip', { full: p.surge >= 5 }); }
+  addSurge(n, fixed = false) { const p = this.p, was = Math.floor(p.surge); if (p.od > 0) return; p.surge = Math.min(5, p.surge + n * this.oaths.surge * (fixed ? 1 : 1 + this.stats.foc * LEVEL.foc)); if (Math.floor(p.surge) > was) this.emit('pip', { full: p.surge >= 5 }); }
   stepStyle(dt) { if (this.styleT > 0) this.styleT -= dt; else this.style = Math.max(0, this.style - STYLE.decay * dt); let l = 0; while (l < 4 && this.style >= STYLE.step[l]) l++; if (l !== this.styleL) { const up = l > this.styleL; this.styleL = l; this.s.top = Math.max(this.s.top, l); this.emit('style', { l, up }); } }
   addStyle(n) { this.style = Math.min(138, this.style + n); this.styleT = STYLE.hold; }
   canCancel(def) {
@@ -328,6 +334,7 @@ export class Sim {
     } else if (a === 'guard') {
       if (!this.canCancel(1)) return; endStarter(); this.keep(P.hold.time);
       p.win = this.time - p.lastGuard < P.guard.spamGap ? P.guard.spamParry : P.guard.parry;
+      p.win *= this.oaths.timing;
       if (this.sting) p.cleanGuard = p.clean?.a === 'guard';
       p.lastGuard = this.time; p.guardT = 0; this.set('guard'); this.emit('guard');
     } else if (a === 'light') {
@@ -583,7 +590,7 @@ export class Sim {
     const p = this.p; dmg *= B.damageScale * this.tier.dmg * (p.od > 0 ? P.overdrive.taken : 1);
     if (p.state === 'dead' || !this.running) return 'none';
     if (p.state === 'dodge' && p.t < P.dodge.inv) {
-      if (p.t < P.dodge.perfect && !p.pd) { p.pd = true; p.rushedWard = false; p.gold = P.web.gold; this.s.perfects++; this.slowT = P.perfect.slow; this.addSurge(P.perfect.surge); this.addStyle(20); this.addStag(P.perfect.stag); p.st = Math.min(P.stamina, p.st + 18); this.boons?.emit('onPerfectDodge'); this.emit('perfect'); this.launchSword(); }
+      if (p.t < P.dodge.perfect * this.oaths.timing && !p.pd) { p.pd = true; p.rushedWard = false; p.gold = P.web.gold; this.s.perfects++; this.slowT = P.perfect.slow; this.addSurge(P.perfect.surge); this.addStyle(20); this.addStag(P.perfect.stag); p.st = Math.min(P.stamina, p.st + 18); this.boons?.emit('onPerfectDodge'); this.emit('perfect'); this.launchSword(); }
       return 'dodged';
     }
     const ward = p.state === 'ward';
@@ -748,7 +755,8 @@ export class Sim {
       this.boons?.emit('onPostureBreak',null,this.boons.breakDepth);
       this.emit('stagger');
     }
-    if (b.state === 'stagger') { b.stag = B.stagger * Math.max(0, 1 - b.t / B.staggerTime); if (b.t >= B.staggerTime) { b.state = 'idle'; b.t = 0; b.gap = 0.7; b.stag = 0; this.emit('staggerEnd'); } this.stepHand(dt); return; }
+    const staggerTime = B.staggerTime * this.oaths.stagger;
+    if (b.state === 'stagger') { b.stag = B.stagger * Math.max(0, 1 - b.t / staggerTime); if (b.t >= staggerTime) { b.state = 'idle'; b.t = 0; b.gap = 0.7; b.stag = 0; this.emit('staggerEnd'); } this.stepHand(dt); return; }
     if (b.state === 'trans') { if (b.t >= b.dur) { b.state = 'idle'; b.t = 0; b.gap = 0.8; b.fresh = 2; this.emit('phaseGo', { n: b.phase }); } this.stepHand(dt); return; }
     if (p.state === 'dead') { this.stepHand(dt); return; }
     // Keep the player clock live, but suppress even proximity/rear counters.

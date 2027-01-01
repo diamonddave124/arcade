@@ -92,7 +92,7 @@ export class BoonBus {
     const { p, powerTime } = this.sim;
     // During a signature the Surge meter is the remaining power clock.
     if (p.od > 0) {
-      p.od = Math.min(powerTime, p.od + n * powerTime / 5);
+      p.od = Math.min(powerTime, p.od + n * this.sim.oaths.surge * powerTime / 5);
       p.surge = 5 * p.od / powerTime;
     } else this.sim.addSurge(n, true);
   }
