@@ -230,9 +230,30 @@ assert.equal(heated.p.od,1+.82*heated.powerTime/5);
 heated.p.od = 0;
 heated.tryAction("guard");
 assert.equal(heated.p.win,.235*.82);
-heated.b.state = "stagger";
-heated.stepBoss(3.91);
-assert.equal(heated.b.state,"idle");
+for (const {id} of hot.order) for (const enabled of [false,true]) {
+  const s = new Sim(()=>{});
+  s.stats.boss = id;
+  s.reset();
+  s.running = true;
+  if (enabled) hot.enter(s);
+  s.b.queue = [s.eye ? 'sweep' : s.duel ? 'cut' : 'shear'];
+  advance(s,1);
+  const act = s.b.act, tick = (enabled ? 1.12 : 1)/60;
+  s.p.inv = 3;
+  for (const frames of [0,Math.ceil((act.tell+.3)/tick)]) {
+    advance(s,frames);
+    assert.equal(s.b.act,act);
+    const t = act.t;
+    advance(s,1);
+    assert.ok(Math.abs(act.t-t-tick)<1e-9,id);
+  }
+  s.pendingStagger = true;
+  s.stepBoss(0);
+  advance(s,enabled ? 233 : 299);
+  assert.equal(s.b.state,'stagger',id);
+  advance(s,2);
+  assert.equal(s.b.state,'idle',id);
+}
 heated.p.hp = 10;
 hot.endRound(heated,true,oathSave);
 assert.equal(hot.hp,10+heated.p.maxHp/8);

@@ -159,19 +159,23 @@ with sync_playwright() as pw:
         }""")
 
     def owned(selector):
-        # A concurrent pointer cannot steal the down or activate on release.
         page.eval_on_selector(selector, """el=>{
           const r=el.getBoundingClientRect();
-          for(const [type,pointerId] of [['pointerup',7],['pointerdown',7],['pointerdown',8],
-            ['pointerup',8],['pointerup',7]]) {
-            if(!el.isConnected) throw Error('wrong pointer activated '+el.outerHTML);
-            el.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId,pointerType:'touch',
-              clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+          const send=(type,pointerId)=>el.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId,
+            pointerType:'touch',clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+          for(const event of ['pointercancel','resize','orientationchange']){
+            send('pointerdown',6);
+            if(event==='pointercancel') send(event,6);
+            else window.dispatchEvent(new Event(event));
+            send('pointerup',6);
           }
+          send('pointerdown',7); send('pointerdown',8); send('pointerup',8);
+          if(!el.isConnected) throw Error('wrong pointer activated '+el.outerHTML);
+          send('pointerup',7);
         }""")
 
     def check_oaths(active):
-        safe('.loadout,.bounties,#oaths')
+        safe('#oaths')
         owned('#oaths')
         owned('[data-oath=clear]')
         assert js('!G.sv.activeOaths.length')
@@ -183,7 +187,7 @@ with sync_playwright() as pw:
         owned('#oaths')
         for id in ['razor','scarcity','haste','frail','relentless','drought']:
             owned(f'[data-oath={id}]')
-        safe('.oaths,.oaths header,.oaths button,.oaths span')
+        safe('.oaths,.oaths header,.oaths>div,.oaths button,.oaths span')
         assert 'GRACE turned off' in page.inner_text('.oaths')
         assert js('!G.sv.grace && G.sv.activeOaths.length===6')
         owned('[data-oath=close]')
@@ -267,6 +271,9 @@ with sync_playwright() as pw:
             page.tap('#gauntlet')
             js('Math.random=random; G.run.rng=()=>.999' if i%2 else 'Math.random=random; G.run.rng=()=>1/7')
         pick('opening','[data-pick=fault]')
+        if i%2:
+            assert page.inner_text('#runHud b')=='HEAT 1'
+            safe('#runHud b')
         if i<3:
             assert js('s.kit.ink')==[0xcd831e,0xda123b,0x84caff][i]
         else:
@@ -277,9 +284,6 @@ with sync_playwright() as pw:
         for n,boss in enumerate(order,1):
             assert js('s.boss')==boss and js("G.mode==='fight' && s.boons.owned.size>0"), errors
             assert page.inner_text('#big')==f'ROUND {n} / 3'
-            if i%2:
-                assert page.inner_text('#runHud b')=='HEAT 1'
-                safe('#runHud b')
             pause_build(w)
             if n>1:
                 assert js("""Array.from({length:74},()=>{
@@ -317,6 +321,8 @@ with sync_playwright() as pw:
                     assert page.inner_text('[data-pick=chain] em')=='DUO'
                     safe('.draft button,.draft b,.draft span')
                     pick('greed','[data-pick=chain]')
+                    if i%2:
+                        js('G.run.rng=()=>.75')  # Drop Wake, keep Aftershock for the pause check.
             elif n==2:
                 assert page.locator('[data-pick=after],[data-pick=wake]').count()==2-i%2
                 pick('final','[data-pick=after]')

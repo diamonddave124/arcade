@@ -140,6 +140,9 @@ let activePointerId = null, activeControl = null;
 function clearTap() {
   activePointerId = activeControl = null;
 }
+window.addEventListener('resize',clearTap);
+window.addEventListener('orientationchange',clearTap);
+window.visualViewport?.addEventListener('resize',clearTap);
 function guardedTap(selector, activate) {
   for (const control of document.querySelectorAll(selector)) {
     const primary = control.dataset.pick || control.dataset.vault;

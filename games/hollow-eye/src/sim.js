@@ -45,7 +45,10 @@ export class Sim {
   get tempo() { return this.practice ? this.practice.speed : B.phases[this.b.phase].tempo * this.tier.tempo; }
   get powerTime() { return this.aspect === 'weaver' ? P.overdrive.phaseTime : P.overdrive.time; }
   get bossRate() {
-    const speed = this.b.state === 'idle' ? this.oaths.speed : 1;
+    // Attack, recovery and cadence share this clock. Breaks have their own duration.
+    const {state,readyUntil} = this.b;
+    const speed = this.time < readyUntil || state === 'stagger' || state === 'trans' ||
+      state === 'finish' || state === 'dead' ? 1 : this.oaths.speed;
     if (this.slowT > 0) return .28 * speed;
     return this.aspect === 'weaver' && this.p.od > 0 && this.b.state === 'idle' ? P.phase.speed * speed : speed;
   }
