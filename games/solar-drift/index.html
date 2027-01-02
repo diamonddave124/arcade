@@ -70,6 +70,14 @@ nav button::before { inset: 2px; background: currentColor; opacity: .7 }
 nav button::after { inset: 3px; z-index: -1; background: linear-gradient(#1c2548,#080d22 65%,#101834) }
 nav svg { width: 2em; height: 1.55em; fill: none; stroke: currentColor; stroke-width: 1.8 }
 nav button:active::after, nav button[aria-pressed=true]::after { background: #314167 }
+#lockPill {
+  position: absolute; left: 50%; transform: translateX(-50%); height: 36px;
+  padding: 0 13px; border-radius: 20px; border: 1px solid #74efffb3;
+  background: linear-gradient(#18385edf,#050c25ed); box-shadow: inset 0 1px #bffaff38,0 2px 10px #02081a80;
+  font-size: clamp(10px,2.8vh,14px); letter-spacing: .015em; color: var(--cyan); white-space: normal; line-height: 1.1;
+}
+#lockPill.locked { color: var(--gold); border-color: #ffcf70aa; background: linear-gradient(#49335aec,#100f2aec) }
+#lockPill:active { background: #275470 }
 #warp { color: var(--pink) }
 #warp.locked { color: var(--gold); filter: drop-shadow(0 0 6px #b86aff); white-space: nowrap }
 #warp.locked::after { background: linear-gradient(#623c85,#211444) }
@@ -152,6 +160,7 @@ body.portrait #rotate { display: grid }
   </button>
   <a id="back" href="../../" aria-label="Back to Arcade"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2L5 8L11 14" fill="none" stroke="currentColor" stroke-width="2"/></svg>ARCADE</a>
   <div id="system"><svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><path d="M10 0L12 8L20 10L12 12L10 20L8 12L0 10L8 8Z"/></svg><span id="sector"></span></div>
+  <button id="lockPill" hidden></button>
   <nav aria-label="Ship controls">
     <button id="hold" aria-label="Hold position" aria-pressed="false">
       <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M8 3V17M16 3V17" stroke-width="4"/></svg>HOLD
@@ -190,8 +199,9 @@ const space = $('space'), cockpit = $('cockpit'), ctx = cockpit.getContext('2d')
 const gl = space.getContext('webgl2', {alpha:false, antialias:false, depth:false, stencil:false});
 const {sin,cos,round,floor,hypot,abs,sqrt,atan2} = Math;
 const TAU = 2*Math.PI, MAX_PITCH = Math.PI*.4, WARP_TIME = 2.4, VIEW = 3, FLOOR = 1.25;
-const CHARGE = .4, ARRIVAL = .5, LOCK = cos(Math.PI/9), EDGE = 7750;
-const WARP_STEP = 0x6d2b79f5, SIGNAL_CONE = cos(11*TAU/360);
+const CHARGE = .4, ARRIVAL = .5, FRAME_CONE = cos(Math.PI/9), EDGE = 7750;
+const WARP_STEP = 0x6d2b79f5, HOVER_CONE = cos(12*TAU/360);
+const JUMP_CONE = cos(14*TAU/360), EXIT_CONE = cos(40*TAU/360);
 const warpPower = () => ease((WARP_TIME-warpTime)/CHARGE)*ease(warpTime/ARRIVAL);
 const clamp = (x,a=0,b=1) => Math.max(a,Math.min(b,x));
 const mix = (a,b,t) => a+(b-a)*t;
@@ -263,9 +273,11 @@ const stellarBadge = new Path2D(starIcon);
 const roots = ['VEL','OR','ZEN','LUM','SOL','NYX','KA','RIG','TAL','ION','ARC','LYR','VEG','HEL','NEB','SIR','DEL','AUR','CAL','EX'];
 const endings = ['A','IS','OS','ON','IA','US','A','EN','AR','EA'];
 let scale=.72, sampleTime=0, frames=0;
-let W,H,cx,cy,focal,dpr,layout,system,ship,orbit,target,nearest;
+let W,H,cx,cy,focal,dpr,layout,system,ship,orbitTarget,hoverTarget,nearest;
 let launched=false, lost=false, portrait=false, warpTime=0, clock=0, lastTime, hint=0;
-let signalLock=false, destination=null;
+let lockedTarget=null, lockedSignal=null, destination=null, lockTime=0;
+let tap=null;
+const hitMarkers=[];
 let stick=null, pulseId=null, jump=null, approach=false, brake=false, flash=0;
 const keys = new Set(), dust = Array.from({length:120},()=>({pos:[0,0,0],z:0}));
 const spring = {x:0,y:0,r:0,z:0};
@@ -389,7 +401,7 @@ function sweep(start,end,duration,volume=.18) {
 function updateSound() {
   if (!level) return;
   const t=audio.currentTime, warp=warpPower();
-  const type=!paused() && orbit?.anomalyType;
+  const type=!paused() && orbitTarget?.anomalyType;
   const quake=type==='fractured' ? ship.air : 0;
   const bed=launched && !paused() && !warpTime && wonders[system.wonderType];
   const tones=bed || anomalies[type];
@@ -409,7 +421,7 @@ function updateSound() {
 }
 
 // === [SECTION 3: GAME LOOP & PHYSICS] ===
-const starLimit=star=>star.r*FLOOR;
+const surfaceLimit=body=>body.r*FLOOR;
 // A separate stream keeps all archived maps stable.
 function pickSector(rand,wonder) {
   const types=wonder ? wonderTypes : anomalyTypes;
@@ -567,10 +579,10 @@ function face(delta) {
   ship.pitch=clamp(atan2(delta[1],hypot(delta[0],delta[2])),-MAX_PITCH,MAX_PITCH);
 }
 function enterSystem() {
-  setSignalLock(false);
+  clearLocks();
   system=generateSystem(progress.seed,progress.scanned,progress.legacyMap,progress.anomalyType,progress.signalMisses,progress.wonderType);
-  ship={idle:true,departing:false,pos:system.entry.slice(),motion:[0,0,1],yaw:0,pitch:0,roll:0,turn:0,lift:0,power:0,speed:0,air:0,skim:0,hold:false};
-  jump=orbit=target=nearest=null;
+  ship={idle:true,departing:null,pos:system.entry.slice(),motion:[0,0,1],yaw:0,pitch:0,roll:0,turn:0,lift:0,power:0,speed:0,air:0,skim:0,hold:false};
+  jump=orbitTarget=hoverTarget=nearest=null;
   brake=approach=false;
   face(system.aim);
   ship.deep=false;
@@ -586,22 +598,54 @@ function camera() {
   ship.right=add(right.map(x=>x*cos(b)),up,-sin(b));
   ship.up=add(up.map(x=>x*cos(b)),right,sin(b));
 }
-function setSignalLock(locked) {
-  if (signalLock===locked) return;
-  signalLock=locked;
-  const button=$('warp');
-  button.classList.toggle('locked',locked);
-  button.querySelector('span').textContent=locked ? 'WARP ✦' : 'WARP';
-  button.setAttribute('aria-label',locked ? 'Warp to '+badge(system.anomalySignal).name : 'Warp to a new system');
-  if (locked) {
-    $('status').textContent='Deep-space signal. '+badge(system.anomalySignal).name+'. Warp locked.';
-    sweep(440,440,.47,.07);
-    sweep(660,660,.62,.05);
+function syncLockUI() {
+  const button=$('warp'), signal=lockedSignal;
+  button.classList.toggle('locked',!!signal);
+  button.querySelector('span').textContent=signal ? 'WARP ✦' : 'WARP';
+  button.setAttribute('aria-label',signal ? 'Warp to '+badge(signal).name : 'Warp to a new system');
+  syncPill();
+}
+function clearLocks() {
+  lockedTarget=lockedSignal=hoverTarget=null;
+  hitMarkers.length=0;
+  syncLockUI();
+}
+function toggleLock(p) {
+  if (!p || !launched || paused() || warpTime) return;
+  unlock();
+  const clear=p===lockedTarget || p===lockedSignal;
+  const signal=p===system.anomalySignal;
+  lockedTarget=clear || signal ? null : p;
+  lockedSignal=!clear && signal ? p : null;
+  jump=null;
+  if (orbitTarget && lockedTarget!==orbitTarget) leaveOrbit();
+  lockTime=clock;
+  syncLockUI();
+  $('status').textContent=clear ? 'Lock cleared. Free roam.' :
+    signal ? 'Warp locked. '+badge(p).name+'.' : 'Target locked. '+p.name+'.';
+  if (clear) sweep(620,370,.1,.06);
+  else sweep(520,signal ? 1040 : 820,.19,.085);
+}
+function syncPill() {
+  const pill=$('lockPill'), p=lockedTarget || lockedSignal || hoverTarget;
+  if (!launched || !p || warpTime) {
+    pill.hidden=true;
+    pill.subject=null;
+    return;
   }
+  const locked=!!(lockedTarget || lockedSignal);
+  if (pill.subject===p && pill.classList.contains('locked')===locked) return;
+  const text=lockedTarget ? '◈ '+p.name+' · ✕' : lockedSignal ? '✦ WARP LOCKED · ✕' :
+    p===system.anomalySignal ? '✦ LOCK SIGNAL' : '◎ LOCK · '+p.name;
+  pill.subject=p;
+  pill.hidden=false;
+  pill.textContent=text;
+  pill.classList.toggle('locked',locked);
+  pill.setAttribute('aria-label',(locked ? 'Unlock ' : 'Lock ')+(p.name || badge(p).name));
 }
 function locate() {
-  let range=Infinity, aim=LOCK;
-  nearest=target=null;
+  let range=Infinity, aim=HOVER_CONE;
+  nearest=hoverTarget=null;
   for (const p of system.bodies) {
     p.delta=add(p.pos,ship.pos,-1);
     p.distance=length3(p.delta);
@@ -610,9 +654,9 @@ function locate() {
     p.alignment=z/p.distance;
     p.blocked=obstructed(p);
     if (p.blocked) continue;
-    if (p.alignment>aim) {
+    if (p.alignment>=aim) {
       aim=p.alignment;
-      target=p;
+      hoverTarget=p;
     }
     // Prefer uncharted worlds, then rank by distance within the same group.
     if (!nearest || (nearest.found && !p.found) ||
@@ -621,10 +665,15 @@ function locate() {
       nearest=p;
     }
   }
-  // Warp uses its own lock. Pulse retains the best local target.
-  const dir=system.anomalySignal?.dir;
-  const alignment=dir ? dot(dir,ship.forward) : -1;
-  setSignalLock(!warpTime && alignment>=SIGNAL_CONE && alignment>aim);
+  const s=system.anomalySignal;
+  if (s) {
+    s.blocked=system.bodies.some(p=>{
+      const z=dot(s.dir,p.delta);
+      return z>0 && p.distance*p.distance-z*z<p.r*p.r;
+    });
+    if (!s.blocked && dot(s.dir,ship.forward)>=aim) hoverTarget=s;
+  }
+  syncPill();
 }
 // A world behind a nearer globe cannot be locked through its surface.
 function obstructed(p) {
@@ -667,10 +716,10 @@ function warp() {
   const seed=(progress.seed+WARP_STEP)>>>0, rand=randomSource(Math.imul(seed,0x85ebca6b)^0xc16ad239);
   const roll=rand();
   const sector=roll<.35 ? pickSector(rand,roll<.25) : {anomalyType:null,wonderType:null};
-  destination=signalLock ? system.anomalySignal : {seed,...sector};
-  setSignalLock(false);
+  destination=lockedSignal || {seed,...sector};
+  clearLocks();
   releaseAll();
-  jump=orbit=target=nearest=null;
+  jump=orbitTarget=hoverTarget=nearest=null;
   brake=approach=false;
   warpTime=WARP_TIME;
   flash=ship.skim=ship.air=ship.speed=ship.roll=0;
@@ -702,11 +751,12 @@ function pulseJump(dt) {
   j.elapsed+=dt;
   const t=j.elapsed>=j.duration-1e-8 ? 1 : j.elapsed/j.duration;
   ship.motion=j.direction;
-  ship.pos=clearStar(add(j.start,j.direction,j.distance*ease(t)));
+  ship.pos=clearSurfaces(add(j.start,j.direction,j.distance*ease(t)));
   ship.speed=j.distance*6*t*(1-t)/j.duration;
   ship.power=ease(t*6)*ease((1-t)*5);
   // Ease the initial lock across the cone instead of snapping the view.
-  face(add(ship.forward,add(j.direction,ship.forward,-1),ease(t*8)));
+  if (t<.125 && abs(ship.turn)+abs(ship.lift)<.02)
+    face(add(ship.forward,add(j.direction,ship.forward,-1),ease(t*8)));
   camera();
   if (t===1) {
     jump=null;
@@ -716,14 +766,16 @@ function pulseJump(dt) {
 }
 // Sweep the whole step. If it cuts the exclusion sphere, keep only the
 // component along the tangent plane at the ship's current position.
-function clearStar(next) {
-  const star=system.star, radius=starLimit(star);
-  const offset=add(ship.pos,star.pos,-1), step=add(next,ship.pos,-1);
-  const inward=-dot(offset,step);
-  if (inward<=0) return next;
-  const t=Math.min(1,inward/dot(step,step));
-  if (length3(add(offset,step,t))>radius) return next;
-  return add(next,offset,inward/dot(offset,offset));
+function clearSurfaces(next) {
+  for (const p of system.bodies) {
+    const offset=add(ship.pos,p.pos,-1), step=add(next,ship.pos,-1);
+    const inward=-dot(offset,step);
+    if (inward<=0) continue;
+    const t=Math.min(1,inward/dot(step,step));
+    if (length3(add(offset,step,t))>surfaceLimit(p)) continue;
+    next=add(next,offset,inward/dot(offset,offset));
+  }
+  return next;
 }
 // Rotate the radius vector, never reflect the velocity or reverse the nose.
 function glide(p,dt) {
@@ -733,7 +785,7 @@ function glide(p,dt) {
   const ratio=approach ? Math.max(FLOOR,p.ratio-dt*Math.min(.52,.08+1.6*(p.ratio-FLOOR))) : p.ratio;
   // Keep each arc within its disjoint viewing shell, even near a binary.
   const arc=add(p.pos,unit(radial),-p.r*ratio);
-  const next=p.star ? arc : clearStar(arc);
+  const next=p.star ? arc : clearSurfaces(arc);
   if (system.bodies.some(b=>b!==p && length3(add(next,b.pos,-1))<=b.extent)) {
     ship.speed=0;
     return;
@@ -745,28 +797,28 @@ function glide(p,dt) {
   ship.yaw+=angle;
   camera();
 }
-function cruise(dt,boost) {
+function cruise(dt,boost,arrival) {
   const speed=damp(Math.min(ship.speed,205),boost ? 205 : 24,boost ? 6 : 9,dt);
   let step=speed*dt;
   ship.motion=ship.forward;
-  for (const body of system.bodies) {
-    const delta=add(body.pos,ship.pos,-1), distance=length3(delta);
-    const inward=unit(delta), alignment=dot(ship.motion,inward);
-    if (alignment<=0) continue;
-    const gap=distance-shell(body);
-    if (gap<=.001 || alignment<.7 && gap<step) {
-      // Depart along the tangent even when the nose still points slightly inward.
-      const tangent=add(ship.motion,inward,-alignment);
-      ship.motion=length3(tangent)<.001 ? ship.right : unit(tangent);
-    } else {
-      step=Math.min(step,gap,(gap*3+.8)*dt);
-    }
+  const p=ship.departing;
+  // A 40–90° heading still points inward. Bank past the limb on an
+  // outward tangent until the nose itself points out of the shell.
+  const outward=p && -p.alignment;
+  if (p && outward<=.25 && p.alignment<EXIT_CONE) {
+    ship.motion=unit(add(ship.forward,unit(p.delta),-p.alignment-.25));
+  } else if (p && (outward>.25 || p.ratio>p.view+.001)) ship.departing=null;
+  if (arrival) {
+    const gap=Math.max(0,arrival.distance-shell(arrival));
+    step=Math.min(step,gap,(gap*3+.8)*dt);
+    ship.motion=unit(arrival.delta);
   }
-  ship.speed=dt ? step/dt : 0;
-  ship.pos=clearStar(add(ship.pos,ship.motion,step));
+  const next=clearSurfaces(add(ship.pos,ship.motion,step));
+  ship.speed=dt ? length3(add(next,ship.pos,-1))/dt : 0;
+  ship.pos=next;
 }
 // Handle release edges synchronously, even between two physics steps.
-const pulseHeld=()=>pulseId!==null || keys.has('Space');
+const pulseHeld=()=>keys.has('Space') || (pulseId!==null && (!tap || performance.now()-tap.start>=240));
 function releasePulse() {
   if (pulseHeld()) return;
   jump=null;
@@ -774,6 +826,13 @@ function releasePulse() {
 }
 for (const event of ['pointerup','pointercancel','lostpointercapture']) {
   space.addEventListener(event,e=>{
+    if (tap && e.pointerId===tap.id) {
+      trackTap(e);
+      const pick=tap;
+      tap=null;
+      if (pick && event==='pointerup' &&
+          markerAt(e.clientX,e.clientY)===pick.subject) toggleLock(pick.subject);
+    }
     if (e.pointerId===stick?.id) stick=null;
     if (e.pointerId===pulseId) {
       pulseId=null;
@@ -788,48 +847,54 @@ window.addEventListener('keyup',e=>{
 // Individual cancellations are handled by pointer ID above.
 window.addEventListener('touchcancel',e=>{ if (!e.touches.length) releasePointers(); });
 window.addEventListener('blur',releaseAll);
+function leaveOrbit() {
+  // Keep the departure reference when steering through 14° before 40°.
+  ship.departing=orbitTarget;
+  orbitTarget=null;
+  ship.skim=ship.air=0;
+  brake=approach=false;
+}
 function fly(dt) {
   steer(dt);
   locate();
   const pressed=pulseHeld();
   if (!pressed) brake=false;
   if (pressed || ship.turn || ship.lift) ship.idle=false;
-  ship.departing=false;
-  const facing=orbit && orbit.alignment>=Math.SQRT1_2 && (!target || target===orbit);
-  // Turning away permits departure, but cannot substitute for releasing Pulse.
-  const thrust=pressed && !ship.hold && !(facing && (brake || (orbit.star && !orbit.wonderType)));
-  approach=!!(thrust && facing);
-  const steering=(stick && hypot(stick.x,stick.y)>.4) || abs(ship.turn)+abs(ship.lift)>.45;
-  if (!thrust || steering) jump=null;
-  else if (!jump && !facing && target && target.distance>1.20*shell(target)+.001) startJump(target);
+  const thrust=pressed && !ship.hold;
+  const aimed=lockedTarget && !lockedTarget.blocked && lockedTarget.alignment>=JUMP_CONE ? lockedTarget : null;
+  if (thrust && !aimed && orbitTarget) leaveOrbit();
+  if (!thrust || jump?.body!==aimed) jump=null;
+  const guiding=thrust ? aimed : null;
+  if (guiding) ship.departing=null;
+  if (guiding && !jump && aimed.distance>1.20*shell(aimed)+.001) startJump(aimed);
+  const captured=orbitTarget && orbitTarget===aimed;
+  approach=!!(guiding && captured && !brake);
   if (jump) pulseJump(dt);
   else {
+    const glideOrbit=orbitTarget && (!thrust || captured);
     if (ship.hold || ship.idle) ship.speed=0;
-    else if (facing || orbit && !thrust && orbit.alignment>0) glide(orbit,dt);
-    else {
-      ship.departing=!!orbit;
-      cruise(dt,thrust);
-    }
-    // Direct thrust brakes continuously at the shell, including its lens and dust.
-    ship.power=damp(ship.power,thrust && !approach ? ease(ship.speed/40) : 0,7,dt);
+    else if (glideOrbit) glide(orbitTarget,dt);
+    else cruise(dt,thrust,guiding);
+    ship.power=damp(ship.power,thrust && !glideOrbit ? ease(ship.speed/40) : 0,7,dt);
   }
   locate();
-  const zone=jump ? null : system.bodies.find(p=>p.ratio<=p.view+.001);
-  // Both manual flight and completed jumps enter through this transition.
-  if (zone!==orbit) brake=!!zone && pressed;
-  if (zone && zone!==orbit) {
+  // Manual passes never capture or re-latch a viewing shell.
+  const zone=jump ? null : guiding && aimed.ratio<=aimed.view+.001 ? aimed :
+    !thrust ? orbitTarget : null;
+  if (zone!==orbitTarget) brake=!!zone && pressed;
+  if (zone && zone!==orbitTarget) {
     $('status').textContent=(zone.star ? 'Corona orbit of ' : 'Viewing orbit of ')+zone.name+'.';
     sweep(220,390,.32);
   }
-  orbit=zone;
-  ship.air=orbit && (!orbit.star || orbit.wonderType) ? ease((orbit.view-orbit.ratio)/(orbit.view-FLOOR)) : 0;
-  ship.skim=orbit && (!orbit.star || orbit.wonderType) ? ease((1.48-orbit.ratio)/.22) : 0;
+  orbitTarget=zone;
+  ship.air=orbitTarget ? ease((orbitTarget.view-orbitTarget.ratio)/(orbitTarget.view-FLOOR)) : 0;
+  ship.skim=orbitTarget ? ease((1.48-orbitTarget.ratio)/.22) : 0;
   const deep=length3(add(ship.pos,system.star.pos,-1))>EDGE;
   if (deep && !ship.deep) $('status').textContent='Deep space. Tap Warp for a new system.';
   ship.deep=deep;
-  if (orbit && target===orbit && !orbit.found) {
-    orbit.scan=Math.min(1,orbit.scan+dt/1.85);
-    if (orbit.scan===1) survey(orbit);
+  if (orbitTarget && hoverTarget===orbitTarget && !orbitTarget.found) {
+    orbitTarget.scan=Math.min(1,orbitTarget.scan+dt/1.85);
+    if (orbitTarget.scan===1) survey(orbitTarget);
   }
 }
 function springs(dt) {
@@ -958,7 +1023,9 @@ vec3 stars(vec3 ray,float cells,float depth) {
   if(h.z>.998) {
     light+=.66*exp(-r*.67)+.91*exp(-min(abs(q.x),abs(q.y))*78.-r*.46);
   }
-  return mix(vec3(.44,.7,1.),vec3(1.,.8,.91),h.x)*light;
+  vec3 color=mix(vec3(.48,.72,1.),vec3(.96,.98,1.),smoothstep(.1,.56,h.x));
+  color=mix(color,vec3(1.,.66,.3),smoothstep(.62,.97,h.x));
+  return color*light*(.65+.84*h.y);
 }
 mat2 turn(float a) { return mat2(cos(a),sin(a),-sin(a),cos(a)); }
 vec3 deepField(vec3 d) {
@@ -970,7 +1037,7 @@ vec3 deepField(vec3 d) {
   if(h.z<.93) return vec3(0.);
   vec2 q=turn(h.y*7.)*(fract(uv)-.27-.46*h.xy);
   float r=length(q*vec2(1.,2.7));
-  return mix(vec3(.91,.25,.11),cold,h.x)*.55*exp(-r*mix(32.,12.,h.x));
+  return mix(vec3(.91,.25,.11),cold,h.x)*.73*exp(-r*mix(32.,12.,h.x));
 }
 // Three pairs of rays at sixty degrees.
 float newborn(vec2 p) {
@@ -981,23 +1048,40 @@ float newborn(vec2 p) {
 }
 float spire(vec2 p,float width) {
   float h=max(0.,-p.y);
-  p.x+=h*(.31+.19*h);
-  return length(vec2(p.x,max(0.,p.y)))-width*(.8+.2*cos(h*26.)+h*h*4.);
+  p.x+=h*(.36+.31*h);
+  float base=width*(.74+.26*exp(-h*14.)+h*h*4.6);
+  return length(vec2(p.x,max(0.,p.y)))-base;
+}
+float ridgeField(vec2 p) {
+  float left=min(spire(p-vec2(-.40,.216),.115),spire(p-vec2(-.27,.085),.039));
+  float mid=min(spire(p-vec2(.135,.115),.091),spire(p-vec2(.23,-.028),.037));
+  return min(left,min(mid,spire(p-vec2(.49,.032),.065)));
 }
 vec3 nursery(vec2 p,vec3 sky,float f,float g) {
-  vec2 a=vec2(-.46,.216), b=vec2(.19,.115), c=vec2(.49,.032);
-  float ridge=min(spire(p-a,.095),min(spire(p-b,.071),spire(p-c,.052)));
-  ridge+=.13*(f-.5)+.052*(g-.5);
-  float tips=min(length(p-a),min(length(p-b),length(p-c)));
-  vec3 teal=vec3(.09,.79,.91);
-  vec3 edge=mix(teal,wonderTint,smoothstep(.13,.66,f+.21*p.y));
-  vec3 gas=mix(teal*.33,wonderTint*.68,g)*(.35+f)*exp(-abs(ridge)*6.);
-  gas+=teal*.28*f*exp(-abs(p.y-.16)*4.);
-  vec3 rock=vec3(.072,.025,.019)*g*g+edge*.14*exp(-abs(ridge)*27.)*f;
-  vec3 col=mix(rock,sky+gas,smoothstep(-.007,.009,ridge));
-  col+=edge*exp(-abs(ridge)*116.)*(.4+g+2.*exp(-tips*11.));
-  col+=vec3(1.,.89,.61)*newborn(p-a-vec2(.045,.105));
-  col+=vec3(.73,.92,1.)*(newborn(p-b-vec2(.063,.049))+newborn(p-c-vec2(-.03,.064)));
+  vec3 v=vec3(p*vec2(19.,13.),wonderAxis.w);
+  vec2 warpField=vec2(f,g)-.5;
+  float billow=fbm(v+warpField.xyx*3.);
+  float grain=fbm(v*3.9+billow*4.);
+  vec2 q=p+.19*warpField+.085*(billow-.5)+.032*(grain-.5);
+  float ridge=ridgeField(q);
+  float veil=ridgeField(q+.056*vec2(g,-f));
+  float front=smoothstep(-.055,.045,-ridge+.036*(grain-.5));
+  float column=smoothstep(-.11,.066,-veil)*(.54+.64*billow);
+  vec3 teal=vec3(.067,.75,.89), amber=vec3(1.,.54,.14);
+  vec3 haze=mix(vec3(.23,.064,.102),teal*.6,smoothstep(-.22,.31,p.y+.32*(f-.5)));
+  float lamp=exp(-length((p-vec2(-.08,.21))*vec2(1.1,2.4)));
+  vec3 back=sky+haze*(.12+1.3*f*g)+vec3(.94,.63,.3)*lamp*lamp*(.23+g);
+  vec3 core=mix(vec3(.033,.023,.085),vec3(.32,.116,.047),smoothstep(.26,.78,.6*billow+.4*g));
+  core*=.42+.87*grain;
+  vec3 col=mix(back,core,1.-exp(-2.9*front-1.26*column));
+  // Optical depth toward the upper right controls which crests catch the light.
+  float sunward=ridgeField(q+vec2(.023,.045));
+  float lit=smoothstep(-.015,.047,sunward-ridge+.064*(grain-.5));
+  float crest=lit*exp(-abs(ridge)*49.)*(.15+2.9*billow*grain);
+  col+=amber*(crest+.33*lit*column*g);
+  col+=teal*(.34+g)*exp(-abs(ridge-.025)*33.)*lit*(.25+f);
+  col+=vec3(1.,.87,.6)*newborn(p-vec2(-.367,.292));
+  col+=vec3(.74,.94,1.)*(newborn(p-vec2(.17,.179))+newborn(p-vec2(.481,.094)));
   return col;
 }
 vec3 cliffs(vec2 p,vec3 sky,float f,float g) {
@@ -1065,14 +1149,17 @@ vec3 galaxy(vec3 d) {
     float lane=d.y-.37*d.x+.13+.12*sin(d.x*5.+seed*4.)+.42*(f-.5)+.32*(g-.5);
     float mist=exp(-abs(lane)*6.);
     if(skyTheme==0) {
-      float rift=smoothstep(.36,.59,g+.08*f);
-      sky+=vec3(.19,.114,.052)*mist*f*rift;
-      sky+=stars(d,196.,35000.)*mist*rift*1.6;
+      float rift=smoothstep(.36,.6,g+.08*f)*smoothstep(.009,.085,abs(lane+.22*(g-.5)));
+      sky+=vec3(.048,.065,.104)*mist*rift;
+      sky+=vec3(.25,.16,.082)*mist*f*rift;
+      sky+=stars(d,196.,35000.)*mist*rift*2.1;
     } else if(skyTheme==1) {
-      sky+=vec3(.011,.006,.028)+vec3(.16,.074,.31)*mist*smoothstep(.31,.79,f*g+.18*g);
+      sky+=vec3(.006,.003,.016)+vec3(.22,.108,.43)*mist*smoothstep(.22,.68,f*g+.18*g);
+      sky+=vec3(.11,.07,.24)*pow(f,3.)*g;
     } else {
       float strand=exp(-abs(lane+.16*(g-.5))*37.);
-      sky+=vec3(.022,.2,.16)*(.29*mist+strand)*f*g;
+      sky+=vec3(.029,.34,.29)*(.4*mist+strand)*f*g;
+      sky+=vec3(.018,.18,.21)*exp(-abs(lane-.23*(g-.5))*52.)*g;
     }
   }
   sky+=stars(d,129.,17000.)*.59+stars(d,66.,8700.)+stars(d,28.,4200.)*1.52;
@@ -1423,7 +1510,7 @@ vec3 monolith(vec3 d,vec3 c,float limit,vec3 col) {
 vec3 anomalyPass(vec3 d,float closest,vec3 col) {
   vec3 c=anomaly.xyz/anomaly.w;
   float z=dot(c,d), r=length(d*z-c), limit=closest/anomaly.w;
-  if(z<=0. || z>limit+2.5 || r>3.6) return col;
+  if(z<=0. || z>limit || r>3.6) return col;
   if(uAnomalyType==1) return mix(col,singularity(d,c,z,r,col),smoothstep(0.,.42,z));
   if(uAnomalyType==3) return r<1.3 ? monolith(d,c,limit,col) : col;
   if(r<1.) {
@@ -1481,26 +1568,44 @@ vec3 oreSurface(vec3 d,vec3 point,vec3 face) {
   return stone*relief*(.55+grit)*(.092+light*lightHue*1.65)+
     wonderTint*(seam*(.47+light*2.)+.16*pow(1.-abs(dot(n,d)),4.));
 }
-vec3 nurseryDisk(vec3 d,float closest,vec3 col) {
+// The nursery and planetary rings are thin planes with finite ray distances.
+// Return unassociated color and coverage so either plane can be in front.
+vec4 nurseryDisk(vec3 d,float closest,out float t) {
   vec3 axis=normalize(vec3(-.29,1.,-.105));
   float denom=dot(axis,d);
-  if(abs(denom)<.0001) return col;
-  float t=dot(axis,sun.xyz)/denom;
-  if(t<=0. || t>closest) return col;
+  t=abs(denom)<.0001 ? -1. : dot(axis,sun.xyz)/denom;
+  if(t<=0. || t>=closest) return vec4(0.);
   vec3 p=(t*d-sun.xyz)/sun.w;
   float r=length(p);
-  if(r<1.24 || r>5.4) return col;
-  float a=atan(p.x,p.z)-time*.19/r;
-  float grain=fbm(vec3(cos(a)*4.,sin(a)*4.,r*5.));
-  float streak=.5+.5*sin(r*25.+grain*4.+a*2.);
-  float opacity=smoothstep(1.24,1.64,r)*(1.-smoothstep(3.6,5.4,r));
-  vec3 dust=mix(wonderTint,vec3(1.,.91,.64),grain);
-  return mix(col,dust*(.42+grain+.5*streak)*3.4/r,opacity*(.44+.42*grain+.14*streak));
+  if(r<1.24 || r>5.4) return vec4(0.);
+  float u=(r-1.24)/4.16;
+  vec2 arm=turn(4.6*log(r)-time*.34/(r*sqrt(r)))*normalize(p.xz);
+  float cloud=fbm(vec3(arm*3.1,r*2.8+seed));
+  float shear=fbm(vec3(turn(cloud*.65)*arm*5.,r*12.+3.*cloud));
+  float strands=fbm(vec3(arm*12.+shear*2.,r*34.+5.*shear));
+  float dust=r+.31*(cloud-.5)+.093*(shear-.5);
+  float gap=min(abs(dust-2.45),abs(dust-3.75)*.66);
+  float density=(.24+.76*smoothstep(.025,.18,gap))*(.52+.65*shear+.2*strands);
+  float filament=exp(-abs(strands-.55)*19.)*smoothstep(.38,.68,shear);
+  vec3 heat=mix(vec3(1.65,1.31,.86),vec3(.96,.418,.106),smoothstep(.01,.42,u));
+  heat=mix(heat,vec3(.47,.135,.056),smoothstep(.36,1.,u));
+  float edge=smoothstep(1.24,1.46,r)*(1.-smoothstep(3.38,5.4,dust));
+  vec3 emission=heat*(.24+.95*cloud+.43*shear+filament)+vec3(.28,.17,.075)*filament;
+  return vec4(emission,edge*clamp(density+.28*filament,0.,1.));
+}
+// The generator permits one ring and one nursery disk or anomaly per ray.
+// Bin additive light around those two layers, then blend each layer just once.
+void placeGlow(float t,vec3 light,vec2 depths,inout vec3 back,inout vec3 middle,inout vec3 front) {
+  if(t>depths.y) back+=light;
+  else if(t>depths.x) middle+=light;
+  else front+=light;
 }
 vec3 scene(vec2 uv) {
   // Stereographic projection preserves circular limbs even at the canopy edges.
   vec2 q=uv/(2.*lens);
   vec3 d=camera*(vec3(2.*q,1.-dot(q,q))/(1.+dot(q,q)));
+  // The only sample at infinity. Opaque intersections replace it completely.
+  vec3 col=galaxy(skyRay(d))+1.32*glint(d);
   float closest=hit(d,sun);
   bool binary=kind==4;
   float second=binary ? hit(d,companion) : 1e6;
@@ -1511,7 +1616,7 @@ vec3 scene(vec2 uv) {
   int moonIndex=-1;
   float ringT=1e6;
   int ring=-1;
-  vec3 glow=vec3(0.);
+
   for(int i=0;i<6;i++) {
     if(i>=count) break;
     vec4 s=body[i];
@@ -1529,13 +1634,6 @@ vec3 scene(vec2 uv) {
         if(t<closest && t>0.) { closest=t; index=i; moonIndex=m; }
       }
     }
-    if(z>0. && detail[i].x!=6.) {
-      float alt=length(perp)/s.w-1.;
-      if(alt>0. && alt<.48) {
-        float lit=max(0.,dot(normalize(perp),normalize(sun.xyz-s.xyz)));
-        glow+=tint(int(detail[i].x))*(.025+1.14*lit)*(.79*exp(-alt*31.)+.13*exp(-alt*7.));
-      }
-    }
     if(detail[i].x==3.) {
       vec3 axis=ringAxis(detail[i].z);
       float denom=dot(d,axis);
@@ -1545,26 +1643,19 @@ vec3 scene(vec2 uv) {
       }
     }
   }
-  vec3 col;
   if(uWonderType==3 && index==0) col=oreSurface(d,d*closest,oreFace);
   else if(index>=0) {
     vec4 sphere=moonIndex>=0 ? moon[moonIndex] : body[index];
     vec3 n=normalize(d*closest-sphere.xyz);
     col=surface(n,d,d*closest,detail[index],moonIndex);
-    // Fractional coverage in a one-pixel band just inside the analytic limb.
-    float cosine=dot(n,d);
-    float edge=.5*cosine*cosine*sphere.w*lens*u_res.y/max(.001,closest);
-    if(edge<.72) {
-      col=mix(galaxy(d),col,smoothstep(-.38,.72,edge));
-    }
   } else if(closest<1e6) {
     vec4 disk=secondary ? companion : sun;
     vec3 n=normalize(d*closest-disk.xyz);
     col=plasma(n,secondary ? cold : fire);
-  } else {
-    col=galaxy(skyRay(d))+glint(d);
   }
-  col+=glow;
+  vec4 ringLayer=vec4(0.), diskLayer=vec4(0.);
+  float diskT=1e6;
+  if(uWonderType==1) diskLayer=nurseryDisk(d,closest,diskT);
   if(ring>=0 && ringT>0. && ringT<closest) {
     vec4 s=body[ring];
     vec3 offset=d*ringT-s.xyz;
@@ -1580,13 +1671,36 @@ vec3 scene(vec2 uv) {
       float a=bands(u);
       vec3 rock=mix(vec3(.63,.26,.35),vec3(1.24,.9,.59),a);
       rock*=.055*lightHue+.945*light;
-      col=mix(col,rock,clamp(a,0.,1.));
+      ringLayer=vec4(rock,clamp(a,0.,1.));
     }
   }
-  if(uWonderType==1) col=nurseryDisk(d,closest,col);
-  col+=corona(d,uv,sun,fire,closest,kind==3);
-  if(binary) col+=corona(d,uv,companion,cold,closest,false);
+  float featureT=uAnomalyType==0 ? diskT : dot(d,anomaly.xyz);
+  vec2 depths=vec2(min(featureT,ringT),max(featureT,ringT));
+  vec3 middle=vec3(0.), front=vec3(0.);
+  for(int i=0;i<6;i++) {
+    if(i>=count) break;
+    vec4 s=body[i];
+    float z=dot(d,s.xyz);
+    if(z<=0. || z>=closest || detail[i].x==6.) continue;
+    vec3 perp=d*z-s.xyz;
+    float alt=length(perp)/s.w-1.;
+    if(alt<=0. || alt>=.48) continue;
+    float lit=max(0.,dot(normalize(perp),normalize(sun.xyz-s.xyz)));
+    vec3 glow=tint(int(detail[i].x))*(.025+1.14*lit)*(.79*exp(-alt*31.)+.13*exp(-alt*7.));
+    placeGlow(z,glow,depths,col,middle,front);
+  }
+  for(int i=0;i<2;i++) {
+    if(i==1 && !binary) break;
+    vec4 star=i==0 ? sun : companion;
+    float z=length(star.xyz)-star.w;
+    vec3 glow=corona(d,uv,star,i==0 ? fire : cold,closest,kind==3);
+    placeGlow(z,glow,depths,col,middle,front);
+  }
+  if(ringT>featureT) col=mix(col,ringLayer.rgb,ringLayer.a)+middle;
   if(uAnomalyType!=0) col=anomalyPass(d,closest,col);
+  else col=mix(col,diskLayer.rgb,diskLayer.a);
+  if(ringT<=featureT) col=mix(col+middle,ringLayer.rgb,ringLayer.a);
+  col+=front;
   float stretch=pulse;
   if(stretch>0.) {
     float r=length(uv);
@@ -1663,8 +1777,8 @@ function writeMoon(m,delta,index) {
 // Keep distant satellites out of the zoom calculation so the globe stays large.
 // Blend out on descent so the surface can fill the view during a skim.
 function framing() {
-  const base=H*.86, p=jump?.body || target;
-  if (!p || p.star || p.ratio>5) return base;
+  const base=H*.86, p=jump?.body || orbitTarget || lockedTarget || hoverTarget;
+  if (!p || p.dir || p.star || p.ratio>5) return base;
   const blackHole=p.anomalyType==='singularity';
   if (!blackHole && p.ratio<2) return base;
   const axis=unit(p.delta), center=axis.map(v=>v*p.view);
@@ -1685,7 +1799,7 @@ function framing() {
     }
   }
   const fit=(cy-layout.top-.123*H)/extent;
-  const weight=ease((5-p.ratio)/2)*ease((p.alignment-LOCK)/(1-LOCK));
+  const weight=ease((5-p.ratio)/2)*ease((p.alignment-FRAME_CONE)/(1-FRAME_CONE));
   // Keep the photon ring visible around the shadow even during the skim.
   const descent=ease((p.view-p.ratio)/(p.view-FLOOR));
   if (blackHole) return mix(base,mix(Math.min(base,fit),H*.28,descent),weight);
@@ -1792,7 +1906,13 @@ function resize() {
   const edge=Math.max(left,right)+span*.054;
   const mid=by+bh*.5, inner=edge+2*bw+4;
   const radar=Math.min(H*.195,(cx-inner)*.44);
-  layout={left,right,top,bottom,span,bh,bw,by,edge,mid,inner,radar};
+  const radarY=Math.min(mid+radar*.048,H-bottom-radar*.32*1.53-H*.021);
+  const pillTop=Math.max(top,Math.min(by,radarY-radar*.51)-H*.035-36);
+  layout={left,right,top,bottom,span,bh,bw,by,edge,mid,inner,radar,radarY,pillTop};
+  const card=cardBounds();
+  layout.pillWidth=Math.min(span*.48,Math.max(148,2*(cx-card.x-card.w-8)));
+  Object.assign($('lockPill').style,{top:pillTop+'px',maxWidth:layout.pillWidth+'px',
+    fontSize:clamp((layout.pillWidth-28)/25,9,14)+'px'});
   ['hold','warp','log','mute'].forEach((id,i)=>{
     const x=[edge,edge+bw+4,W-inner,W-edge-bw][i];
     Object.assign($(id).style,{left:x+'px',top:by+'px',width:bw+'px',height:bh+'px',
@@ -1867,11 +1987,85 @@ function scenicPoint(x,y,z,q,size=0) {
   }
   return true;
 }
-const rockX=new Float32Array(7), rockY=new Float32Array(7);
-const facets=['#0a0b15','#1a1924','#343240','#58505a','#847572','#b99f84'];
+// Eight reusable silhouettes. Bake the light from +X and rotate the stamp
+// toward the projected local sun. Each atlas row uses one stellar spectrum.
+const rockSize=112;
+const rockAtlas=document.createElement('canvas');
+rockAtlas.width=rockSize*8;
+rockAtlas.height=rockSize*spectra.length;
+function bakeRocks() {
+  const rand=randomSource(7051), g=rockAtlas.getContext('2d');
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=rockSize;
+  const c=tile.getContext('2d');
+  c.translate(56,56);
+  for (let i=0;i<8;i++) {
+    c.clearRect(-56,-56,112,112);
+    const rim=new Path2D(), outer=[], inner=[];
+    const sides=14+i%5;
+    for (let j=0;j<sides;j++) {
+      const a=(j+rand()*.45)*TAU/sides, r=39+rand()*15;
+      const x=cos(a)*r,y=sin(a)*r;
+      rim.lineTo(x,y);
+      outer.push([x,y]);
+      inner.push([x*(.35+rand()*.36),y*(.36+rand()*.32)]);
+    }
+    rim.closePath();
+    c.save();
+    c.clip(rim);
+    const shade=c.createLinearGradient(-44,0,51,0);
+    shade.addColorStop(0,'#100f1d');
+    shade.addColorStop(.42,'#282635');
+    shade.addColorStop(.74,'#807471');
+    shade.addColorStop(1,'#d7bf9f');
+    c.fillStyle=shade;
+    c.fillRect(-56,-56,112,112);
+    const facet=(a,b,d)=>{
+      c.beginPath();
+      c.moveTo(...a); c.lineTo(...b); c.lineTo(...d);
+      c.fillStyle=rand()<.4 ? '#dfd2bc23' : '#100d2080';
+      c.fill();
+    };
+    for (let j=0;j<sides;j++) {
+      const k=(j+1)%sides;
+      facet(inner[j],inner[k],[3,-5]);
+      facet(inner[j],outer[j],outer[k]);
+      facet(inner[j],outer[k],inner[k]);
+    }
+    for (let j=0;j<32;j++) {
+      const x=rand()*86-43, y=rand()*86-43, r=1+rand()**3*7;
+      const pit=c.createRadialGradient(x-r*.35,y,0,x,y,r);
+      pit.addColorStop(0,'#ffdcaa4d');
+      pit.addColorStop(.62,'#0908189a');
+      pit.addColorStop(.85,'#130d2266');
+      pit.addColorStop(1,'#feddaa26');
+      c.fillStyle=pit;
+      c.beginPath(); c.arc(x,y,r,0,TAU); c.fill();
+    }
+    for (let j=0;j<1700;j++) {
+      c.fillStyle=rand()<.5 ? '#08041450' : '#fff0cc24';
+      c.fillRect(rand()*104-52,rand()*104-52,1.6,1.6);
+    }
+    c.restore();
+    for (let k=0;k<spectra.length;k++) {
+      g.save();
+      g.translate(i*rockSize+56,k*rockSize+56);
+      g.drawImage(tile,-56,-56);
+      const light=g.createLinearGradient(-6,0,49,0);
+      light.addColorStop(0,spectra[k].color+'00');
+      light.addColorStop(1,spectra[k].color);
+      g.strokeStyle=light;
+      g.lineWidth=3.4;
+      g.stroke(rim);
+      g.restore();
+    }
+  }
+}
+bakeRocks();
 function drawBelt(belt) {
   const dense=system.wonderType==='asteroid_field', q=headPoint;
-  const color=spectra[system.star.kind].color;
+  const row=system.star.kind*rockSize;
+  ctx.imageSmoothingQuality='medium';
   for (let i=0;i<belt.length;i++) {
     const rock=belt[i], a=rock.phase+clock*.004;
     const x=rock.track*sin(a), z=rock.track*cos(a);
@@ -1887,40 +2081,13 @@ function drawBelt(belt) {
     const slope=(dot(light,v)*inv+dot(light,ship.forward))*gain;
     const lx=dot(light,ship.right)-dot(v,ship.right)*inv*slope;
     const ly=dot(v,ship.up)*inv*slope-dot(light,ship.up);
-    const rim=atan2(ly,lx), dx=cos(rim), dy=sin(rim);
-    const angle=a+clock*rock.spin, stretch=rock.shape+.1*sin(angle*1.7);
-    ctx.globalAlpha=clamp((.55+r*.14)*ease((clearance-12)/28)*ease((1/inv/rock.size-1.45)/3));
-    if (r<1.65) {
-      ctx.fillStyle='#171622';
-      ctx.fillRect(q.x-r,q.y-r,2*r,2*r);
-      ctx.fillStyle=color;
-      ctx.fillRect(q.x+r*dx-.5,q.y+r*dy-.5,1,1);
-      continue;
-    }
-    const c=cos(angle), s=sin(angle);
-    for (let j=0;j<7;j++) {
-      const theta=j*TAU/7, radius=r*(.87+.13*sin(i*13+j*27+angle*.7));
-      const u=cos(theta)*radius, w=sin(theta)*radius*stretch;
-      rockX[j]=q.x+c*u-s*w;
-      rockY[j]=q.y+s*u+c*w;
-    }
-    ctx.beginPath();
-    for (let j=0;j<7;j++) ctx.lineTo(rockX[j],rockY[j]);
-    ctx.closePath();
-    ctx.fillStyle=facets[0];
-    ctx.fill();
-    for (let j=0;j<7;j++) {
-      const k=(j+1)%7, ex=rockX[k]-rockX[j], ey=rockY[k]-rockY[j];
-      const sunward=(ey*dx-ex*dy)/hypot(ex,ey);
-      if (sunward<=0) continue;
-      ctx.beginPath();
-      ctx.moveTo(rockX[j],rockY[j]);
-      ctx.lineTo(rockX[k],rockY[k]);
-      ctx.lineTo(q.x+c*r*.22,q.y+s*r*.22);
-      ctx.fillStyle=facets[1+floor(4.9*sunward)];
-      ctx.fill();
-      if (sunward>.58) segment(color,clamp(.11*r,.62,1.45),rockX[j],rockY[j],rockX[k],rockY[k]);
-    }
+    const angle=atan2(ly,lx), stretch=rock.shape+.1*sin((a+clock*rock.spin)*1.7);
+    const fade=ease((1/inv/rock.size-1.65)/5.5);
+    ctx.globalAlpha=clamp((.62+r*.14)*ease((clearance-12)/28))*fade;
+    ctx.translate(q.x,q.y);
+    ctx.rotate(angle);
+    ctx.drawImage(rockAtlas,(i%8)*rockSize,row,rockSize,rockSize,-r,-r*stretch,2*r,2*r*stretch);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
   }
 }
 function probePoint(probe,a,q) {
@@ -1962,9 +2129,9 @@ function motes(dt) {
   if (!launched || (ship.idle || ship.hold && !ship.air) && system.wonderType!=='asteroid_field') return;
   const power=ship.power, speed=Math.min(38,ship.speed*.16);
   const mineral=system.wonderType==='asteroid_field';
-  const close=orbit && !orbit.star && (approach || ship.air>0);
+  const close=orbitTarget && !orbitTarget.star && (approach || ship.air>0);
   const count=close ? 120 : 54;
-  const type=close && orbit.wonderType!=='asteroid_field' ? orbit.type : -1;
+  const type=close && orbitTarget.wonderType!=='asteroid_field' ? orbitTarget.type : -1;
   const haze=type===1 || type===4 || type===5;
   // Keep the particles fixed in space between frames, including during turns.
   for (let i=0;i<count;i++) {
@@ -1992,7 +2159,7 @@ function motes(dt) {
     if (opacity<=0) continue;
     ctx.globalAlpha=opacity;
     if (spark) {
-      const size=clamp((close ? 11 : 4)/z,.5,3.4), color=badge(orbit || system.centerpiece).color;
+      const size=clamp((close ? 11 : 4)/z,.5,3.4), color=badge(orbitTarget || system.centerpiece).color;
       if (haze) {
         ctx.globalAlpha=opacity*.17;
         ellipse(x,y,size*6,size,color,true);
@@ -2148,7 +2315,7 @@ function canopy(tint) {
 function radar() {
   const {mid,radar:r}=layout, ry=r*.32;
   // Leave room for the lower rim and the cockpit's pitch spring.
-  const y=Math.min(mid+ry*.15,H-layout.bottom-ry*1.53-H*.021);
+  const y=layout.radarY;
   ellipse(cx,y,r*1.15,ry*1.53,'#05091d',true);
   ellipse(cx,y,r*1.12,ry*1.41,'#313765',false,3);
   ellipse(cx,y,r*1.09,ry*1.32,'#101635',false,4);
@@ -2188,7 +2355,7 @@ function instruments() {
   if (width<42) return;
   const fs=clamp(Math.min(width*.139,bh*.235),9,16);
   const count=system.bodies.filter(p=>p.found).length;
-  const inOrbit=orbit && !ship.departing;
+  const inOrbit=!!orbitTarget;
   const mode=warpTime ? 'WARP' : ship.hold ? 'HOLD' : jump ? 'JUMP' : ship.idle ? 'IDLE' :
     inOrbit && ship.skim>.9 ? 'SKIM' : approach ? 'GLIDE' : ship.power>.25 ? 'PULSE' : inOrbit ? 'ORBIT' : 'CRUISE';
   const power=warpPower();
@@ -2210,7 +2377,7 @@ function instruments() {
 function cardBounds() {
   const scale=clamp(Math.min(H*.029,(layout.span*.43-10)/19),9,17)/11;
   const w=205*scale,h=61*scale;
-  return {x:layout.left+W*.063,y:layout.by-layout.bh*.43-h,w,h,scale};
+  return {x:layout.left+W*.018,y:layout.by-layout.bh*.43-h,w,h,scale};
 }
 function telemetry(p) {
   const b=badge(p), {x,y,scale}=cardBounds();
@@ -2232,7 +2399,7 @@ function telemetry(p) {
   const reading=p.wonderType ? p.name : p.anomalyType ? b.reading : p.star ? 'SURFACE  /  '+p.temp : p.temp+'°C  /  '+p.air;
   label(reading,9,38,reading.length>28 ? 10 : 11,ice,'left');
   const note=p.wonderType || p.anomalyType ? b.note : p.star ? p.note : p.signal;
-  const scan=(p.wonderType ? 'WONDER' : 'ANOMALY')+'  /  '+(target===p ? 'SAMPLING' : 'AIM TO SCAN');
+  const scan=(p.wonderType ? 'WONDER' : 'ANOMALY')+'  /  '+(hoverTarget===p ? 'SAMPLING' : 'AIM TO SCAN');
   label(p.found ? note : scan,9,51,11,b.color,'left');
   ctx.restore();
 }
@@ -2245,14 +2412,23 @@ function hudLabel(str,x,y,size,color) {
   ctx.strokeText(str,round(x),round(y));
   label(str,x,y,size,color);
 }
+function brackets(x,y,r) {
+  const size=r+9*(1-ease((clock-lockTime)/.24));
+  for (const sx of [-1,1]) for (const sy of [-1,1]) {
+    const u=x+sx*size, v=y+sy*size;
+    line(gold,2,u-sx*7,v,u,v,u,v-sy*7);
+  }
+}
 function markers(fs,signalBox) {
+  const target=lockedTarget || (hoverTarget?.dir ? null : hoverTarget);
   const {left,right,top,by}=layout;
   const margin=Math.max(left,right,W*.09)+fs*4.9;
   const high=top+fs*5.25, low=by-fs*3.3;
-  const card=orbit && target===orbit && !ship.deep && !jump ? orbit : null;
+  const card=orbitTarget && hoverTarget===orbitTarget && !ship.deep && !jump ? orbitTarget : null;
   const bounds=cardBounds(), labels=[], occupied=[];
   function reserve(x,y,w,h) { occupied.push({x,y,w,h}); }
   if (signalBox) occupied.push(signalBox);
+  if (!$('lockPill').hidden) reserve(cx,layout.pillTop+18,layout.pillWidth/2+5,22);
   if (showHints()) {
     reserve(W*.255,H*.69,fs*4.8,fs*.76);
     reserve(W*.745,H*.69,fs*4.8,fs*.76);
@@ -2267,13 +2443,16 @@ function markers(fs,signalBox) {
   const visible=[];
   let edge=null;
   for (const p of system.bodies) {
-    if (p.blocked) continue;
+    if (p.blocked && p!==lockedTarget) continue;
     const {x,y,z,radius}=project(p.delta,p.r);
     const color=markerColor(p);
-    if (z<=0 || x<margin || x>W-margin || y<high || y>low) {
+    if (p.blocked || z<=0 || x<margin || x>W-margin || y<high || y>low) {
       // A lock takes precedence over the nearest guide in either iteration order.
       if (p===target || (!edge && p===nearest)) edge={p,z,color};
-    } else visible.push({p,x,y,radius,color});
+    } else {
+      visible.push({p,x,y,radius,color});
+      if (p===lockedTarget && p.alignment<JUMP_CONE) edge={p,z,color:gold};
+    }
   }
   function drawGuide({p,z,color}) {
     const dx=dot(p.delta,ship.right), dy=-dot(p.delta,ship.up);
@@ -2282,7 +2461,7 @@ function markers(fs,signalBox) {
     const horizontal=z<=0 || abs(dx)/scale>=cx-margin-1;
     const arrow=horizontal ? side<0 ? '◀' : '▶' : dy<0 ? '▲' : '▼';
     const name=(p.wonderType ? '✧ '+badge(p).short : p.name)+(p===target ? ' · '+round((p.distance-p.r)*10)+' M' : '');
-    const guide=p===card ? arrow : side<0 ? arrow+' '+name : name+' '+arrow;
+    const guide=p===lockedTarget || p===card ? arrow : side<0 ? arrow+' '+name : name+' '+arrow;
     ctx.font=hudFont(fs);
     const half=ctx.measureText(guide).width/2+5;
     const ax=clamp(horizontal ? cx+side*(cx-margin) : cx+dx/scale,minX+half,maxX-half);
@@ -2299,18 +2478,25 @@ function markers(fs,signalBox) {
       }
       return;
     }
-    hudLabel(guide,ax,ay,fs,color);
-    reserve(ax,ay,half,fs*.7);
+    const row=abs(ax-cx)<layout.pillWidth/2+half ? Math.min(ay,layout.pillTop-fs) : ay;
+    hudLabel(guide,ax,row,fs*1.2,gold);
+    reserve(ax,row,half,fs*.8);
   }
   if (edge && edge.p===target) drawGuide(edge);
-  visible.sort((a,b)=>Number(b.p===target)-Number(a.p===target));
+  const priority=p=>p===lockedTarget ? 2 : p===hoverTarget ? 1 : 0;
+  visible.sort((a,b)=>priority(b.p)-priority(a.p));
   for (const {p,x,y,radius,color} of visible) {
     // Leave a distant globe visible between the four corners of its marker.
     const openMarker=radius>4 && radius<32 && !p.anomalyType &&
       y-radius*1.45>high && y+radius*1.45<low;
-    const r=openMarker ? radius*1.45+5 : fs*(target===p ? .86 : .58);
+    const selected=p===lockedTarget, preview=p===hoverTarget && !selected;
+    const r=openMarker ? Math.min(37,radius*1.45+5) : fs*(priority(p) ? 1.05 : .58);
     const pad=r*(p.star || p.anomalyType ? 1.6 : 1)+3;
-    if (p!==target && occupied.some(q=>overlaps(q,x,y,pad,pad))) continue;
+    if (!priority(p) && occupied.some(q=>overlaps(q,x,y,pad,pad))) continue;
+    if (!$('lockPill').hidden && abs(x-cx)<layout.pillWidth/2+pad && y+r+4>=layout.pillTop) continue;
+    hitMarkers.push({x,y,p});
+    if (preview) ctx.globalAlpha=.57;
+    if (selected) brackets(x,y,r+6);
     if (!openMarker && (p.star || p.anomalyType)) {
       line(p.anomalyType ? gold : color,1.4,x,y-r*1.6,x+r*1.6,y,x,y+r*1.6,x-r*1.6,y,x,y-r*1.6);
     }
@@ -2322,10 +2508,11 @@ function markers(fs,signalBox) {
         }
       } else line(stroke,w,x,y-r,x+r,y,x,y+r,x-r,y,x,y-r);
     }
+    ctx.globalAlpha=1;
     reserve(x,y,pad,pad);
-    if (p!==card) labels.push({p,x,y,offset:Math.max(radius,r)+fs*1.3,color});
+    if (p!==card) labels.push({p,x,y,offset:Math.max(Math.min(radius,H*.18),r)+fs*1.3,color});
   }
-  labels.sort((a,b)=>Number(b.p===target)-Number(a.p===target) || a.p.distance-b.p.distance);
+  labels.sort((a,b)=>priority(b.p)-priority(a.p) || a.p.distance-b.p.distance);
   const size=round(fs*.92);
   ctx.font=hudFont(size);
   for (const {p,x,y,offset,color} of labels) {
@@ -2354,48 +2541,57 @@ function markers(fs,signalBox) {
     }
     if (py===undefined || !labelFits(px,py)) continue;
     reserve(px,py,half,fs*.68);
+    if (p===hoverTarget && p!==lockedTarget) ctx.globalAlpha=.8;
     hudLabel(text,px,py,size,color);
+    ctx.globalAlpha=1;
   }
   if (edge && edge.p!==target) drawGuide(edge);
 }
 function signalMarker(fs) {
   const s=system.anomalySignal;
   if (!s) return;
-  const {x,y,z}=project(s.dir);
+  const {x,y,z}=project(s.dir), tint=badge(s).color;
   const half=cx-Math.max(layout.left,layout.right,W*.105)-fs*1.8;
   const high=layout.top+fs*5.25, low=layout.by-fs*3;
-  ctx.save();
-  const tint=badge(s).color;
+  const card=cardBounds();
+  const behindCard=orbitTarget && hoverTarget===orbitTarget && x<card.x+card.w+20 && y>card.y-20;
+  const behindPill=!$('lockPill').hidden && abs(x-cx)<layout.pillWidth/2+20 && y>layout.pillTop-20;
   let box;
-  if (z>0 && abs(x-cx)<half && y>high && y<low) {
-    if (orbit && target===orbit && !signalLock) {
-      const b=cardBounds();
-      if (x<b.x+b.w+fs*1.6 && y>b.y-fs*1.6) { ctx.restore(); return; }
-    }
-    box={x,y,w:fs*1.55,h:fs*1.55};
-    ctx.globalAlpha=.85+.15*sin(clock*3);
-    const r=fs*(signalLock ? .89 : 1.18);
+  ctx.save();
+  if (!s.blocked && z>0 && abs(x-cx)<half && y>high && y<low && !behindCard && !behindPill) {
+    box={x,y,w:fs*1.7,h:fs*1.7};
+    hitMarkers.push({x,y,p:s});
+    ctx.globalAlpha=lockedSignal ? 1 : .77+.12*sin(clock*3);
+    const r=fs*1.18;
     for (const [size,color] of [[r,tint],[r*.66,gold]]) {
       line(color,1.3,x,y-size,x+size,y,x,y+size,x-size,y,x,y-size);
     }
-    if (signalLock) ellipse(x,y,r*1.46,r*1.46,gold,false,1.4);
-  } else if (!orbit) {
-    // Behind the ship, guide the shortest yaw back into the canopy.
+    if (lockedSignal) brackets(x,y,r+5);
+    else if (hoverTarget===s) ellipse(x,y,r+5,r+5,tint);
+  }
+  if (!orbitTarget) {
+    // A separate rim cue stays visible as the double diamond enters the canopy.
     const dx=dot(s.dir,ship.right), dy=-dot(s.dir,ship.up);
-    const k=Math.max(.001,abs(dx)/half,dy/(low-cy),-dy/(cy-high));
-    box={x:cx+(z<=0 ? (dx<0 ? -half : half) : dx/k),y:cy+dy/k,w:9,h:9};
-    ctx.translate(box.x,box.y);
-    ctx.rotate(z<=0 ? (dx<0 ? Math.PI : 0) : atan2(dy,dx));
-    line(tint,2,-5,-6,2,0,-5,6);
-    line(gold,1.5,-1,-6,6,0,-1,6);
+    const k=Math.max(.00001,abs(dx)/half,dy/(low-cy),-dy/(cy-high));
+    const ax=cx+(z<=0 ? (dx<0 ? -half : half) : dx/k);
+    const ay=z>.99999 ? high : Math.min(cy+dy/k,abs(ax-cx)<layout.pillWidth/2+18 ? layout.pillTop-15 : low);
+    if (!box || hypot(x-ax,y-ay)>34) {
+      hudLabel('✦',ax,ay,fs*1.35,gold);
+      ctx.translate(ax,ay);
+      ctx.rotate(z>.99999 ? -TAU/4 : z<=0 ? (dx<0 ? Math.PI : 0) : atan2(dy,dx));
+      line(tint,1.8,7,-6,13,0,7,6);
+      box??={x:ax,y:ay,w:14,h:14};
+    }
   }
   ctx.restore();
   return box;
 }
-const showHints=()=>hint>0 && !orbit && !stick && pulseId===null && !keys.has('Space');
+const showHints=()=>hint>0 && !orbitTarget && !stick && pulseId===null && !keys.has('Space');
 function guidance() {
   const {top}=layout, fs=clamp(H*.03,11,17);
-  const color=signalLock ? gold : target ? markerColor(target) : ice;
+  hitMarkers.length=0;
+  const target=hoverTarget;
+  const color=lockedSignal ? gold : target ? markerColor(target) : ice;
   ctx.save();
   ctx.shadowColor='#020518';
   ctx.shadowBlur=4;
@@ -2407,28 +2603,28 @@ function guidance() {
     line('#97ddffae',1,x,top+.052*H,x,top+.052*H-(i%3===0 ? 7 : 4));
   }
   hudLabel(String(round(ship.yaw*360/TAU+360)%360).padStart(3,'0')+'°',cx,top+H*.048,fs,cyan);
-  const r=fs*(signalLock ? .64 : target ? .96 : 1.24);
+  const r=fs*(lockedSignal ? .64 : target ? .96 : 1.24);
   for (const sign of [-1,1]) {
     line(color,1.5,cx+sign*r*1.75,cy,cx+sign*r*.78,cy,cx+sign*r*.52,cy+r*.29);
     line(color,1.4,cx+sign*r*.55,cy-r*.64,cx+sign*r*.38,cy-r*.89);
   }
   ellipse(cx,cy,1.7,1.7,color,true);
-  if (signalLock) {
+  if (lockedSignal || hoverTarget?.dir) {
     const s=system.anomalySignal, category=badge(s).name.toUpperCase();
-    hudLabel('DEEP-SPACE SIGNAL · '+category+' · '+s.ly+' LY · WARP LOCKED',cx,top+H*.108,fs,gold);
+    hudLabel('DEEP-SPACE SIGNAL · '+category+' · '+s.ly+' LY'+(lockedSignal ? ' · WARP LOCKED' : ''),cx,top+H*.108,fs,gold);
   } else if (ship.deep && !jump) hudLabel('DEEP SPACE — TAP WARP FOR NEW SYSTEM',cx,top+H*.108,fs,ice);
   else if (jump) hudLabel('PULSE JUMP',cx,top+H*.108,fs,cyan);
-  else if (orbit && target===orbit) {
-    telemetry(orbit);
-    const inside=approach || orbit.ratio<orbit.view-.001;
-    const text=orbit.star && !inside ? 'CORONA ORBIT' :
-      ship.skim>.9 ? (orbit.anomalyType || orbit.wonderType ? 'ORBITAL SKIM' : 'ATMOSPHERE SKIM') :
+  else if (orbitTarget && hoverTarget===orbitTarget) {
+    telemetry(orbitTarget);
+    const inside=approach || orbitTarget.ratio<orbitTarget.view-.001;
+    const text=orbitTarget.star && !inside ? 'CORONA ORBIT' :
+      ship.skim>.9 ? (orbitTarget.star || orbitTarget.anomalyType || orbitTarget.wonderType ? 'ORBITAL SKIM' : 'ATMOSPHERE SKIM') :
       inside ? 'CLOSE APPROACH' : 'VIEWING ORBIT';
-    hudLabel(text,cx,top+H*.108,fs,badge(orbit).color);
-    if (!orbit.found) {
-      hudLabel('SCANNING  '+floor(orbit.scan*100)+'%',cx,cy+fs*2,fs,color);
+    hudLabel(text,cx,top+H*.108,fs,badge(orbitTarget).color);
+    if (!orbitTarget.found) {
+      hudLabel('SCANNING  '+floor(orbitTarget.scan*100)+'%',cx,cy+fs*2,fs,color);
       line('#112542',3,cx-56,cy+fs*2.9,cx+56,cy+fs*2.9);
-      line(color,3,cx-56,cy+fs*2.9,cx-56+112*orbit.scan,cy+fs*2.9);
+      line(color,3,cx-56,cy+fs*2.9,cx-56+112*orbitTarget.scan,cy+fs*2.9);
     }
   }
   if (showHints()) {
@@ -2448,13 +2644,13 @@ function drawCockpit(dt) {
   if (!warpTime) { livingSky(); motes(dt); }
   flyby();
   ctx.save();
-  if (!warpTime && !orbit) {
+  const close=system.bodies.reduce((a,b)=>a.ratio<b.ratio ? a : b);
+  if (!warpTime && !orbitTarget && close.ratio>close.view) {
     ctx.translate(cx+spring.x,cy+spring.y);
     ctx.rotate(spring.r);
     ctx.scale(1-spring.z,1-spring.z);
     ctx.translate(-cx,-cy);
   }
-  const close=system.bodies.reduce((a,b)=>a.ratio<b.ratio ? a : b);
   canopy(warpTime ? cyan : close.ratio<4 ? badge(close).color : badge(system.star).color);
   radar();
   instruments();
@@ -2464,7 +2660,23 @@ function drawCockpit(dt) {
 
 
 // === [SECTION 5: TOUCH INPUT & UI] ===
+function markerAt(x,y) {
+  let pick=null, best=44;
+  for (const m of hitMarkers) {
+    const distance=hypot(m.x-x,m.y-y);
+    if (distance<=best) { pick=m.p; best=distance; }
+  }
+  return pick;
+}
+function trackTap(e) {
+  if (!tap || tap.id!==e.pointerId) return;
+  tap.travel+=hypot(e.clientX-tap.x,e.clientY-tap.y);
+  tap.x=e.clientX;
+  tap.y=e.clientY;
+  if (tap.travel>=12 || e.timeStamp-tap.start>=240) tap=null;
+}
 function releasePointers() {
+  tap=null;
   for (const id of [stick?.id,pulseId]) {
     if (id!=null && space.hasPointerCapture(id)) space.releasePointerCapture(id);
   }
@@ -2482,6 +2694,7 @@ function launch() {
   launched=true;
   hint=5;
   $('launch').hidden=true;
+  syncPill();
   for (const id of ['hold','log','warp']) $(id).disabled=false;
   progress.systems=Math.max(progress.systems,1);
   save();
@@ -2508,7 +2721,7 @@ function showSettings() {
   const speed=progress.swapHands ? 'left' : 'right', look=progress.swapHands ? 'right' : 'left';
   const guide='Hold '+speed+' for Pulse Drive. Drag '+look+' to look.';
   space.setAttribute('aria-label','Space flight. '+guide);
-  $('help').textContent=guide+' Aim at a diamond and hold Pulse or Space to jump. Stay on target in Viewing Orbit or Corona Orbit to scan. Release and hold again to skim. Survey ✧ targets to discover wonders. Aim at a double diamond and tap WARP ✦ to follow a distant signal. Turn away to leave orbit. Arrow keys steer. HOLD stops the ship.';
+  $('help').textContent=guide+' Tap a diamond or LOCK to select it. Aim at your lock and hold Pulse or Space to jump. Stay on target to scan. Release and hold again to skim. Turn away to leave orbit. Tap ✕ to fly freely. Survey ✧ targets to discover wonders. Lock a double diamond and tap WARP ✦ to follow a distant signal. Arrow keys steer. HOLD stops the ship.';
 }
 function openLog() {
   if (!launched || warpTime || paused()) return;
@@ -2576,10 +2789,18 @@ $('swap').addEventListener('click',()=>{
   showSettings();
   save();
 });
+$('lockPill').addEventListener('click',e=>toggleLock(e.currentTarget.subject));
+window.addEventListener('pointerdown',()=>{ tap=null; },true);
 space.addEventListener('pointerdown',e=>{
   if (!launched || paused() || warpTime || e.button!==0) return;
   e.preventDefault();
   unlock();
+  // Defer input only on a visible marker. Another finger immediately
+  // converts the pending tap into the original look or drive gesture.
+  if (!stick && pulseId===null && !keys.has('Space') && e.isPrimary) {
+    const subject=markerAt(e.clientX,e.clientY);
+    if (subject) tap={subject,id:e.pointerId,x:e.clientX,y:e.clientY,start:e.timeStamp,travel:0};
+  }
   if ((e.clientX<cx)!==progress.swapHands) {
     if (stick) return;
     stick={id:e.pointerId,ox:e.clientX,oy:e.clientY,x:0,y:0,r:clamp(H*.058,18,32)};
@@ -2590,7 +2811,11 @@ space.addEventListener('pointerdown',e=>{
   space.setPointerCapture(e.pointerId);
 });
 space.addEventListener('pointermove',e=>{
-  if (e.pointerId!==stick?.id) return;
+  if (tap && e.getCoalescedEvents) {
+    for (const sample of e.getCoalescedEvents()) trackTap(sample);
+  }
+  trackTap(e);
+  if (tap || e.pointerId!==stick?.id) return;
   const x=e.clientX-stick.ox, y=stick.oy-e.clientY;
   const radius=Math.max(hypot(x,y),stick.r);
   stick.x=x/radius;
