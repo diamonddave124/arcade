@@ -79,6 +79,7 @@ nav button:active::after, nav button[aria-pressed=true]::after { background: #31
 #lockPill.locked { color: var(--gold); border-color: #ffcf70aa; background: linear-gradient(#49335aec,#100f2aec) }
 #lockPill:active { background: #275470 }
 #warp { color: var(--pink) }
+#warp:disabled { opacity: .42; pointer-events: auto }
 #warp.locked { color: var(--gold); filter: drop-shadow(0 0 6px #b86aff); white-space: nowrap }
 #warp.locked::after { background: linear-gradient(#623c85,#211444) }
 #classes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; color: #dfbeff }
@@ -282,6 +283,15 @@ let stick=null, pulseId=null, jump=null, approach=false, brake=false, flash=0;
 const keys = new Set(), dust = Array.from({length:120},()=>({pos:[0,0,0],z:0}));
 const spring = {x:0,y:0,r:0,z:0};
 const velocity = {...spring};
+// Transient flight state. Keep surveys and the v7 archive independent of the landing site.
+const EXOSPHERE=3000, DECK=.28, CLEARANCE=32;
+const TERRAIN_PERIOD=640*256, WAVE_RATE=TAU*1278/TERRAIN_PERIOD;
+let flightMode='space', atmoBody=null, atmoAlt=1, atmoBlend=0, reentryHeat=0, cloudVeil=0;
+let surfX=0, surfY=0, surfZ=0, surfSpeed=0, verticalSpeed=0, airRadius=0;
+let localFrame, localSun, terrainSeed, pressureUntil=0, pressureBody=null;
+const terrainTypes=[4,1,2,0,5]; // Verdant, ocean, ice, magma, acid.
+const enterable=p=>!p.star && !p.anomalyType && !p.wonderType && terrainTypes.includes(p.type);
+const altitude=()=>surfY-getTerrainHeight(surfX,surfZ);
 const paused = () => lost || portrait || document.hidden || $('journal').open;
 
 // === [SECTION 2: AUDIO & STORAGE] ===
@@ -342,7 +352,7 @@ const progress = readSave();
 function save() {
   try { localStorage.setItem(STORAGE,JSON.stringify(progress)); } catch { /* Session-only flight. */ }
 }
-let audio,master,engine,drive,level,wind,drone,rumble;
+let audio,master,engine,drive,level,wind,drone,rumble,airFilter,airGain;
 const voices=[];
 function unlock() {
   try {
@@ -379,6 +389,12 @@ function unlock() {
       rumble=audio.createGain();
       rumble.gain.value=0;
       filter.connect(low).connect(rumble).connect(master);
+      airFilter=audio.createBiquadFilter();
+      airFilter.type='bandpass';
+      airFilter.Q.value=.75;
+      airGain=audio.createGain();
+      airGain.gain.value=0;
+      noise.connect(airFilter).connect(airGain).connect(master);
       noise.loop=true;
       noise.start();
       for (const o of [engine,drive]) { o.connect(level); o.start(); }
@@ -403,7 +419,7 @@ function updateSound() {
   const t=audio.currentTime, warp=warpPower();
   const type=!paused() && orbitTarget?.anomalyType;
   const quake=type==='fractured' ? ship.air : 0;
-  const bed=launched && !paused() && !warpTime && wonders[system.wonderType];
+  const bed=!atmoBody && launched && !paused() && !warpTime && wonders[system.wonderType];
   const tones=bed || anomalies[type];
   if (tones) for (let i=0;i<voices.length;i++) {
     const shimmer=bed ? 1+.0018*sin(clock*(.58+i*.31)+i) : 1;
@@ -413,8 +429,12 @@ function updateSound() {
   const gain=bed ? (bed.id===3 ? .07 : bed.id===4 ? .029 : .012)*(.8+.2*sin(clock*.83)) : volume;
   drone.gain.setTargetAtTime(gain,t,.18);
   rumble.gain.setTargetAtTime(bed && bed.id===3 ? .38 : 1.8*quake,t,.14);
-  wind.gain.setTargetAtTime(paused() || (ship.hold && !warpTime) ? 0 : ship.skim*.42+ship.power*.72+warp,t,.08);
-  const hz=warpTime ? 58+warp*250 : jump ? 42+ship.power*24 : 58-23*ship.air+ship.power*(70-42*ship.air)+sin(clock*2);
+  const density=atmoBody && !paused() && !ship.hold ? ease((1-atmoAlt)*2)*(1-.48*atmoAlt) : 0;
+  airFilter.frequency.setTargetAtTime(290+surfSpeed*1.65+reentryHeat*1200,t,.09);
+  airGain.gain.setTargetAtTime(density*(.12+.35*ship.power+.8*reentryHeat+.21*cloudVeil),t,.1);
+  wind.gain.setTargetAtTime(atmoBody || paused() || (ship.hold && !warpTime) ? 0 : ship.skim*.42+ship.power*.72+warp,t,.08);
+  const hz=atmoBody ? 58+density*(surfSpeed*.16+reentryHeat*35) :
+    warpTime ? 58+warp*250 : jump ? 42+ship.power*24 : 58-23*ship.air+ship.power*(70-42*ship.air)+sin(clock*2);
   engine.frequency.setTargetAtTime(hz,t,.08);
   drive.frequency.setTargetAtTime(hz*2.014+ship.skim*5,t,.08);
   level.gain.setTargetAtTime(paused() || !launched ? 0 : ship.hold ? .04 : .14+.24*ship.power,t,.06);
@@ -580,6 +600,7 @@ function face(delta) {
 }
 function enterSystem() {
   clearLocks();
+  pressureBody=null;
   system=generateSystem(progress.seed,progress.scanned,progress.legacyMap,progress.anomalyType,progress.signalMisses,progress.wonderType);
   ship={idle:true,departing:null,pos:system.entry.slice(),motion:[0,0,1],yaw:0,pitch:0,roll:0,turn:0,lift:0,power:0,speed:0,air:0,skim:0,hold:false};
   jump=orbitTarget=hoverTarget=nearest=null;
@@ -611,7 +632,7 @@ function clearLocks() {
   syncLockUI();
 }
 function toggleLock(p) {
-  if (!p || !launched || paused() || warpTime) return;
+  if (atmoBody || !p || !launched || paused() || warpTime) return;
   unlock();
   const clear=p===lockedTarget || p===lockedSignal;
   const signal=p===system.anomalySignal;
@@ -712,7 +733,7 @@ function survey(p) {
   sweep(480,1120,.48);
 }
 function warp() {
-  if (!launched || paused() || warpTime) return;
+  if (atmoBody || !launched || paused() || warpTime) return;
   const seed=(progress.seed+WARP_STEP)>>>0, rand=randomSource(Math.imul(seed,0x85ebca6b)^0xc16ad239);
   const roll=rand();
   const sector=roll<.35 ? pickSector(rand,roll<.25) : {anomalyType:null,wonderType:null};
@@ -734,8 +755,10 @@ function steer(dt) {
   ship.turn=damp(ship.turn,stick ? stick.x : x,10,dt);
   ship.lift=damp(ship.lift,(stick ? stick.y : y)*(progress.invertY ? -1 : 1),10,dt);
   ship.yaw=(ship.yaw+ship.turn*1.35*dt)%TAU;
-  ship.pitch=clamp(ship.pitch+ship.lift*1.05*dt,-MAX_PITCH,MAX_PITCH);
-  ship.roll=damp(ship.roll,.28*ship.turn,5,dt);
+  // A radial dive or departure may start nearly vertical in the new frame.
+  const limit=Math.max(MAX_PITCH,abs(ship.pitch)-dt*.82);
+  ship.pitch=clamp(ship.pitch+ship.lift*1.05*dt,-limit,limit);
+  ship.roll=damp(ship.roll,(atmoBody ? .48 : .28)*ship.turn,abs(ship.roll)>.55 ? 1.6 : 5,dt);
 
   camera();
 }
@@ -764,8 +787,8 @@ function pulseJump(dt) {
     sweep(180,54,.28);
   }
 }
-// Sweep the whole step. If it cuts the exclusion sphere, keep only the
-// component along the tangent plane at the ship's current position.
+// Sweep the whole step. Limit inward travel to the near tangent plane
+// of the exclusion sphere, preserving all lateral motion.
 function clearSurfaces(next) {
   for (const p of system.bodies) {
     const offset=add(ship.pos,p.pos,-1), step=add(next,ship.pos,-1);
@@ -773,7 +796,8 @@ function clearSurfaces(next) {
     if (inward<=0) continue;
     const t=Math.min(1,inward/dot(step,step));
     if (length3(add(offset,step,t))>surfaceLimit(p)) continue;
-    next=add(next,offset,inward/dot(offset,offset));
+    const distance=length3(offset);
+    next=add(next,offset,(inward/distance+surfaceLimit(p)-distance)/distance);
   }
   return next;
 }
@@ -861,6 +885,12 @@ function fly(dt) {
   if (!pressed) brake=false;
   if (pressed || ship.turn || ship.lift) ship.idle=false;
   const thrust=pressed && !ship.hold;
+  const close=thrust && system.planets.find(p=>p.ratio<=1.45 && p.alignment>.42);
+  if (close && enterable(close)) return beginEntry(close);
+  if (close?.type===3 && close.wonderType!=='asteroid_field' && close.ratio<=1.4) {
+    if (pressureBody!==close) pressureUntil=clock+2;
+    pressureBody=close;
+  } else pressureBody=null;
   const aimed=lockedTarget && !lockedTarget.blocked && lockedTarget.alignment>=JUMP_CONE ? lockedTarget : null;
   if (thrust && !aimed && orbitTarget) leaveOrbit();
   if (!thrust || jump?.body!==aimed) jump=null;
@@ -897,6 +927,172 @@ function fly(dt) {
     if (orbitTarget.scan===1) survey(orbitTarget);
   }
 }
+// Pack all four corners per lattice cell for one nearest texel fetch per
+// octave. Both samplers use cubic interpolation, including across the seam.
+const lattice=(()=>{
+  const rand=randomSource(0x308acab), grid=Uint8Array.from({length:65536},()=>floor(rand()*256));
+  const cells=new Uint8Array(grid.length*4);
+  for (let i=0;i<grid.length;i++) {
+    const next=(i&65280)|((i+1)&255);
+    cells.set([grid[i],grid[next],grid[(i+256)&65535],grid[(next+256)&65535]],4*i);
+  }
+  return cells;
+})();
+function groundNoise(x,z) {
+  const i=((floor(x)&255)+256*(floor(z)&255))*4;
+  const u=ease(x-floor(x)), v=ease(z-floor(z));
+  return mix(mix(lattice[i],lattice[i+1],u),mix(lattice[i+2],lattice[i+3],u),v)/255;
+}
+// Mirror terrainHeight in the shader. The integer octave transforms rotate
+// the grid without losing its 256-cell period, even on very long flights.
+function getTerrainHeight(x,z) {
+  const u=x/640+terrainSeed[0], v=z/640+terrainSeed[1];
+  const detail=groundNoise(5*u+2*v,5*v-2*u);
+  const n=.59*groundNoise(u,v)+.28*groundNoise(2*u-v,u+2*v)+.13*detail;
+  const biome=atmoBody.type;
+  if (biome===1) {
+    const wave=2.2*sin((x+2*z)*WAVE_RATE+clock*1.4+detail*9)+1.3*sin((4*z-3*x)*WAVE_RATE-clock*2+n*25);
+    return Math.max(wave,860*(n-.57));
+  }
+  if (biome===2) return 24+840*abs(n-.49);
+  if (biome===5) return 16+290*ease((n-.37)/.23)+64*n;
+  const h=biome===0 ? 850*(abs(n-.5)-.035) : 510*(n-.36);
+  const step=h/38;
+  return Math.max(0,mix(h,38*(floor(step)+ease(step-floor(step))),.68));
+}
+
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const toLocal=v=>localFrame.map(axis=>dot(axis,v));
+const toWorld=v=>add(add(localFrame[0].map(x=>x*v[0]),localFrame[1],v[1]),localFrame[2],v[2]);
+// Re-express the current view without a yaw or roll cut at either boundary.
+function orient(forward,right) {
+  ship.yaw=hypot(forward[0],forward[2])<1e-7 ? 0 : atan2(forward[0],forward[2]);
+  ship.pitch=atan2(forward[1],hypot(forward[0],forward[2]));
+  ship.roll=0;
+  camera();
+  ship.roll=atan2(-dot(right,ship.up),dot(right,ship.right));
+  camera();
+}
+function binaryAxis(star) {
+  const a=clock*.19+star.tint;
+  return [cos(a),.8*sin(a),.6*sin(a)];
+}
+function beginEntry(p) {
+  const normal=unit(add(ship.pos,p.pos,-1));
+  let east=cross(normal,ship.forward);
+  if (length3(east)<.0001) east=ship.right;
+  east=unit(add(east,normal,-dot(east,normal)));
+  localFrame=[east,normal,cross(east,normal)];
+  const star=system.star;
+  const primary=star.kind===4 ? add(star.pos,binaryAxis(star),.51*star.r) : star.pos;
+  localSun=toLocal(unit(add(primary,add(p.pos,normal,p.r),-1)));
+  const rand=randomSource(system.seed^Math.imul(p.i+1,0x9e3779b9)^p.type);
+  terrainSeed=[floor(rand()*256),floor(rand()*256)];
+  orient(toLocal(ship.forward),toLocal(ship.right));
+  flightMode='entry';
+  atmoBody=p;
+  airRadius=p.ratio;
+  surfX=surfZ=verticalSpeed=0;
+  surfY=EXOSPHERE;
+  surfSpeed=mix(140,420,ship.power);
+  ship.speed=surfSpeed/10;
+  ship.skim=ship.air=hint=0;
+  jump=orbitTarget=ship.departing=tap=null;
+  brake=approach=false;
+  clearLocks();
+  $('warp').disabled=true;
+  $('status').textContent='Entering the atmosphere of '+p.name+'. '+badge(p).name+'.';
+}
+function leaveAtmosphere() {
+  orient(toWorld(ship.forward),toWorld(ship.right));
+  flightMode='space';
+  atmoBody=null;
+  ship.speed=24;
+  ship.motion=ship.forward;
+  ship.power=surfSpeed=0;
+  locate();
+  $('warp').disabled=false;
+  $('status').textContent='Back in space. Warp available.';
+}
+function surfaceFlight(dt,boost) {
+  const climb=boost && ship.pitch>22*TAU/360;
+  // Look ahead over the next half second. Ease up before a ridge, but
+  // don't command a dive down its far side or launch from its crest.
+  const dx=sin(ship.yaw), dz=cos(ship.yaw), speed=surfSpeed*cos(ship.pitch);
+  const ground=getTerrainHeight(surfX,surfZ);
+  let floorY=ground+CLEARANCE;
+  for (let i=1;i<=6;i++) {
+    const ahead=speed*i*.09;
+    floorY=Math.max(floorY,getTerrainHeight(surfX+dx*ahead,surfZ+dz*ahead)+CLEARANCE-ahead*.28);
+  }
+  const cushion=ease((floorY+100-surfY)/100);
+  if (ship.pitch<0) ship.pitch=damp(ship.pitch,.035,10*cushion,dt);
+  const rest=ground+96;
+  const sink=clamp((rest-surfY)*.72,-175,0)*(1-ease(Math.max(0,ship.pitch)*5));
+  const desired=climb ? 480+surfSpeed*sin(ship.pitch) :
+    Math.min(surfSpeed*sin(ship.pitch)+sink,(EXOSPHERE*.24-surfY)*1.6);
+  verticalSpeed=damp(verticalSpeed,desired,4,dt);
+  surfY=Math.max(ground+CLEARANCE,surfY+verticalSpeed*dt);
+  if (surfY<floorY+10) surfY=damp(surfY,floorY+10,8,dt);
+  if (surfY<=ground+CLEARANCE+1) verticalSpeed=Math.max(0,verticalSpeed);
+  if (climb && surfY>=DECK*EXOSPHERE) {
+    flightMode='ascent';
+    $('status').textContent='Ascending to orbit.';
+  }
+  if (!climb) surfY=Math.min(surfY,DECK*EXOSPHERE);
+  airRadius=1+.25*surfY/EXOSPHERE;
+}
+function atmosphericFlight(dt) {
+  steer(dt);
+  if (ship.hold) {
+    surfY=Math.max(surfY,getTerrainHeight(surfX,surfZ)+CLEARANCE);
+    return;
+  }
+  const boost=pulseHeld();
+  const throttle=flightMode==='ascent' ? 1-ease((atmoAlt-.45)/.45) : Number(boost);
+  ship.power=damp(ship.power,throttle,flightMode==='ascent' ? 6 : 3,dt);
+  surfSpeed=mix(140,420,ship.power);
+  ship.speed=surfSpeed/10;
+  // Wrap by a whole noise period before floating-point precision degrades.
+  const travel=surfSpeed*cos(ship.pitch)*dt;
+  surfX+=sin(ship.yaw)*travel;
+  surfZ+=cos(ship.yaw)*travel;
+  for (const sign of [-1,1]) {
+    if (surfX*sign>TERRAIN_PERIOD/2) surfX-=sign*TERRAIN_PERIOD;
+    if (surfZ*sign>TERRAIN_PERIOD/2) surfZ-=sign*TERRAIN_PERIOD;
+  }
+  if (flightMode==='entry') {
+    const rate=.015+surfSpeed*.000079+.024*clamp(-sin(ship.pitch));
+    airRadius=Math.max(1+.25*DECK,airRadius-dt*(rate+1.8*Math.max(0,airRadius-FLOOR)));
+    surfY=EXOSPHERE*clamp((airRadius-1)*4);
+    const level=ease((.91-atmoAlt)/.44);
+    ship.pitch=damp(ship.pitch,-.16,level*2.5,dt);
+    if (airRadius<=1+.25*DECK) {
+      flightMode='surface';
+      verticalSpeed=-160;
+      $('status').textContent=badge(atmoBody).name+'. Pitch up and hold Pulse to return to orbit.';
+    }
+  } else if (flightMode==='surface') surfaceFlight(dt,boost);
+  else {
+    airRadius=Math.min(1.65,airRadius+dt*(.074+.16*ease((atmoAlt-.52)/.48)));
+    surfY=EXOSPHERE*clamp((airRadius-1)*4);
+    ship.pitch=damp(ship.pitch,.99,4,dt);
+  }
+  atmoAlt=clamp(surfY/EXOSPHERE);
+  atmoBlend=ease((.48-atmoAlt)/(.48-DECK));
+  cloudVeil=.91*ease((.51-atmoAlt)/.115)*ease((atmoAlt-DECK)/.085);
+  reentryHeat=flightMode==='entry' ? ease((1-atmoAlt)/.3)*ease((atmoAlt-.32)/.23) : 0;
+  camera();
+  ship.pos=add(atmoBody.pos,localFrame[1],airRadius*atmoBody.r);
+  // Keep moon coordinates eye-relative, including below the cloud deck.
+  if (airRadius>=1.65) return leaveAtmosphere();
+  for (const p of system.bodies) {
+    p.delta=add(p.pos,ship.pos,-1);
+    p.distance=length3(p.delta);
+    p.ratio=p.distance/p.r;
+  }
+}
+
 function springs(dt) {
   const goal={x:-ship.turn*H*.018,y:ship.lift*H*.016,r:-ship.turn*.024,z:ship.power*.024};
   for (const k in goal) {
@@ -930,7 +1126,8 @@ function update(dt) {
     }
     return;
   }
-  fly(dt);
+  if (atmoBody) atmosphericFlight(dt);
+  else fly(dt);
   springs(dt);
 }
 function frame(now) {
@@ -973,6 +1170,13 @@ precision highp float;
 precision highp sampler3D;
 out vec4 pixel;
 uniform sampler3D field;
+uniform highp sampler2D uGrid;
+uniform bool uInAir;
+uniform vec2 uGroundSeed;
+uniform int uAtmoBiome,uWorld;
+uniform float uAtmoBlend,uCloudVeil,uAtmoAlt;
+uniform vec3 uSurface,uLocalSun;
+uniform mat3 uFrame;
 uniform vec2 u_res;
 uniform float pixelAspect,horizon,pulse,braking;
 uniform mat3 camera;
@@ -1600,10 +1804,7 @@ void placeGlow(float t,vec3 light,vec2 depths,inout vec3 back,inout vec3 middle,
   else if(t>depths.x) middle+=light;
   else front+=light;
 }
-vec3 scene(vec2 uv) {
-  // Stereographic projection preserves circular limbs even at the canopy edges.
-  vec2 q=uv/(2.*lens);
-  vec3 d=camera*(vec3(2.*q,1.-dot(q,q))/(1.+dot(q,q)));
+vec3 scene(vec2 uv,vec3 d) {
   // The only sample at infinity. Opaque intersections replace it completely.
   vec3 col=galaxy(skyRay(d))+1.32*glint(d);
   float closest=hit(d,sun);
@@ -1713,6 +1914,198 @@ vec3 scene(vec2 uv) {
   }
   return col+vec3(.36,.65,.82)*braking*.38;
 }
+// Each texel holds the four corners used by groundNoise on the CPU.
+float value2(vec2 p) {
+  vec4 c=texelFetch(uGrid,ivec2(floor(p))&255,0);
+  vec2 f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(c.r,c.g,f.x),mix(c.b,c.a,f.x),f.y);
+}
+float terrainHeight(vec2 p) {
+  vec2 uv=p/640.+uGroundSeed;
+  float patchNoise=value2(mat2(5,-2,2,5)*uv);
+  float n=.59*value2(uv)+.28*value2(mat2(2,1,-1,2)*uv)+.13*patchNoise;
+  if(uAtmoBiome==1) {
+    const float rate=${WAVE_RATE};
+    float wave=2.2*sin((p.x+2.*p.y)*rate+time*1.4+patchNoise*9.)
+              +1.3*sin((4.*p.y-3.*p.x)*rate-time*2.+n*25.);
+    return max(wave,860.*(n-.57));
+  }
+  if(uAtmoBiome==2) return 24.+840.*abs(n-.49);
+  if(uAtmoBiome==4) return 16.+290.*smoothstep(.37,.60,n)+64.*n;
+  float h=uAtmoBiome==3 ? 850.*(abs(n-.5)-.035) : 510.*(n-.36);
+  float stair=h/38.;
+  return max(0.,mix(h,38.*(floor(stair)+smoothstep(0.,1.,fract(stair))),.68));
+}
+vec3 airTint() {
+  if(uAtmoBiome==0) return vec3(.23,.84,.72);
+  if(uAtmoBiome==1) return vec3(.23,.64,1.);
+  if(uAtmoBiome==2) return vec3(.61,.67,1.);
+  if(uAtmoBiome==3) return vec3(.93,.32,.19);
+  return vec3(.74,.82,.22);
+}
+vec3 hazeColor(float day,float mu) {
+  float sunset=1.-smoothstep(.01,.31,abs(uLocalSun.y));
+  vec3 dusk=mix(vec3(.63,.138,.17),vec3(1.4,.58,.16),max(0.,mu));
+  vec3 haze=mix(vec3(.062,.071,.15)+.113*airTint(),(.29+.64*airTint())*lightHue,day);
+  return mix(haze,dusk,sunset*.83);
+}
+vec3 airSky(vec3 d,vec3 local,vec3 haze,float day,float mu) {
+  float up=max(local.y,0.);
+  vec3 zenith=mix(vec3(.009,.011,.048),airTint()*vec3(.17,.4,.74)*lightHue,day);
+  vec3 sky=mix(haze,zenith,1.-exp(-4.1*up));
+  float night=1.-day;
+  if(night>.01) sky+=stars(d,58.,24000.)*night*smoothstep(.05,.34,up);
+  float forward=max(0.,mu);
+  sky+=lightHue*(.18*pow(forward,6.)+.54*pow(forward,76.))*smoothstep(-.22,.03,uLocalSun.y);
+  if(up>0.) {
+    float radius=max(.013,sun.w/length(sun.xyz));
+    sky+=lightHue*2.*(1.-smoothstep(radius-.003,radius+.003,length(local-uLocalSun)));
+    if(kind==4) sky+=cold*(2.-2.*smoothstep(.011,.017,length(d-normalize(companion.xyz))));
+    // The same moving moons in the same world frame, with terrain occlusion.
+    float closest=1e6;
+    for(int i=0;i<4;i++) {
+      if(i>=int(satellites[uWorld].x)) break;
+      vec4 m=moon[uWorld*4+i];
+      float t=hit(d,m);
+      if(t<closest) {
+        vec3 n=normalize(d*t-m.xyz);
+        float light=max(0.,dot(n,uFrame*uLocalSun));
+        sky=mix(sky*.19+(.09+light*lightHue)*(.48+.5*noise3(n*7.)),haze,.16);
+        closest=t;
+      }
+    }
+    if(uAtmoBiome==2 && night>.03) {
+      float a=local.x+.43*local.z;
+      float wave=.42+.12*sin(a*6.+time*.28)+.053*sin(14.*a-time*.4);
+      float h=up-wave;
+      float ray=noise3(vec3(a*64.,time*.5,h*2.));
+      sky+=night*mix(vec3(.05,1.,.69),vec3(.54,.14,1.),smoothstep(0.,.19,h))
+          *(.32+.73*ray)*exp(-abs(h)*(h<0. ? 72. : 9.));
+    }
+    vec2 layer=local.xz/max(.055,up)*1.8+uGroundSeed+time*vec2(.045,.018);
+    float cloud=fbm(vec3(layer,4.));
+    float ash=uAtmoBiome==3 || uAtmoBiome==4 ? .1 : 0.;
+    float coverage=smoothstep(.46-ash,.71-ash,cloud)*smoothstep(.0,.19,up);
+    vec3 vapor=mix(vec3(.048,.065,.135),lightHue*(.5+.55*cloud),day);
+    if(uAtmoBiome==3) vapor=vec3(.27,.11,.13)+vec3(1.,.24,.024)*(1.-cloud)*1.15;
+    if(uAtmoBiome==4) {
+      float bolt=mod(time,8.);
+      float flash=exp(-bolt*11.)+.62*exp(-abs(bolt-.24)*21.);
+      vapor=airTint()*(.26+.3*day)+flash*vec3(.92,1.,.79)*max(0.,1.-length(local.xz-vec2(.37,.84)));
+    }
+    sky=mix(sky,vapor,coverage*.87);
+  }
+  return sky;
+}
+vec3 groundColor(vec3 p,vec3 n,vec3 ray,float day,vec3 haze) {
+  float h=p.y;
+  vec3 reflected=reflect(ray,n);
+  float highlight=max(0.,dot(reflected,uLocalSun));
+  float sunlit=smoothstep(-.06,.1,uLocalSun.y);
+  float diffuse=max(0.,dot(n,uLocalSun))*sunlit;
+  float rim=max(0.,dot(n,vec3(.62,.37,-.68)));
+  vec3 moonlight=vec3(.15,.23,.38)+vec3(.18,.31,.54)*rim;
+  vec3 illumination=mix(moonlight,vec3(.34,.39,.46),day)+lightHue*diffuse*.81;
+  float grain=.58*noise3(p*.074)+.42*noise3(p*.26);
+  float fine=noise3(p*.019+grain*.52);
+  float fresnel=pow(clamp(1.+dot(ray,n),0.,1.),4.);
+  vec3 rock;
+  if(uAtmoBiome==1 || uAtmoBiome==0) {
+    bool sea=uAtmoBiome==1;
+    if(h<(sea ? 3.52 : .3)) {
+      vec3 water=sea ? vec3(.009,.22,.38) : vec3(.014,.32,.26);
+      vec2 ripples=p.xz*.31+vec2(time*.49,-time*.71);
+      vec2 chop=vec2(noise3(vec3(ripples,2.)),noise3(vec3(ripples.yx,7.)))-.5;
+      vec3 wave=normalize(n+vec3(chop.x,0.,chop.y)*.23);
+      float spec=max(0.,dot(reflect(ray,wave),uLocalSun));
+      float gleam=pow(max(0.,dot(reflect(ray,wave),vec3(.62,.37,-.68))),88.);
+      float ripple=clamp(1.+.53*dot(wave.xz,vec2(.61,.78)),.48,1.5);
+      return mix(water*(.47+.55*day),haze,.09+.75*fresnel)*ripple
+        +lightHue*sunlit*(2.7*pow(spec,256.)+.37*pow(spec,24.))
+        +vec3(.27,.61,1.)*gleam*(1.-day);
+    }
+    if(sea) rock=mix(vec3(.1,.077,.103),vec3(.31,.3,.32),fine*n.y)+.32*exp(-abs(h-5.)*.43);
+    else {
+      rock=mix(vec3(.027,.19,.155),vec3(.27,.68,.24),fine*n.y);
+      rock=mix(vec3(.19,.17,.19),rock,smoothstep(.45,.86,n.y));
+      float veins=exp(-abs(fine+.18*grain-.61)*65.);
+      rock+=vec3(.04,2.7,1.31)*(1.-day)*veins;
+    }
+  } else if(uAtmoBiome==2) {
+    rock=mix(vec3(.09,.29,.59),vec3(.87,.95,1.),smoothstep(.42,.88,n.y+.18*grain));
+    vec3 facets=normalize(floor(n*12.+.5));
+    float glint=max(0.,dot(reflect(ray,facets),uLocalSun));
+    rock+=vec3(.37,.78,1.)*(1.8*pow(glint,53.)*sunlit+.54*fresnel);
+  } else if(uAtmoBiome==3) {
+    rock=vec3(.19,.13,.165)*(.49+fine)+lightHue*pow(highlight,46.)*sunlit*.5;
+    float molten=exp(-h*.073);
+    vec3 core=mix(vec3(1.,.092,.012),vec3(1.8,.85,.08),smoothstep(.27,.74,grain+.12*sin(time+fine*17.)));
+    return rock*illumination+molten*core+vec3(.28,.043,.008)*(1.-n.y);
+  } else {
+    float strata=.5+.5*sin(h*.43+fine*4.);
+    rock=mix(vec3(.72,.36,.083)*(.55+.45*strata),vec3(.42,.48,.11),smoothstep(.69,.96,n.y));
+  }
+  return rock*illumination*(.55+.83*grain);
+}
+vec3 flyover(vec3 d,vec3 ray,vec3 haze,float day,float mu) {
+  const float farZ=3200., roof=460.;
+  // Skip the empty layer above the highest possible ridge.
+  float t=max(0.,(uSurface.y-roof)/max(.0001,-ray.y));
+  float last=0.,gap=0.,prev=0.;
+  bool found=false;
+  for(int i=0;i<29;i++) {
+    vec3 p=uSurface+ray*t;
+    if(t>=farZ || p.y>roof+.1) break;
+    gap=p.y-terrainHeight(p.xz);
+    if(gap<=0.) { found=true; break; }
+    last=t;
+    prev=gap;
+    // Keep distant samples aligned between adjacent rays. Only skip
+    // ahead over nearby empty space where the field is well resolved.
+    t+=max(12.+.125*t,min(88.,gap*.68/(.85+max(0.,-ray.y))));
+  }
+  if(!found) return airSky(d,ray,haze,day,mu);
+  // Three bracket refinements keep the total per ray at or below 32.
+  for(int i=0;i<3;i++) {
+    float mid=(last+t)*.5;
+    vec3 q=uSurface+ray*mid;
+    float delta=q.y-terrainHeight(q.xz);
+    if(delta>0.) { last=mid; prev=delta; }
+    else { t=mid; gap=delta; }
+  }
+  t=mix(last,t,prev/max(.0001,prev-gap));
+  vec3 p=uSurface+ray*t;
+  p.y=terrainHeight(p.xz);
+  float e=1.4+t*.003;
+  vec3 n=normalize(vec3(p.y-terrainHeight(p.xz+vec2(e,0)),e,p.y-terrainHeight(p.xz+vec2(0,e))));
+  float fog=1.-exp(-t*(uAtmoBiome==4 ? .00096 : .00048));
+  return mix(groundColor(p,n,ray,day,haze),haze,max(fog,smoothstep(1150.,2550.,t)));
+}
+vec3 flightView(vec2 uv,vec3 d) {
+  vec3 col=vec3(0.);
+  if(uAtmoBlend<.999) col=scene(uv,d);
+  if(!uInAir) return col;
+  vec3 ray=transpose(uFrame)*d;
+  float day=smoothstep(-.24,.19,uLocalSun.y);
+  float mu=dot(ray,uLocalSun);
+  vec3 haze=hazeColor(day,mu);
+  if(uAtmoBlend<.999) {
+    float depth=1.-smoothstep(.35,1.,uAtmoAlt);
+    col=mix(col,haze,depth*(.19+.52*day)*(.76+.24*max(0.,mu)));
+  }
+  if(uAtmoBlend>.001) {
+    vec3 land=flyover(d,ray,haze,day,mu);
+    col=uAtmoBlend>=.999 ? land : mix(col,land,uAtmoBlend);
+  }
+  if(uCloudVeil>0.) {
+    vec3 drift=vec3(uSurface.xz*.005,time*.48+uAtmoAlt*27.);
+    float billow=.58*fbm(ray*3.+drift)+.42*fbm(ray*7.+drift*1.35);
+    vec3 mist=mix(haze,airTint(),.49)*(.54+billow)+.46*billow;
+    col=mix(col,mist,uCloudVeil);
+  }
+  return col;
+}
 void main() {
   vec2 uv=gl_FragCoord.xy/u_res-vec2(.5,horizon);
   uv.x*=u_res.x/u_res.y*pixelAspect;
@@ -1723,7 +2116,12 @@ void main() {
     float fan=length(uv*vec2(2.9,15.));
     col+=mix(vec3(.43,.69,1.),warpTint,.6)*(.44*exp(-fan)+.48*exp(-length(uv)*21.));
   }
-  if(warp<1.) col=mix(scene(uv),col,smoothstep(.24,1.,warp));
+  if(warp<1.) {
+    // Stereographic projection preserves circular limbs even at the canopy edges.
+    vec2 q=uv/(2.*lens);
+    vec3 d=camera*(vec3(2.*q,1.-dot(q,q))/(1.+dot(q,q)));
+    col=mix(flightView(uv,d),col,smoothstep(.24,1.,warp));
+  }
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
   col=pow(max(col,vec3(0.)),vec3(.91));
   pixel=vec4(floor(col*97.+grain)/97.,1.);
@@ -1746,6 +2144,7 @@ function initGL() {
   gl.useProgram(program);
   uniforms={};
   for (const name of ['camera','u_res','pixelAspect','horizon','pulse','braking','lens','time','eye','seed',
+      'uInAir','uGrid','uGroundSeed','uAtmoBiome','uWorld','uAtmoBlend','uCloudVeil','uAtmoAlt','uSurface','uLocalSun','uFrame',
       'uAnomalyType','anomaly','anomalyAxis','accent','signalDir',
       'warp','sun','count','body','detail','moon','satellites','moonTone','companion','kind','fire','skyTheme','uWonderType','wonderAxis','wonderTint','warpTint','lightHue']) {
     uniforms[name]=gl.getUniformLocation(program,name);
@@ -1758,6 +2157,13 @@ function initGL() {
   gl.texParameteri(tex,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
   gl.texParameteri(tex,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
   gl.texImage3D(tex,0,gl.R8,64,64,64,0,gl.RED,gl.UNSIGNED_BYTE,volume);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,lattice);
+  gl.uniform1i(uniforms.uGrid,1);
+  gl.activeTexture(gl.TEXTURE0);
   sizeSpace();
 }
 function sizeSpace() {
@@ -1812,7 +2218,19 @@ function drawSpace() {
   // Cancel the subpixel aspect error from rounding each scaled dimension.
   gl.uniform1f(u.pixelAspect,(W/H)/(gl.drawingBufferWidth/gl.drawingBufferHeight));
   gl.uniform1f(u.horizon,1-cy/H);
-  gl.uniform1f(u.pulse,ship.power*ease(ship.speed/40));
+  gl.uniform1i(u.uInAir,Number(!!atmoBody));
+  gl.uniform1f(u.uAtmoBlend,atmoBlend);
+  gl.uniform1f(u.uCloudVeil,cloudVeil);
+  gl.uniform1f(u.uAtmoAlt,atmoAlt);
+  if (atmoBody) {
+    gl.uniform1i(u.uAtmoBiome,terrainTypes.indexOf(atmoBody.type));
+    gl.uniform1i(u.uWorld,system.planets.indexOf(atmoBody));
+    gl.uniform2fv(u.uGroundSeed,terrainSeed);
+    gl.uniform3fv(u.uLocalSun,localSun);
+    gl.uniformMatrix3fv(u.uFrame,false,localFrame.flat());
+    gl.uniform3f(u.uSurface,surfX,surfY,surfZ);
+  }
+  gl.uniform1f(u.pulse,atmoBody ? 0 : ship.power*ease(ship.speed/40));
   gl.uniform1f(u.braking,flash);
   gl.uniform1f(u.lens,focal/H);
   gl.uniform1f(u.time,clock);
@@ -1839,14 +2257,13 @@ function drawSpace() {
   gl.uniform3fv(u.eye,ship.pos);
   if (star.kind===4) {
     // The furthest limb is at .92 R, inside the single collision envelope.
-    const a=clock*.19+star.tint;
-    const axis=[cos(a),.8*sin(a),.6*sin(a)];
+    const axis=binaryAxis(star);
     gl.uniform4f(u.sun,...add(star.delta,axis,.51*star.r),.41*star.r);
     gl.uniform4f(u.companion,...add(star.delta,axis,-.61*star.r),.31*star.r);
   } else gl.uniform4f(u.sun,...star.delta,star.r);
-  basis.set(ship.right);
-  basis.set(ship.up,3);
-  basis.set(ship.forward,6);
+  basis.set(atmoBody ? toWorld(ship.right) : ship.right);
+  basis.set(atmoBody ? toWorld(ship.up) : ship.up,3);
+  basis.set(atmoBody ? toWorld(ship.forward) : ship.forward,6);
   gl.uniformMatrix3fv(u.camera,false,basis);
   const {anomaly:a,anomalySignal:s}=system;
   gl.uniform1i(u.uAnomalyType,a ? badge(a).id : 0);
@@ -2313,7 +2730,7 @@ function canopy(tint) {
   }
 }
 function radar() {
-  const {mid,radar:r}=layout, ry=r*.32;
+  const {radar:r}=layout, ry=r*.32;
   // Leave room for the lower rim and the cockpit's pitch spring.
   const y=layout.radarY;
   ellipse(cx,y,r*1.15,ry*1.53,'#05091d',true);
@@ -2332,10 +2749,30 @@ function radar() {
     line('#6fdff6',1,cx+r*cos(a),y+ry*sin(a),cx+r*1.045*cos(a),y+ry*1.09*sin(a));
   }
   polygon('#55ecff32',cx,y,cx-r*.39,y-ry*.91,cx+r*.39,y-ry*.91);
-  for (const p of system.bodies) {
+  if (atmoBlend>0) {
+    ctx.globalAlpha=atmoBlend;
+    // Forward terrain profile and a range sweep around the altitude ring.
+    const a=clock*2, altitudeRing=.24+.68*clamp(altitude()/440);
+    ellipse(cx,y,r*altitudeRing,ry*altitudeRing,gold);
+    line(cyan,1.5,cx,y,cx+r*cos(a),y+ry*sin(a));
+    ctx.beginPath();
+    for (let j=-18;j<=18;j++) {
+      const bearing=ship.yaw+j*.06;
+      const h=getTerrainHeight(surfX+340*sin(bearing),surfZ+340*cos(bearing));
+      const x=cx+r*.045*j, z=y-ry*clamp((h-surfY)/240,-.45,.85);
+      if (j===-18) ctx.moveTo(x,z);
+      else ctx.lineTo(x,z);
+    }
+    ctx.strokeStyle=badge(atmoBody).color;
+    ctx.lineWidth=1.7;
+    ctx.stroke();
+  }
+  ctx.globalAlpha=1-atmoBlend;
+  if (atmoBlend<1) for (const p of system.bodies) {
+    const delta=atmoBody ? toLocal(p.delta) : p.delta;
     const k=.94*r/(p.distance+1050);
-    const x=cx+k*dot(p.delta,ship.right), base=y-k*.32*dot(p.delta,ship.forward);
-    const h=dot(p.delta,ship.up)*k*.66;
+    const x=cx+k*dot(delta,ship.right), base=y-k*.32*dot(delta,ship.forward);
+    const h=dot(delta,ship.up)*k*.66;
     const end=clamp(base-Math.sign(h)*(abs(h)+3),y-ry*1.45,y+ry*1.24);
     const color=markerColor(p);
     line(color,1,x,base,x,end);
@@ -2347,6 +2784,7 @@ function radar() {
     } else if (p.star) polygon(color,x,end-5,x+4,end,x,end+5,x-4,end);
     else ellipse(x,end,2.6,2.6,color,p.found,1.5);
   }
+  ctx.globalAlpha=1;
   polygon(gold,cx,y-6,cx+5,y+4,cx,y+2,cx-5,y+4);
 }
 function instruments() {
@@ -2356,7 +2794,8 @@ function instruments() {
   const fs=clamp(Math.min(width*.139,bh*.235),9,16);
   const count=system.bodies.filter(p=>p.found).length;
   const inOrbit=!!orbitTarget;
-  const mode=warpTime ? 'WARP' : ship.hold ? 'HOLD' : jump ? 'JUMP' : ship.idle ? 'IDLE' :
+  const mode=warpTime ? 'WARP' : ship.hold ? 'HOLD' : atmoBody ? (ship.power>.45 ? 'BOOST' : 'GLIDE') :
+    jump ? 'JUMP' : ship.idle ? 'IDLE' :
     inOrbit && ship.skim>.9 ? 'SKIM' : approach ? 'GLIDE' : ship.power>.25 ? 'PULSE' : inOrbit ? 'ORBIT' : 'CRUISE';
   const power=warpPower();
   const speed=warpTime ? (1+power*(7.4+1.2*(1-warpTime/WARP_TIME))).toFixed(1)+' c'
@@ -2365,11 +2804,18 @@ function instruments() {
     const x=side ? W-inner-width*.5 : inner+width*.5;
     const color=side ? gold : ship.power>.25 ? pink : cyan;
     const s=width*.36;
+    if (atmoBody && side) {
+      label('PITCH',x,mid-bh*.29,fs,color);
+      label(round(ship.pitch*360/TAU)+'°',x,mid+bh*.02,fs*1.28);
+      line('#343c65',3,x-s,mid+bh*.32,x+s,mid+bh*.32);
+      line(color,3,x,mid+bh*.32,x+s*sin(ship.pitch),mid+bh*.32);
+      continue;
+    }
     label(side ? 'SURVEY' : mode,x,mid-bh*.29,fs,color);
     label(side ? count+' / '+system.bodies.length : speed,x,mid+bh*.02,fs*1.28);
     for (let j=0;j<12;j++) {
       const px=x-s+2*s*j/12;
-      const active=j<12*(side ? count/system.bodies.length : warpTime ? power : ship.speed/205);
+      const active=j<12*(side ? count/system.bodies.length : warpTime ? power : ship.speed/(atmoBody ? 42 : 205));
       line(active ? color : '#343c65',Math.max(2,s*.11),px,mid+bh*.27,px-1,mid+bh*.37);
     }
   }
@@ -2588,13 +3034,26 @@ function signalMarker(fs) {
 }
 const showHints=()=>hint>0 && !orbitTarget && !stick && pulseId===null && !keys.has('Space');
 function guidance() {
-  const {top}=layout, fs=clamp(H*.03,11,17);
+  const fs=clamp(H*.03,11,17);
   hitMarkers.length=0;
   const target=hoverTarget;
   const color=lockedSignal ? gold : target ? markerColor(target) : ice;
   ctx.save();
   ctx.shadowColor='#020518';
   ctx.shadowBlur=4;
+  if (atmoBody) airGuidance(fs);
+  else spaceGuidance(fs,color);
+  const r=fs*(lockedSignal ? .64 : target ? .96 : 1.24);
+  for (const sign of [-1,1]) {
+    line(color,1.5,cx+sign*r*1.75,cy,cx+sign*r*.78,cy,cx+sign*r*.52,cy+r*.29);
+    line(color,1.4,cx+sign*r*.55,cy-r*.64,cx+sign*r*.38,cy-r*.89);
+  }
+  ellipse(cx,cy,1.7,1.7,color,true);
+  ctx.restore();
+  drawStick();
+}
+function spaceGuidance(fs,color) {
+  const {top}=layout;
   markers(fs,signalMarker(fs));
   // Heading scale and nose sight.
   for (let i=-10;i<=10;i++) {
@@ -2603,16 +3062,13 @@ function guidance() {
     line('#97ddffae',1,x,top+.052*H,x,top+.052*H-(i%3===0 ? 7 : 4));
   }
   hudLabel(String(round(ship.yaw*360/TAU+360)%360).padStart(3,'0')+'°',cx,top+H*.048,fs,cyan);
-  const r=fs*(lockedSignal ? .64 : target ? .96 : 1.24);
-  for (const sign of [-1,1]) {
-    line(color,1.5,cx+sign*r*1.75,cy,cx+sign*r*.78,cy,cx+sign*r*.52,cy+r*.29);
-    line(color,1.4,cx+sign*r*.55,cy-r*.64,cx+sign*r*.38,cy-r*.89);
-  }
-  ellipse(cx,cy,1.7,1.7,color,true);
-  if (lockedSignal || hoverTarget?.dir) {
+  const cue=pressureBody && clock<pressureUntil ? 'HIGH PRESSURE · SKIM ONLY' :
+    system.planets.some(p=>enterable(p) && p.ratio<=1.45) ? '▼ NOSE DOWN + PULSE · ENTER ATMOSPHERE' : null;
+  if (cue) hudLabel(cue,cx,top+H*.108,fs,pressureBody ? gold : cyan);
+  if (!cue && (lockedSignal || hoverTarget?.dir)) {
     const s=system.anomalySignal, category=badge(s).name.toUpperCase();
     hudLabel('DEEP-SPACE SIGNAL · '+category+' · '+s.ly+' LY'+(lockedSignal ? ' · WARP LOCKED' : ''),cx,top+H*.108,fs,gold);
-  } else if (ship.deep && !jump) hudLabel('DEEP SPACE — TAP WARP FOR NEW SYSTEM',cx,top+H*.108,fs,ice);
+  } else if (!cue && ship.deep && !jump) hudLabel('DEEP SPACE — TAP WARP FOR NEW SYSTEM',cx,top+H*.108,fs,ice);
   else if (jump) hudLabel('PULSE JUMP',cx,top+H*.108,fs,cyan);
   else if (orbitTarget && hoverTarget===orbitTarget) {
     telemetry(orbitTarget);
@@ -2620,7 +3076,7 @@ function guidance() {
     const text=orbitTarget.star && !inside ? 'CORONA ORBIT' :
       ship.skim>.9 ? (orbitTarget.star || orbitTarget.anomalyType || orbitTarget.wonderType ? 'ORBITAL SKIM' : 'ATMOSPHERE SKIM') :
       inside ? 'CLOSE APPROACH' : 'VIEWING ORBIT';
-    hudLabel(text,cx,top+H*.108,fs,badge(orbitTarget).color);
+    if (!cue) hudLabel(text,cx,top+H*.108,fs,badge(orbitTarget).color);
     if (!orbitTarget.found) {
       hudLabel('SCANNING  '+floor(orbitTarget.scan*100)+'%',cx,cy+fs*2,fs,color);
       line('#112542',3,cx-56,cy+fs*2.9,cx+56,cy+fs*2.9);
@@ -2633,18 +3089,99 @@ function guidance() {
     hudLabel('HOLD FOR PULSE',x,H*.69,fs,ice);
     hudLabel('DRAG TO LOOK',W-x,H*.69,fs,ice);
   }
-  ctx.restore();
+}
+function drawStick() {
   if (stick) {
     ellipse(stick.ox,stick.oy,stick.r,stick.r,'#78faff55',false,1);
     ellipse(stick.ox+stick.x*stick.r,stick.oy-stick.y*stick.r,4,4,'#a4ffff8c');
   }
 }
+function airEffects() {
+  const heat=reentryHeat, rush=atmoBlend*ship.power;
+  if (!heat && !rush) return;
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  const u=H/390;
+  if (heat) {
+    for (const side of [-1,1]) {
+      ctx.save();
+      ctx.translate(cx,cy);
+      ctx.scale(side,1);
+      const rim=ctx.createLinearGradient(cx*.48,0,cx,0);
+      rim.addColorStop(0,'#f0360000');
+      rim.addColorStop(.63,'#ff511952');
+      rim.addColorStop(1,'#783bffb0');
+      ctx.globalAlpha=clamp(heat);
+      ctx.fillStyle=rim;
+      ctx.fillRect(cx*.48,-cy,cx*.52,H);
+      for (let j=0;j<7;j++) {
+        const phase=clock*5+j*2.37+side;
+        ctx.beginPath();
+        ctx.moveTo(cx*(.38+.067*j),-cy);
+        ctx.quadraticCurveTo(cx*(.96+.1*sin(phase)),u*55*sin(phase*2),cx*(.53+.069*j),H*.47);
+        ctx.strokeStyle=j%3 ? '#ff8233' : '#856aff';
+        ctx.globalAlpha=clamp(heat*(.27+.13*sin(phase)));
+        ctx.lineWidth=u*(10+j);
+        ctx.stroke();
+        ctx.lineWidth=u*1.7;
+        ctx.strokeStyle=j%3 ? '#ffda76' : '#6dfdff';
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  for (let i=0;i<88;i++) {
+    const a=TAU*i*.618034, t=(i*.718+clock*(1.2+i%7*.14))%1;
+    const x=cx*cos(a), y=H*.48*sin(a);
+    const r=.68+t*.55, tail=r-.04-.13*(i%4)/3;
+    ctx.globalAlpha=clamp((heat+.36*rush)*sin(t*Math.PI));
+    line(heat ? i%3 ? '#ffc469' : '#8bafff' : '#b3f3ff',u*(heat ? 1.65 : .82),
+      cx+x*tail,cy+y*tail,cx+x*r,cy+y*r);
+    if (heat) ellipse(cx+x*r,cy+y*r,u*2,u*1.6,ice,true);
+  }
+  ctx.restore();
+}
+function airGuidance(fs) {
+  const top=layout.top, color=badge(atmoBody).color;
+  const mode=flightMode==='entry' ? 'RE-ENTRY' : flightMode==='ascent' ? 'ASCENT' : 'ATMOSPHERE';
+  const text='ALT '+round(altitude())+' M · '+round(ship.hold ? 0 : surfSpeed)+' m/s · '+badge(atmoBody).name.toUpperCase();
+  const half=Math.min(layout.span*.29,fs*14);
+  const size=Math.min(fs,half*3/text.length);
+  polygon('#060b23ad',cx-half,top+H*.018,cx+half,top+H*.018,cx+half-fs,top+H*.143,cx-half+fs,top+H*.143);
+  hudLabel(mode,cx,top+H*.052,fs,color);
+  hudLabel(text,cx,top+H*.104,size,ice);
+  if (flightMode==='surface' && surfY>500)
+    hudLabel('▲ PITCH UP + PULSE TO ORBIT',cx,layout.pillTop+18,fs,cyan);
+  // A split ladder leaves the entire inner sight unobstructed.
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.rotate(-ship.roll);
+  ctx.globalAlpha=clamp(atmoBlend*.74);
+  for (let i=-7;i<=7;i++) {
+    const diff=ship.pitch-i*TAU/36;
+    if (abs(diff)>.5) continue;
+    const y=2*focal*Math.tan(diff*.5);
+    for (const sign of [-1,1]) {
+      const x=H*.2*sign, end=x+sign*H*(i ? .076 : .17);
+      const row=cy+y*cos(ship.roll)-(end+sign*fs)*sin(ship.roll);
+      if (row<top+H*.18 || row>layout.pillTop-fs) continue;
+      line(i ? '#c4faff' : cyan,i ? 1 : 1.65,x,y,end,y,end,y+Math.sign(i)*4);
+      if (i) hudLabel(String(i*10),end+sign*fs*1.38,y,fs*.77,ice);
+    }
+  }
+  ctx.restore();
+}
 function drawCockpit(dt) {
   ctx.clearRect(0,0,W,H);
-  if (!warpTime) { livingSky(); motes(dt); }
+  if (atmoBody) airEffects();
+  else if (!warpTime) { livingSky(); motes(dt); }
   flyby();
   ctx.save();
   const close=system.bodies.reduce((a,b)=>a.ratio<b.ratio ? a : b);
+  if (reentryHeat>.05) {
+    const buffet=(reentryHeat-.05)*H*.003;
+    ctx.translate(buffet*sin(clock*37),buffet*cos(clock*31));
+  }
   if (!warpTime && !orbitTarget && close.ratio>close.view) {
     ctx.translate(cx+spring.x,cy+spring.y);
     ctx.rotate(spring.r);
@@ -2721,7 +3258,7 @@ function showSettings() {
   const speed=progress.swapHands ? 'left' : 'right', look=progress.swapHands ? 'right' : 'left';
   const guide='Hold '+speed+' for Pulse Drive. Drag '+look+' to look.';
   space.setAttribute('aria-label','Space flight. '+guide);
-  $('help').textContent=guide+' Tap a diamond or LOCK to select it. Aim at your lock and hold Pulse or Space to jump. Stay on target to scan. Release and hold again to skim. Turn away to leave orbit. Tap ✕ to fly freely. Survey ✧ targets to discover wonders. Lock a double diamond and tap WARP ✦ to follow a distant signal. Arrow keys steer. HOLD stops the ship.';
+  $('help').textContent=guide+' Tap a diamond or LOCK to select it. Aim at your lock and hold Pulse or Space to jump. Stay on target to scan. Release and hold again to skim. Turn away and apply PULSE to release orbit capture. Dive with PULSE to enter the atmosphere. Pitch up past 22° with PULSE to return to orbit. Tap ✕ to fly freely. Survey ✧ targets to discover wonders. Lock a double diamond and tap WARP ✦ to follow a distant signal. Arrow keys steer. HOLD stops the ship.';
 }
 function openLog() {
   if (!launched || warpTime || paused()) return;
